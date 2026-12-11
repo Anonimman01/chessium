@@ -1,0 +1,6 @@
+{
+  "name": "Chessium",
+  "description": "Онлайн-платформа для игры в шахматы, тактических задач, турниров и анализа партий.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
