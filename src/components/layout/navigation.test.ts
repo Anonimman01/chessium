@@ -7,6 +7,7 @@ import {
   SIDEBAR_SECTIONS,
   getRouteMeta,
   isMoreMenuRoute,
+  resolveTopBarRouteMeta,
 } from './navigation';
 
 test('getRouteMeta resolves all 9 routes including query strings and fallback', () => {
@@ -20,6 +21,21 @@ test('getRouteMeta resolves all 9 routes including query strings and fallback', 
   assert.equal(getRouteMeta('/messages').title, 'Сообщения');
   assert.equal(getRouteMeta('/settings').title, 'Настройки');
   assert.equal(getRouteMeta('/unknown').path, '/');
+});
+
+test('resolveTopBarRouteMeta distinguishes /profile and unknown routes cleanly', () => {
+  const home = resolveTopBarRouteMeta('/');
+  assert.equal(home.isNotFound, false);
+  assert.equal(home.title, 'Главная');
+
+  const profile = resolveTopBarRouteMeta('/profile');
+  assert.equal(profile.isNotFound, false);
+  assert.equal(profile.title, 'Профиль игрока');
+
+  const unknown = resolveTopBarRouteMeta('/some-missing-page');
+  assert.equal(unknown.isNotFound, true);
+  assert.equal(unknown.title, 'Страница не найдена');
+  assert.equal(unknown.path, '/some-missing-page');
 });
 
 test('isMoreMenuRoute returns true only for secondary routes housed in More Menu', () => {

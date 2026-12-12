@@ -22,17 +22,15 @@ import {
   RatingStatsCard,
 } from '../components/rating';
 import {Tabs} from '../components/ui';
+import {usePlayerProfile} from '../hooks';
 
-const LOCAL_CURRENT_USER = {
-  id: 'local-player',
-  username: 'ChessPlayer',
-  avatarUrl: '/assets/chessium/avatar-player.png',
-};
+const LOCAL_PLAYER_ID = 'local-player';
 
 const PAGE_SIZE = 10;
 
 export const RatingPage: React.FC = () => {
   const [store, setStore] = useState<RatingStoreState>(() => loadRatingStore());
+  const profile = usePlayerProfile();
   const [selectedPool, setSelectedPool] = useState<RatingPool>('rapid');
   const [selectedPeriod, setSelectedPeriod] = useState<RatingPeriodFilter>('all');
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
@@ -61,15 +59,24 @@ export const RatingPage: React.FC = () => {
     [activeProfile, filteredHistory]
   );
 
+  const currentUser = useMemo(
+    () => ({
+      id: LOCAL_PLAYER_ID,
+      username: profile.displayName || profile.username,
+      avatarUrl: profile.avatarUrl,
+    }),
+    [profile.displayName, profile.username, profile.avatarUrl]
+  );
+
   const leaderboardEntries = useMemo(
-    () => buildLocalLeaderboardEntries(store, selectedPool, LOCAL_CURRENT_USER),
-    [store, selectedPool]
+    () => buildLocalLeaderboardEntries(store, selectedPool, currentUser),
+    [store, selectedPool, currentUser]
   );
 
   const leaderboardPage = useMemo(() => {
     const base = buildLeaderboardRows(
       leaderboardEntries,
-      LOCAL_CURRENT_USER.id,
+      currentUser.id,
       page,
       PAGE_SIZE
     );
@@ -77,10 +84,15 @@ export const RatingPage: React.FC = () => {
       return {...base, rows: [...base.rows].reverse()};
     }
     return base;
-  }, [leaderboardEntries, page, sortOrder]);
+  }, [leaderboardEntries, currentUser.id, page, sortOrder]);
 
   const handlePoolChange = (nextPool: RatingPool) => {
     setSelectedPool(nextPool);
+    setPage(1);
+  };
+
+  const handlePeriodChange = (nextPeriod: RatingPeriodFilter) => {
+    setSelectedPeriod(nextPeriod);
     setPage(1);
   };
 
@@ -120,7 +132,7 @@ export const RatingPage: React.FC = () => {
         <Tabs
           items={RATING_PERIOD_OPTIONS}
           value={selectedPeriod}
-          onChange={setSelectedPeriod}
+          onChange={handlePeriodChange}
           ariaLabel="Период статистики"
           variant="segmented"
         />
@@ -128,8 +140,8 @@ export const RatingPage: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)] gap-4 items-stretch">
         <RatingProfileCard
-          username={LOCAL_CURRENT_USER.username}
-          avatarUrl={LOCAL_CURRENT_USER.avatarUrl}
+          username={currentUser.username}
+          avatarUrl={currentUser.avatarUrl}
           pool={selectedPool}
           period={selectedPeriod}
           hasRating={stats.hasRating}
@@ -160,9 +172,10 @@ export const RatingPage: React.FC = () => {
         totalPages={leaderboardPage.totalPages}
         onPageChange={setPage}
         sortOrder={sortOrder}
-        onToggleSort={() =>
-          setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))
-        }
+        onToggleSort={() => {
+          setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+          setPage(1);
+        }}
         subtitle="Локальный рейтинг этого устройства (не глобальный)"
       />
     </div>

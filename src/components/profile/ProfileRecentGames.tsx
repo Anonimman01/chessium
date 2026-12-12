@@ -124,7 +124,7 @@ export const ProfileRecentGames: React.FC<ProfileRecentGamesProps> = ({
                       <span
                         className={`font-semibold ${
                           game.delta > 0
-                            ? 'text-accent-text'
+                            ? 'text-success-text'
                             : game.delta < 0
                               ? 'text-[#f08b8b]'
                               : 'text-text-muted'

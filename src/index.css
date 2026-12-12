@@ -6,14 +6,14 @@
   --color-sidebar: #101216;
   --color-surface: #14161b;
   --color-elevated: #191c22;
-  --color-accent-surface: #18221a;
-  --color-accent-surface-hover: #1e2b20;
+  --color-accent-surface: #1B2719;
+  --color-accent-surface-hover: #243420;
 
   /* Borders */
   --color-border-subtle: #21242c;
   --color-border-divider: #1d2027;
   --color-border-strong: #2c313c;
-  --color-border-accent: #2d4831;
+  --color-border-accent: #3A5833;
 
   /* Text */
   --color-text-primary: #f3f4f6;
@@ -21,14 +21,19 @@
   --color-text-muted: #7d8592;
 
   /* Brand & Accents */
-  --color-accent: #4e9f45;
-  --color-accent-hover: #58af4e;
-  --color-accent-text: #6cc462;
+  --color-accent: #66B85A;
+  --color-accent-hover: #76C969;
+  --color-accent-text: #8BD77F;
   --color-gold: #d8b454;
   --color-gold-hover: #e2be5f;
 
   /* Semantic Status */
-  --color-success: #4e9f45;
+  --color-success: #269968;
+  --color-success-hover: #32AA78;
+  --color-success-text: #56CF93;
+  --color-success-surface: #13231C;
+  --color-success-surface-hover: #182D24;
+  --color-border-success: #264B3A;
   --color-warning: #d8b454;
   --color-danger: #d45757;
   --color-info: #568bcb;
@@ -50,23 +55,29 @@
     --bg-sidebar: #101216;
     --bg-surface: #14161b;
     --bg-surface-elevated: #191c22;
-    --bg-accent-surface: #18221a;
+    --bg-accent-surface: #1B2719;
+    --bg-accent-surface-hover: #243420;
 
     --border-subtle: #21242c;
     --border-divider: #1d2027;
     --border-strong: #2c313c;
-    --border-accent: #2d4831;
+    --border-accent: #3A5833;
 
     --text-primary: #f3f4f6;
     --text-secondary: #9ca3af;
     --text-muted: #7d8592;
 
-    --accent-green: #4e9f45;
-    --accent-green-hover: #58af4e;
-    --accent-green-text: #6cc462;
+    --accent-green: #66B85A;
+    --accent-green-hover: #76C969;
+    --accent-green-text: #8BD77F;
     --accent-gold: #d8b454;
 
-    --status-success: #4e9f45;
+    --status-success: #269968;
+    --status-success-hover: #32AA78;
+    --status-success-text: #56CF93;
+    --status-success-surface: #13231C;
+    --status-success-surface-hover: #182D24;
+    --border-success: #264B3A;
     --status-warning: #d8b454;
     --status-danger: #d45757;
     --status-info: #568bcb;

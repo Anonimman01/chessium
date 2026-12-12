@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {Check, Copy, Cpu, RotateCcw, ShieldAlert} from 'lucide-react';
 import {
   AnalysisEngineSlot,
@@ -22,11 +22,18 @@ export const AnalysisPositionTab: React.FC<AnalysisPositionTabProps> = ({
   const [fenDraft, setFenDraft] = useState(activeFen);
   const [fenError, setFenError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setFenDraft(activeFen);
     setFenError(null);
   }, [activeFen]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
 
   const positionInfo = parseFenPosition(activeFen);
   const validation = validateFenString(activeFen);
@@ -47,7 +54,8 @@ export const AnalysisPositionTab: React.FC<AnalysisPositionTabProps> = ({
         document.body.removeChild(temp);
       }
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => setCopied(false), 1800);
     } catch {
       setCopied(false);
     }
@@ -87,7 +95,7 @@ export const AnalysisPositionTab: React.FC<AnalysisPositionTabProps> = ({
             onClick={handleCopyFen}
             leftIcon={
               copied ? (
-                <Check className="w-3.5 h-3.5 text-accent-text" strokeWidth={2} />
+                <Check className="w-3.5 h-3.5 text-success-text" strokeWidth={2} />
               ) : (
                 <Copy className="w-3.5 h-3.5" strokeWidth={1.75} />
               )

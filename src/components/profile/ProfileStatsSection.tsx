@@ -7,7 +7,7 @@ import {
   PuzzleStats,
   RATING_POOLS,
 } from '../../chess';
-import {Card, EmptyState, Tabs} from '../ui';
+import {Button, Card, EmptyState, Tabs} from '../ui';
 
 export interface ProfileStatsSectionProps {
   scope: ProfileStatsScope;
@@ -62,6 +62,13 @@ export const ProfileStatsSection: React.FC<ProfileStatsSectionProps> = ({
           icon={<Activity className="w-5 h-5" strokeWidth={1.75} />}
           title="Недостаточно данных для статистики"
           description="В выбранной категории пока нет завершённых рейтинговых партий. Локальные партии без аккаунтов и рейтинга соперника не смешиваются с Elo."
+          action={
+            <Link to="/rating" className="inline-flex rounded-control focus-ring">
+              <Button variant="secondary" size="sm">
+                Подробнее о рейтинге
+              </Button>
+            </Link>
+          }
         />
       ) : (
         <div className="space-y-4">
@@ -79,7 +86,7 @@ export const ProfileStatsSection: React.FC<ProfileStatsSectionProps> = ({
               <p className="text-[11.5px] text-text-muted">Победы</p>
               <p
                 data-testid="profile-stats-wins"
-                className="mt-1 text-[19px] font-semibold font-mono tabular-nums text-accent-text"
+                className="mt-1 text-[19px] font-semibold font-mono tabular-nums text-success-text"
               >
                 {stats.wins}
               </p>
@@ -128,7 +135,7 @@ export const ProfileStatsSection: React.FC<ProfileStatsSectionProps> = ({
           <div className="space-y-1.5">
             <div className="h-2 w-full rounded-full bg-elevated overflow-hidden flex">
               {winPct > 0 && (
-                <div style={{width: `${winPct}%`}} className="bg-accent h-full" />
+                <div style={{width: `${winPct}%`}} className="bg-success h-full" />
               )}
               {drawPct > 0 && (
                 <div style={{width: `${drawPct}%`}} className="bg-text-muted/60 h-full" />

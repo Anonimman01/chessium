@@ -1,5 +1,5 @@
 import React from 'react';
-import {Calendar, ChevronRight, Clock, HardDrive, Users} from 'lucide-react';
+import {Calendar, ChevronRight, Clock, Users} from 'lucide-react';
 import {
   TOURNAMENT_STATUS_META,
   Tournament,
@@ -40,15 +40,11 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
       padding="md"
       className="flex flex-col gap-3 min-w-0 h-full"
     >
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12px] text-text-muted truncate">
+          {formatMeta.label} · Локальный
+        </span>
         <Badge variant={statusMeta.badgeVariant}>{statusMeta.label}</Badge>
-        <Badge variant="default">{formatMeta.label}</Badge>
-        <Badge
-          variant="default"
-          icon={<HardDrive className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />}
-        >
-          Локальный
-        </Badge>
       </div>
 
       <div className="min-w-0 space-y-1">

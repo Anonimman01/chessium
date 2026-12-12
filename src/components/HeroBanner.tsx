@@ -1,24 +1,34 @@
-import React from 'react';
-import {BarChart3, ChevronRight, Play} from 'lucide-react';
-import {HeroSlide} from '../utils/dashboardLogic';
+import React, {useRef} from 'react';
+import {BarChart3, ChevronRight, Microscope, Play, Puzzle} from 'lucide-react';
+import {HeroActionTarget, HeroSlide} from '../utils/dashboardLogic';
 import {Button, Card} from './ui';
 
 interface HeroBannerProps {
   slides: HeroSlide[];
   activeSlideIndex: number;
   onSelectSlide: (index: number) => void;
-  onStartGame: () => void;
-  onTrainClick: () => void;
+  onAction: (target: HeroActionTarget) => void;
+}
+
+function renderPrimaryIcon(target: HeroActionTarget) {
+  switch (target) {
+    case 'puzzles':
+      return <Puzzle className="w-4 h-4" strokeWidth={1.75} />;
+    case 'analysis':
+      return <Microscope className="w-4 h-4" strokeWidth={1.75} />;
+    default:
+      return <Play className="w-4 h-4 fill-current" strokeWidth={1.75} />;
+  }
 }
 
 export const HeroBanner: React.FC<HeroBannerProps> = ({
   slides,
   activeSlideIndex,
   onSelectSlide,
-  onStartGame,
-  onTrainClick,
+  onAction,
 }) => {
   const slide = slides[activeSlideIndex] ?? slides[0];
+  const dotRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   return (
     <Card
@@ -60,20 +70,20 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
           <Button
             variant="primary"
             size="lg"
-            onClick={onStartGame}
-            leftIcon={<Play className="w-4 h-4 fill-current" strokeWidth={1.75} />}
+            onClick={() => onAction(slide.primaryTarget)}
+            leftIcon={renderPrimaryIcon(slide.primaryTarget)}
             rightIcon={<ChevronRight className="w-4 h-4 -mr-0.5 opacity-90" strokeWidth={2} />}
           >
-            Начать игру
+            {slide.primaryLabel}
           </Button>
 
           <Button
             variant="secondary"
             size="lg"
-            onClick={onTrainClick}
+            onClick={() => onAction(slide.secondaryTarget)}
             leftIcon={<BarChart3 className="w-4 h-4 text-text-secondary" strokeWidth={1.75} />}
           >
-            Тренировка
+            {slide.secondaryLabel}
           </Button>
         </div>
       </div>
@@ -89,11 +99,28 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
           return (
             <button
               key={s.id}
+              ref={(el) => {
+                dotRefs.current[idx] = el;
+              }}
               type="button"
               role="tab"
               aria-selected={isCurrent}
+              tabIndex={isCurrent ? 0 : -1}
               aria-label={`Слайд ${idx + 1}`}
               onClick={() => onSelectSlide(idx)}
+              onKeyDown={(e) => {
+                let nextIdx: number | null = null;
+                if (e.key === 'ArrowRight') nextIdx = (idx + 1) % slides.length;
+                else if (e.key === 'ArrowLeft')
+                  nextIdx = (idx - 1 + slides.length) % slides.length;
+                else if (e.key === 'Home') nextIdx = 0;
+                else if (e.key === 'End') nextIdx = slides.length - 1;
+                if (nextIdx !== null) {
+                  e.preventDefault();
+                  onSelectSlide(nextIdx);
+                  dotRefs.current[nextIdx]?.focus();
+                }
+              }}
               className="p-1.5 flex items-center justify-center cursor-pointer focus-ring rounded-full"
             >
               <span

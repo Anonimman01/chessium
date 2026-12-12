@@ -2,25 +2,28 @@ import React, {useEffect, useRef, useState} from 'react';
 import {
   BarChart3,
   Bell,
+  CheckCheck,
   ChevronDown,
   ChevronRight,
   LogOut,
+  Play,
   Search,
   Settings,
+  Trophy,
   User,
   X,
 } from 'lucide-react';
 import {Link, useLocation} from 'react-router-dom';
 import {PROFILE_STORAGE_KEY, PROFILE_UPDATED_EVENT, loadPlayerProfile} from '../chess';
 import {ChessiumLogoIcon} from './Icons';
-import {getRouteMeta} from './layout';
-import {Avatar, Input} from './ui';
+import {resolveTopBarRouteMeta} from './layout';
+import {Avatar, Button, Input} from './ui';
 
 interface TopBarProps {
   searchQuery: string;
   onSearchChange: (value: string) => void;
   hasUnreadNotifications: boolean;
-  onNotificationsClick: () => void;
+  onMarkNotificationsRead: () => void;
   onProfileClick: () => void;
   onNavigate?: (path: string) => void;
 }
@@ -29,18 +32,29 @@ export const TopBar: React.FC<TopBarProps> = ({
   searchQuery,
   onSearchChange,
   hasUnreadNotifications,
-  onNotificationsClick,
+  onMarkNotificationsRead,
   onProfileClick,
   onNavigate,
 }) => {
   const {pathname} = useLocation();
-  const isProfileRoute = pathname === '/profile' || pathname.startsWith('/profile/');
-  const routeMeta = isProfileRoute
-    ? {path: '/profile', title: 'Профиль игрока', group: 'Аккаунт'}
-    : getRouteMeta(pathname);
+  const routeMeta = resolveTopBarRouteMeta(pathname);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profile, setProfile] = useState(() => loadPlayerProfile());
+
   const menuContainerRef = useRef<HTMLDivElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuItemsRef = useRef<Array<HTMLButtonElement | null>>([]);
+  const notificationsContainerRef = useRef<HTMLDivElement>(null);
+  const notificationsTriggerRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    document.title =
+      routeMeta.path === '/'
+        ? 'Chessium — Играйте. Учитесь. Развивайтесь.'
+        : `${routeMeta.title} — Chessium`;
+  }, [routeMeta.path, routeMeta.title]);
 
   useEffect(() => {
     const sync = () => setProfile(loadPlayerProfile());
@@ -57,6 +71,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   useEffect(() => {
     setAccountMenuOpen(false);
+    setNotificationsOpen(false);
   }, [pathname]);
 
   useEffect(() => {
@@ -73,7 +88,9 @@ export const TopBar: React.FC<TopBarProps> = ({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         setAccountMenuOpen(false);
+        menuTriggerRef.current?.focus();
       }
     };
 
@@ -85,12 +102,71 @@ export const TopBar: React.FC<TopBarProps> = ({
     };
   }, [accountMenuOpen]);
 
+  useEffect(() => {
+    if (!notificationsOpen) return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        notificationsContainerRef.current &&
+        !notificationsContainerRef.current.contains(event.target as Node)
+      ) {
+        setNotificationsOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setNotificationsOpen(false);
+        notificationsTriggerRef.current?.focus();
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [notificationsOpen]);
+
   const handleNavigate = (path: string) => {
     setAccountMenuOpen(false);
+    setNotificationsOpen(false);
     if (onNavigate) {
       onNavigate(path);
     } else {
       onProfileClick();
+    }
+  };
+
+  const handleSearchSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!searchQuery.trim()) return;
+    if (pathname !== '/' && pathname !== '/friends') {
+      handleNavigate('/friends');
+    }
+  };
+
+  const handleMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = menuItemsRef.current.filter((item): item is HTMLButtonElement => Boolean(item));
+    if (items.length === 0) return;
+
+    const currentIndex = items.findIndex((el) => el === document.activeElement);
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      const next = currentIndex >= 0 ? (currentIndex + 1) % items.length : 0;
+      items[next]?.focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      const prev = currentIndex >= 0 ? (currentIndex - 1 + items.length) % items.length : items.length - 1;
+      items[prev]?.focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      items[0]?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1]?.focus();
     }
   };
 
@@ -125,21 +201,35 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Right: Global Player Search + Notifications + Account Menu */}
       <div className="flex items-center gap-2 sm:gap-2.5 flex-1 md:flex-initial justify-end min-w-0">
-        <div className="flex-1 md:flex-initial min-w-0 max-w-[260px] md:w-[240px] lg:w-[290px] xl:w-[320px]">
+        <form
+          role="search"
+          onSubmit={handleSearchSubmit}
+          className="flex-1 md:flex-initial min-w-0 max-w-[260px] md:w-[240px] lg:w-[290px] xl:w-[320px]"
+        >
           <Input
+            ref={searchInputRef}
             id="player-search-input"
             type="text"
             label="Поиск игроков"
             hideLabel
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && searchQuery) {
+                e.preventDefault();
+                onSearchChange('');
+              }
+            }}
             placeholder="Поиск игроков..."
             leftIcon={<Search className="w-[15px] h-[15px]" strokeWidth={1.75} />}
             rightAction={
               searchQuery ? (
                 <button
                   type="button"
-                  onClick={() => onSearchChange('')}
+                  onClick={() => {
+                    onSearchChange('');
+                    searchInputRef.current?.focus();
+                  }}
                   aria-label="Очистить поиск"
                   className="w-6 h-6 rounded-sm flex items-center justify-center text-text-muted hover:text-text-primary cursor-pointer focus-ring"
                 >
@@ -148,31 +238,120 @@ export const TopBar: React.FC<TopBarProps> = ({
               ) : undefined
             }
           />
-        </div>
+        </form>
 
-        <button
-          type="button"
-          onClick={onNotificationsClick}
-          aria-label="Уведомления"
-          aria-pressed={hasUnreadNotifications}
-          className="relative w-9 h-9 rounded-control flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-elevated transition-colors cursor-pointer shrink-0 focus-ring touch-target"
-        >
-          <Bell className="w-[18px] h-[18px]" strokeWidth={1.75} />
-          {hasUnreadNotifications && (
-            <span
-              aria-hidden="true"
-              className="absolute top-[7px] right-[7px] w-[6px] h-[6px] rounded-full bg-danger ring-2 ring-canvas"
-            />
+        {/* Notifications Popover */}
+        <div ref={notificationsContainerRef} className="relative shrink-0">
+          <button
+            ref={notificationsTriggerRef}
+            type="button"
+            onClick={() => {
+              setAccountMenuOpen(false);
+              setNotificationsOpen((prev) => !prev);
+            }}
+            aria-label={
+              hasUnreadNotifications
+                ? 'Уведомления (есть непрочитанное)'
+                : 'Уведомления'
+            }
+            aria-expanded={notificationsOpen}
+            aria-controls="topbar-notifications-popover"
+            aria-haspopup="dialog"
+            className="relative w-9 h-9 rounded-control flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-elevated transition-colors cursor-pointer shrink-0 focus-ring touch-target"
+          >
+            <Bell className="w-[18px] h-[18px]" strokeWidth={1.75} />
+            {hasUnreadNotifications && (
+              <span
+                aria-hidden="true"
+                className="absolute top-[7px] right-[7px] w-[6px] h-[6px] rounded-full bg-danger ring-2 ring-canvas"
+              />
+            )}
+          </button>
+
+          {notificationsOpen && (
+            <div
+              id="topbar-notifications-popover"
+              role="dialog"
+              aria-label="Уведомления"
+              className="absolute right-0 mt-1.5 w-[290px] sm:w-[320px] rounded-card bg-surface border border-border-subtle shadow-xl p-3.5 space-y-3 z-50"
+            >
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-border-divider">
+                <span className="text-[13.5px] font-semibold text-text-primary">
+                  Уведомления
+                </span>
+                {hasUnreadNotifications ? (
+                  <button
+                    type="button"
+                    onClick={onMarkNotificationsRead}
+                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-accent-text hover:underline cursor-pointer rounded-sm focus-ring"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>Отметить прочитанным</span>
+                  </button>
+                ) : (
+                  <span className="text-[11.5px] text-text-muted">Прочитано</span>
+                )}
+              </div>
+
+              <div className="rounded-subcard bg-elevated border border-border-subtle p-3 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12.5px] font-semibold text-text-primary">
+                    Локальный режим Chessium
+                  </span>
+                  {hasUnreadNotifications && (
+                    <span
+                      aria-hidden="true"
+                      className="w-2 h-2 rounded-full bg-accent shrink-0"
+                    />
+                  )}
+                </div>
+                <p className="text-[12px] text-text-muted leading-relaxed">
+                  Партии, задачи, турниры и настройки сохраняются локально в браузере. Онлайн-уведомления и приглашения появятся после подключения сервера.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => handleNavigate('/play')}
+                  leftIcon={<Play className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                >
+                  К игре
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => handleNavigate('/tournaments')}
+                  leftIcon={<Trophy className="w-3.5 h-3.5 text-gold" strokeWidth={1.75} />}
+                >
+                  Турниры
+                </Button>
+              </div>
+            </div>
           )}
-        </button>
+        </div>
 
         {/* Account Trigger & Menu */}
         <div ref={menuContainerRef} className="relative shrink-0">
           <button
+            ref={menuTriggerRef}
             type="button"
-            onClick={() => setAccountMenuOpen((prev) => !prev)}
+            onClick={() => {
+              setNotificationsOpen(false);
+              setAccountMenuOpen((prev) => !prev);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown' && !accountMenuOpen) {
+                e.preventDefault();
+                setNotificationsOpen(false);
+                setAccountMenuOpen(true);
+                window.setTimeout(() => menuItemsRef.current[0]?.focus(), 0);
+              }
+            }}
             aria-label={`Меню аккаунта ${profile.displayName}`}
             aria-expanded={accountMenuOpen}
+            aria-controls="topbar-account-menu"
             aria-haspopup="menu"
             className="h-9 flex items-center gap-2 rounded-control py-1 px-1.5 sm:px-2 hover:bg-elevated transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-ring touch-target"
           >
@@ -195,8 +374,10 @@ export const TopBar: React.FC<TopBarProps> = ({
 
           {accountMenuOpen && (
             <div
+              id="topbar-account-menu"
               role="menu"
               aria-label="Аккаунт"
+              onKeyDown={handleMenuKeyDown}
               className="absolute right-0 mt-1.5 w-[212px] rounded-card bg-surface border border-border-subtle shadow-xl py-1.5 z-50"
             >
               <div className="px-3 py-2 border-b border-border-divider">
@@ -210,6 +391,9 @@ export const TopBar: React.FC<TopBarProps> = ({
 
               <div className="py-1">
                 <button
+                  ref={(el) => {
+                    menuItemsRef.current[0] = el;
+                  }}
                   type="button"
                   role="menuitem"
                   onClick={() => handleNavigate('/profile')}
@@ -219,6 +403,9 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <span>Мой профиль</span>
                 </button>
                 <button
+                  ref={(el) => {
+                    menuItemsRef.current[1] = el;
+                  }}
                   type="button"
                   role="menuitem"
                   onClick={() => handleNavigate('/settings')}
@@ -228,6 +415,9 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <span>Настройки</span>
                 </button>
                 <button
+                  ref={(el) => {
+                    menuItemsRef.current[2] = el;
+                  }}
                   type="button"
                   role="menuitem"
                   onClick={() => handleNavigate('/rating')}
@@ -240,13 +430,16 @@ export const TopBar: React.FC<TopBarProps> = ({
 
               <div className="pt-1 border-t border-border-divider">
                 <button
+                  ref={(el) => {
+                    menuItemsRef.current[3] = el;
+                  }}
                   type="button"
                   role="menuitem"
                   onClick={() => handleNavigate('/settings')}
                   className="w-full px-3 py-2 text-left text-[13px] text-text-secondary hover:text-text-primary hover:bg-elevated flex items-center gap-2.5 transition-colors cursor-pointer focus-ring"
                 >
                   <LogOut className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} />
-                  <span>Выход</span>
+                  <span>Управление сессией</span>
                 </button>
               </div>
             </div>

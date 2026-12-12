@@ -388,6 +388,47 @@ export function getActiveAnalysisVariationIndex(
   return state.variations.findIndex((v) => v.id === state.activeVariationId);
 }
 
+const CANONICAL_PGN_TIME_CONTROL_RE =
+  /^(?:\?|-|\*\d+|\d+(?:\+\d+)?|\d+\/\d+(?:\+\d+)?)$/;
+const UI_PRESET_TIME_CONTROL_RE =
+  /^(\d+)\+(\d+)\s*\((?:Bullet|Blitz|Rapid|Classical)\)$/i;
+
+function resolveNormalizedTimeControlHeader(
+  headerValue: string | undefined,
+  metadataValue: string | undefined
+): string | null {
+  const trimmedHeader = headerValue?.trim();
+  if (trimmedHeader) {
+    if (CANONICAL_PGN_TIME_CONTROL_RE.test(trimmedHeader)) {
+      return trimmedHeader;
+    }
+    const uiHeaderMatch = UI_PRESET_TIME_CONTROL_RE.exec(trimmedHeader);
+    if (uiHeaderMatch) {
+      const minutes = Number(uiHeaderMatch[1]);
+      const increment = Number(uiHeaderMatch[2]);
+      return `${minutes * 60}+${increment}`;
+    }
+  }
+
+  const trimmedMeta = metadataValue?.trim();
+  if (
+    !trimmedMeta ||
+    trimmedMeta === 'Не указан' ||
+    trimmedMeta === 'Без часов'
+  ) {
+    return null;
+  }
+
+  const uiMetaMatch = UI_PRESET_TIME_CONTROL_RE.exec(trimmedMeta);
+  if (uiMetaMatch) {
+    const minutes = Number(uiMetaMatch[1]);
+    const increment = Number(uiMetaMatch[2]);
+    return `${minutes * 60}+${increment}`;
+  }
+
+  return null;
+}
+
 export function exportAnalysisToPgn(
   state: AnalysisSessionState,
   options?: AnalysisExportOptions
@@ -417,7 +458,7 @@ export function exportAnalysisToPgn(
     : deriveLineResult(chess, state.headers.Result);
 
   const headersToApply: Record<string, string> = {
-    Event: state.headers.Event || state.metadata.event || 'Chessium Analysis',
+    Event: state.headers.Event || state.metadata.event || 'Разбор партии Chessium',
     Site: state.headers.Site || state.metadata.site || 'Chessium',
     Date:
       state.headers.Date ||
@@ -433,18 +474,23 @@ export function exportAnalysisToPgn(
     Result: resultToken,
   };
 
-  if (state.headers.TimeControl) {
-    headersToApply.TimeControl = state.headers.TimeControl;
-  } else if (
-    state.metadata.timeControl &&
-    state.metadata.timeControl !== 'Не указан' &&
-    state.metadata.timeControl !== 'Без часов'
-  ) {
-    headersToApply.TimeControl = state.metadata.timeControl;
+  const normalizedTimeControl = resolveNormalizedTimeControlHeader(
+    state.headers.TimeControl,
+    state.metadata.timeControl
+  );
+  if (normalizedTimeControl) {
+    headersToApply.TimeControl = normalizedTimeControl;
   }
 
   for (const [key, value] of Object.entries(state.headers)) {
-    if (key === 'FEN' || key === 'SetUp' || key === 'Result') continue;
+    if (
+      key === 'FEN' ||
+      key === 'SetUp' ||
+      key === 'Result' ||
+      key === 'TimeControl'
+    ) {
+      continue;
+    }
     if (value && !(key in headersToApply)) {
       headersToApply[key] = value;
     }

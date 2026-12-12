@@ -8,9 +8,11 @@ export {
   SIDEBAR_SECTIONS,
   getRouteMeta,
   isMoreMenuRoute,
+  resolveTopBarRouteMeta,
   type AppRoutePath,
   type NavIconName,
   type NavItemConfig,
   type NavSectionConfig,
   type RouteMeta,
+  type TopBarRouteMeta,
 } from './navigation';

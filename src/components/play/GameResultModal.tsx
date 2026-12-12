@@ -1,12 +1,14 @@
-import React, {useEffect} from 'react';
-import {Plus, Scale, Trophy, X} from 'lucide-react';
+import React, {useId, useRef} from 'react';
+import {Microscope, Plus, Scale, Trophy, X} from 'lucide-react';
 import {ChessGameState, formatGameResultText, formatScoreBadge} from '../../chess';
+import {useDialogAccessibility} from '../../hooks';
 import {Badge, Button} from '../ui';
 
 export interface GameResultModalProps {
   open: boolean;
   game: ChessGameState;
   onNewGame: () => void;
+  onAnalyzeGame?: () => void;
   onClose: () => void;
 }
 
@@ -14,18 +16,19 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
   open,
   game,
   onNewGame,
+  onAnalyzeGame,
   onClose,
 }) => {
-  useEffect(() => {
-    if (!open) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [open, onClose]);
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useDialogAccessibility({
+    open,
+    onClose,
+    dialogRef,
+    initialFocusRef: closeButtonRef,
+  });
 
   if (!open) return null;
 
@@ -35,19 +38,25 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Результат партии"
       className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/75 backdrop-blur-[2px] p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="w-full max-w-[380px] rounded-card bg-surface border border-border-strong p-5 space-y-4">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="w-full max-w-[400px] rounded-card bg-surface border border-border-strong p-5 space-y-4 shadow-2xl"
+      >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div
               className={`w-9 h-9 rounded-subcard border flex items-center justify-center ${
                 isDraw
                   ? 'bg-elevated border-border-strong text-gold'
-                  : 'bg-accent-surface border-border-accent text-accent-text'
+                  : 'bg-success-surface border-border-success text-success-text'
               }`}
             >
               {isDraw ? (
@@ -57,7 +66,9 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
               )}
             </div>
             <div>
-              <h2 className="text-[16px] font-semibold text-text-primary">Партия завершена</h2>
+              <h2 id={titleId} className="text-[16px] font-semibold text-text-primary">
+                Партия завершена
+              </h2>
               <p className="text-[12.5px] text-text-muted tabular-nums">
                 Контроль {game.timeControl.displayTime} · Ходов: {game.moves.length}
               </p>
@@ -65,10 +76,11 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
           </div>
 
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="Закрыть окно результата"
-            className="w-7 h-7 rounded-control bg-elevated border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer focus-ring"
+            className="w-8 h-8 rounded-control bg-elevated border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer focus-ring touch-target"
           >
             <X className="w-3.5 h-3.5" strokeWidth={1.75} />
           </button>
@@ -85,6 +97,16 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
           <Button variant="secondary" size="md" onClick={onClose}>
             Посмотреть доску
           </Button>
+          {onAnalyzeGame && game.moves.length > 0 && (
+            <Button
+              variant="subtle"
+              size="md"
+              onClick={onAnalyzeGame}
+              leftIcon={<Microscope className="w-4 h-4" strokeWidth={1.75} />}
+            >
+              Разобрать
+            </Button>
+          )}
           <Button
             variant="primary"
             size="md"

@@ -51,7 +51,7 @@ export const RatingStatsCard: React.FC<RatingStatsCardProps> = ({
           <p
             data-testid="stats-wins"
             className={`mt-1 text-[20px] font-semibold font-mono tabular-nums leading-tight ${
-              wins > 0 ? 'text-accent-text' : 'text-text-primary'
+              wins > 0 ? 'text-success-text' : 'text-text-primary'
             }`}
           >
             {wins}
@@ -125,7 +125,7 @@ export const RatingStatsCard: React.FC<RatingStatsCardProps> = ({
               {winPct > 0 && (
                 <div
                   style={{width: `${winPct}%`}}
-                  className="bg-accent h-full transition-all duration-300"
+                  className="bg-success h-full transition-all duration-300"
                 />
               )}
               {drawPct > 0 && (
@@ -147,7 +147,7 @@ export const RatingStatsCard: React.FC<RatingStatsCardProps> = ({
         {hasGames ? (
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-text-muted tabular-nums">
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-accent" aria-hidden="true" />
+              <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
               Победы {Math.round(winPct)}%
             </span>
             <span className="inline-flex items-center gap-1.5">

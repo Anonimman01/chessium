@@ -1,6 +1,10 @@
-import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  ArrowLeft,
   ArrowUpDown,
+  BarChart2,
+  Bookmark,
+  Check,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -8,8 +12,8 @@ import {
   Download,
   FileText,
   Info,
-  Play,
   RotateCcw,
+  Settings,
   ShieldAlert,
   SlidersHorizontal,
   Trophy,
@@ -19,12 +23,20 @@ import {useSearchParams} from 'react-router-dom';
 import {
   AnalysisSessionState,
   BoardOrientation,
+  BoardPiece,
   ChessGameState,
+  DatabaseGameEntry,
+  PieceColor,
+  STANDARD_INITIAL_FEN,
+  SavedAnalysisEntry,
   applyAnalysisBoardMove,
   buildEngineSlotPlaceholder,
   buildPgnExportFilename,
   createAnalysisFromLocalGame,
   createEmptyAnalysisState,
+  deleteSavedAnalysis,
+  detectOpeningFromMoves,
+  evaluatePosition,
   exportAnalysisToPgn,
   formatVariationMoveLabel,
   getActiveAnalysisFen,
@@ -36,27 +48,40 @@ import {
   goToAnalysisPly,
   goToVariationPly,
   importPgnForAnalysis,
+  listSavedAnalyses,
   loadFenForAnalysis,
+  loadLastAnalysisSession,
   loadSavedLocalGame,
   parseFenPosition,
   removeAnalysisVariation,
   resolveAnalysisKeyboardAction,
   returnToMainLine,
+  saveLastAnalysisSession,
+  saveNamedAnalysis,
   selectAnalysisVariation,
   stepAnalysisPly,
 } from '../chess';
 import {
+  AnalysisDatabasePanel,
   AnalysisGameInfoTab,
+  AnalysisHubMenu,
   AnalysisMovesTab,
   AnalysisPositionTab,
+  AnalysisSavedPanel,
+  AnalysisSetupPanel,
+  EvaluationBar,
   PgnImportModal,
+  SetupToolSelection,
+  buildSetupFen,
+  parseBoardPiecesFromFen,
 } from '../components/analysis';
 import {ChessBoard, ChessMovePayload} from '../components/chess';
-import {PageHeader} from '../components/layout';
-import {Badge, Button, Card, Tabs} from '../components/ui';
+import {Button, Tabs} from '../components/ui';
+import {useChessiumSettings} from '../hooks';
 import {RECENT_GAMES} from '../utils/dashboardLogic';
 
 type AnalysisPanelTab = 'moves' | 'info' | 'position';
+type AnalysisPanelView = 'menu' | 'workspace' | 'setup' | 'database' | 'saved';
 
 function isTypingElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -69,39 +94,192 @@ function isTypingElement(target: EventTarget | null): boolean {
   );
 }
 
-export const AnalysisPage: React.FC = () => {
-  const [searchParams] = useSearchParams();
-  const gameId = searchParams.get('game');
-  const linkedGame = RECENT_GAMES.find((g) => g.id === gameId) ?? null;
+const PlayerSilhouetteAvatar: React.FC<{color: PieceColor}> = ({color}) => {
+  const isWhite = color === 'w';
+  return (
+    <div
+      aria-hidden="true"
+      className={`w-8 h-8 rounded-[6px] flex items-center justify-center shrink-0 border ${
+        isWhite
+          ? 'bg-[#e5e7eb] border-[#cbd5e1] text-[#64748b]'
+          : 'bg-[#2a2d35] border-[#3a3f4b] text-[#6b7280]'
+      }`}
+    >
+      <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current">
+        <circle cx="12" cy="8.5" r="4" />
+        <path d="M4.5 20.5c0-3.6 3.3-6 7.5-6s7.5 2.4 7.5 6" />
+      </svg>
+    </div>
+  );
+};
 
-  const [savedLocalMatch] = useState<ChessGameState | null>(() => {
-    const saved = loadSavedLocalGame();
-    if (saved.ok && saved.data.game.moves.length > 0) {
-      return saved.data.game;
+interface ResolvedAnalysisEntry {
+  savedLocalMatch: ChessGameState | null;
+  previousSession: AnalysisSessionState | null;
+  savedAnalyses: SavedAnalysisEntry[];
+  session: AnalysisSessionState;
+  panelView: AnalysisPanelView;
+}
+
+function resolveAnalysisFromUrl(searchParams: URLSearchParams): ResolvedAnalysisEntry {
+  const savedLocalResult = loadSavedLocalGame();
+  const savedLocalMatch =
+    savedLocalResult.ok && savedLocalResult.data.game.moves.length > 0
+      ? savedLocalResult.data.game
+      : null;
+  const savedAnalyses = listSavedAnalyses();
+  const previousSession = loadLastAnalysisSession();
+
+  const sourceParam = searchParams.get('source');
+  const savedParam = searchParams.get('saved');
+  const gameParam = searchParams.get('game');
+  const hasExplicitParam = Boolean(sourceParam || savedParam || gameParam);
+
+  if (sourceParam === 'local_game' && savedLocalMatch) {
+    return {
+      savedLocalMatch,
+      previousSession,
+      savedAnalyses,
+      session: createAnalysisFromLocalGame(savedLocalMatch),
+      panelView: 'workspace',
+    };
+  }
+
+  if (savedParam) {
+    const savedEntry = savedAnalyses.find((entry) => entry.id === savedParam);
+    if (savedEntry) {
+      return {
+        savedLocalMatch,
+        previousSession,
+        savedAnalyses,
+        session: savedEntry.session,
+        panelView: 'workspace',
+      };
     }
-    return null;
-  });
+  }
 
-  const [session, setSession] = useState<AnalysisSessionState>(() => {
+  if (gameParam) {
+    const linkedGame = RECENT_GAMES.find((g) => g.id === gameParam) ?? null;
     if (linkedGame) {
-      return createEmptyAnalysisState({
-        source: 'linked_record',
-        metadata: {
-          white: linkedGame.whiteName,
-          black: linkedGame.blackName,
-          result: linkedGame.score,
-          date: linkedGame.timeAgo,
-          timeControl: 'Не указан',
-          sourceLabel: `Запись #${linkedGame.id}`,
-        },
-      });
-    }
-    return createEmptyAnalysisState();
-  });
+      const imported = importPgnForAnalysis(linkedGame.pgn);
+      if (imported.ok) {
+        return {
+          savedLocalMatch,
+          previousSession,
+          savedAnalyses,
+          session: {
+            ...imported.state,
+            source: 'linked_record',
+            metadata: {
+              ...imported.state.metadata,
+              sourceLabel: 'Демо-партия',
+            },
+          },
+          panelView: 'workspace',
+        };
+      }
 
+      return {
+        savedLocalMatch,
+        previousSession,
+        savedAnalyses,
+        session: createEmptyAnalysisState({
+          source: 'linked_record',
+          metadata: {
+            white: linkedGame.whiteName,
+            black: linkedGame.blackName,
+            result: linkedGame.score,
+            date: linkedGame.timeAgo,
+            timeControl: 'Не указан',
+            sourceLabel: 'Демо-партия',
+          },
+        }),
+        panelView: 'workspace',
+      };
+    }
+  }
+
+  if (hasExplicitParam && previousSession) {
+    return {
+      savedLocalMatch,
+      previousSession,
+      savedAnalyses,
+      session: previousSession,
+      panelView: 'workspace',
+    };
+  }
+
+  return {
+    savedLocalMatch,
+    previousSession,
+    savedAnalyses,
+    session: createEmptyAnalysisState(),
+    panelView: 'menu',
+  };
+}
+
+export const AnalysisPage: React.FC = () => {
+  const {settings} = useChessiumSettings();
+  const [searchParams] = useSearchParams();
+  const searchKey = searchParams.toString();
+
+  const [initialResolved] = useState<ResolvedAnalysisEntry>(() =>
+    resolveAnalysisFromUrl(searchParams)
+  );
+
+  const [savedLocalMatch, setSavedLocalMatch] = useState<ChessGameState | null>(
+    initialResolved.savedLocalMatch
+  );
+  const [previousSession, setPreviousSession] = useState<AnalysisSessionState | null>(
+    initialResolved.previousSession
+  );
+  const [savedAnalyses, setSavedAnalyses] = useState<SavedAnalysisEntry[]>(
+    initialResolved.savedAnalyses
+  );
+  const [session, setSession] = useState<AnalysisSessionState>(initialResolved.session);
+  const [panelView, setPanelView] = useState<AnalysisPanelView>(initialResolved.panelView);
   const [activeTab, setActiveTab] = useState<AnalysisPanelTab>('moves');
+  const isInitialMountRef = useRef(true);
+
+  useEffect(() => {
+    if (isInitialMountRef.current) {
+      isInitialMountRef.current = false;
+      return;
+    }
+    const next = resolveAnalysisFromUrl(new URLSearchParams(searchKey));
+    setSavedLocalMatch(next.savedLocalMatch);
+    setPreviousSession(next.previousSession);
+    setSavedAnalyses(next.savedAnalyses);
+    setSession(next.session);
+    setPanelView(next.panelView);
+    setActiveTab('moves');
+  }, [searchKey]);
   const [orientation, setOrientation] = useState<BoardOrientation>('w');
+  const [showEvalBar, setShowEvalBar] = useState(true);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+  const [justExported, setJustExported] = useState(false);
+  const savedTimerRef = useRef<number | null>(null);
+  const exportedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+      if (exportedTimerRef.current !== null) window.clearTimeout(exportedTimerRef.current);
+    };
+  }, []);
+
+  // Interactive Setup Board state
+  const [setupPieces, setSetupPieces] = useState<Record<string, BoardPiece>>(
+    () => parseBoardPiecesFromFen(STANDARD_INITIAL_FEN).pieces
+  );
+  const [setupTurn, setSetupTurn] = useState<PieceColor>('w');
+  const [setupCastling, setSetupCastling] = useState({K: true, Q: true, k: true, q: true});
+  const [setupTool, setSetupTool] = useState<SetupToolSelection>({
+    kind: 'piece',
+    color: 'w',
+    type: 'q',
+  });
 
   const activeVariation = useMemo(
     () => getActiveAnalysisVariation(session),
@@ -116,10 +294,37 @@ export const AnalysisPage: React.FC = () => {
   const positionInfo = useMemo(() => parseFenPosition(activeFen), [activeFen]);
   const engineSlot = useMemo(() => buildEngineSlotPlaceholder(session), [session]);
 
-  // Keyboard navigation: ArrowLeft / ArrowRight / Home / End (never steals focus from inputs)
+  const evaluation = useMemo(() => {
+    const targetFen =
+      panelView === 'setup'
+        ? buildSetupFen(setupPieces, setupTurn, setupCastling)
+        : activeFen;
+    return evaluatePosition(targetFen);
+  }, [panelView, setupPieces, setupTurn, setupCastling, activeFen]);
+
+  const activeOpening = useMemo(() => {
+    if (activeVariation) {
+      const combined = [
+        ...session.moves.slice(0, activeVariation.basePly),
+        ...activeVariation.moves.slice(0, activeVariation.currentPly),
+      ];
+      return detectOpeningFromMoves(combined);
+    }
+    return detectOpeningFromMoves(session.moves, session.currentPly);
+  }, [session.moves, session.currentPly, activeVariation]);
+
+  // Persist last active analysis session automatically
+  useEffect(() => {
+    if (session.moves.length > 0 || session.variations.length > 0 || session.source !== 'empty') {
+      saveLastAnalysisSession(session);
+      setPreviousSession(session);
+    }
+  }, [session]);
+
+  // Keyboard navigation: ArrowLeft / ArrowRight / Home / End
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (importModalOpen) return;
+      if (importModalOpen || panelView === 'setup') return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       const action = resolveAnalysisKeyboardAction(e.key, isTypingElement(e.target));
@@ -142,11 +347,78 @@ export const AnalysisPage: React.FC = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [importModalOpen]);
+  }, [importModalOpen, panelView]);
 
-  const handleBoardMove = useCallback((move: ChessMovePayload) => {
-    setSession((prev) => applyAnalysisBoardMove(prev, move) ?? prev);
+  const handleBoardMove = useCallback(
+    (move: ChessMovePayload) => {
+      setSession((prev) => {
+        const next = applyAnalysisBoardMove(prev, move);
+        return next ?? prev;
+      });
+      if (panelView === 'menu') {
+        setPanelView('workspace');
+        setActiveTab('moves');
+      }
+    },
+    [panelView]
+  );
+
+  const handleOpenSetup = useCallback(() => {
+    const parsed = parseBoardPiecesFromFen(activeFen);
+    setSetupPieces(parsed.pieces);
+    setSetupTurn(parsed.turn);
+    setSetupCastling(parsed.castling);
+    setPanelView('setup');
+  }, [activeFen]);
+
+  const handleSetupSquareClick = useCallback(
+    (square: string) => {
+      if (panelView !== 'setup') return;
+      setSetupPieces((prev) => {
+        const next = {...prev};
+        if (setupTool.kind === 'erase') {
+          delete next[square];
+          return next;
+        }
+        const existing = next[square];
+        if (
+          existing &&
+          existing.color === setupTool.color &&
+          existing.type === setupTool.type
+        ) {
+          delete next[square];
+        } else {
+          next[square] = {color: setupTool.color, type: setupTool.type};
+        }
+        return next;
+      });
+    },
+    [panelView, setupTool]
+  );
+
+  const handleApplySetupPresetFen = useCallback((fen: string) => {
+    const parsed = parseBoardPiecesFromFen(fen);
+    setSetupPieces(parsed.pieces);
+    setSetupTurn(parsed.turn);
+    setSetupCastling(parsed.castling);
   }, []);
+
+  const handleClearSetupBoard = useCallback(() => {
+    setSetupPieces({});
+    setSetupCastling({K: false, Q: false, k: false, q: false});
+  }, []);
+
+  const handleAnalyzeSetup = useCallback((): {ok: true} | {ok: false; error: string} => {
+    const fen = buildSetupFen(setupPieces, setupTurn, setupCastling);
+    const res = loadFenForAnalysis(fen);
+    if (!res.ok) {
+      return {ok: false, error: 'Позиция должна содержать ровно по одному белому и чёрному королю без невозможных шахов.'};
+    }
+    setSession(res.state);
+    setPanelView('workspace');
+    setActiveTab('moves');
+    return {ok: true};
+  }, [setupPieces, setupTurn, setupCastling]);
 
   const handleImportPgn = useCallback(
     (rawPgn: string): {ok: true} | {ok: false; error: string} => {
@@ -155,6 +427,7 @@ export const AnalysisPage: React.FC = () => {
         return {ok: false, error: res.error};
       }
       setSession(res.state);
+      setPanelView('workspace');
       setActiveTab('moves');
       return {ok: true};
     },
@@ -176,6 +449,9 @@ export const AnalysisPage: React.FC = () => {
     anchor.click();
     document.body.removeChild(anchor);
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setJustExported(true);
+    if (exportedTimerRef.current !== null) window.clearTimeout(exportedTimerRef.current);
+    exportedTimerRef.current = window.setTimeout(() => setJustExported(false), 1800);
   }, [session, activeVariationIndex]);
 
   const handleLoadFen = useCallback(
@@ -185,6 +461,7 @@ export const AnalysisPage: React.FC = () => {
         return {ok: false, error: res.error};
       }
       setSession(res.state);
+      setPanelView('workspace');
       return {ok: true};
     },
     []
@@ -193,8 +470,49 @@ export const AnalysisPage: React.FC = () => {
   const handleLoadLocalGame = useCallback(() => {
     if (!savedLocalMatch) return;
     setSession(createAnalysisFromLocalGame(savedLocalMatch));
+    setPanelView('workspace');
     setActiveTab('moves');
   }, [savedLocalMatch]);
+
+  const handleLoadDatabaseEntry = useCallback((entry: DatabaseGameEntry) => {
+    const res = importPgnForAnalysis(entry.pgn);
+    if (!res.ok) return;
+    setSession({
+      ...res.state,
+      currentPly: entry.category === 'opening' ? res.state.moves.length : 0,
+      metadata: {
+        ...res.state.metadata,
+        sourceLabel: entry.category === 'opening' ? 'База дебютов' : 'Партия мастера',
+      },
+    });
+    setPanelView('workspace');
+    setActiveTab('moves');
+  }, []);
+
+  const handleLoadPrevious = useCallback(() => {
+    if (previousSession) {
+      setSession(previousSession);
+      setPanelView('workspace');
+      setActiveTab('moves');
+      return;
+    }
+    if (savedLocalMatch) {
+      handleLoadLocalGame();
+    }
+  }, [previousSession, savedLocalMatch, handleLoadLocalGame]);
+
+  const handleSaveAnalysis = useCallback(() => {
+    const title = activeOpening
+      ? activeOpening.name
+      : session.metadata.white !== 'Не указан' && session.metadata.black !== 'Не указан'
+        ? `${session.metadata.white} — ${session.metadata.black}`
+        : `Разбор (${session.moves.length} ход.)`;
+    const next = saveNamedAnalysis(title, session, activeOpening?.name);
+    setSavedAnalyses(next);
+    setJustSaved(true);
+    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = window.setTimeout(() => setJustSaved(false), 1800);
+  }, [session, activeOpening]);
 
   const handleResetWorkspace = useCallback(() => {
     setSession(createEmptyAnalysisState());
@@ -233,319 +551,501 @@ export const AnalysisPage: React.FC = () => {
     session.moves.length > 0 ||
     session.variations.length > 0;
 
+  const whiteName =
+    session.metadata.white !== 'Не указан' ? session.metadata.white : 'белые';
+  const blackName =
+    session.metadata.black !== 'Не указан' ? session.metadata.black : 'черные';
+
+  const topColor: PieceColor = orientation === 'w' ? 'b' : 'w';
+  const bottomColor: PieceColor = orientation === 'w' ? 'w' : 'b';
+  const topName = topColor === 'w' ? whiteName : blackName;
+  const bottomName = bottomColor === 'w' ? whiteName : blackName;
+
+  const boardStatusText =
+    panelView === 'setup'
+      ? 'Режим расстановки'
+      : positionInfo.isCheckmate
+        ? 'Мат'
+        : positionInfo.isStalemate
+          ? 'Пат'
+          : positionInfo.isDraw
+            ? 'Ничья'
+            : positionInfo.inCheck
+              ? 'Шах'
+              : null;
+
   return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Анализ партий"
-        description="Разбор ходов в SAN, импорт и экспорт PGN, загрузка позиций FEN и проверка вариантов."
-        breadcrumbs={[{label: 'Главная', to: '/'}, {label: 'Анализ'}]}
-        secondaryAction={
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setImportModalOpen(true)}
-            leftIcon={<Upload className="w-3.5 h-3.5" strokeWidth={1.75} />}
-          >
-            Импорт PGN
-          </Button>
-        }
-        action={
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={handleExportPgn}
-            leftIcon={<Download className="w-3.5 h-3.5" strokeWidth={1.75} />}
-          >
-            Экспорт PGN
-          </Button>
-        }
-      />
-
-      {linkedGame && (
-        <Card
-          padding="sm"
-          className="text-[12.5px] text-text-secondary flex flex-wrap items-center justify-between gap-2.5"
-        >
-          <div className="min-w-0">
-            <span>
-              Выбранная запись:{' '}
-              <strong className="text-text-primary">{linkedGame.whiteName}</strong>{' '}
-              <span className="tabular-nums mx-1">{linkedGame.score}</span>{' '}
-              <strong className="text-text-primary">{linkedGame.blackName}</strong>{' '}
-              <span className="text-text-muted">({linkedGame.timeAgo})</span>
-            </span>
-            <span className="mx-2 text-text-muted hidden sm:inline">·</span>
-            <span className="block sm:inline text-[12px] text-text-muted">
-              Серверный архив PGN ещё не подключён
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setImportModalOpen(true)}
-            >
-              Загрузить PGN
-            </Button>
-            {savedLocalMatch && (
-              <Button
-                variant="subtle"
-                size="sm"
-                onClick={handleLoadLocalGame}
-              >
-                Открыть локальную партию
-              </Button>
-            )}
-          </div>
-        </Card>
-      )}
-
-      {!linkedGame && savedLocalMatch && session.source === 'empty' && (
-        <Card
-          padding="sm"
-          className="text-[12.5px] text-text-secondary flex flex-wrap items-center justify-between gap-2.5"
-        >
-          <span>
-            В локальной игре найдена партия ({savedLocalMatch.moves.length} ход., контроль{' '}
-            <span className="tabular-nums font-medium text-text-primary">
-              {savedLocalMatch.timeControl.displayTime}
-            </span>
-            ).
-          </span>
-          <Button
-            variant="subtle"
-            size="sm"
-            onClick={handleLoadLocalGame}
-            leftIcon={<Play className="w-3.5 h-3.5" strokeWidth={1.75} />}
-          >
-            Загрузить в анализ
-          </Button>
-        </Card>
-      )}
-
-      {/* Workspace Grid: Left Chessboard Zone + Right Analysis Panel */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,540px)_minmax(0,1fr)] gap-5 items-start">
-        {/* Zone A: Chessboard + Position Context + Navigation */}
+    <div className="w-full">
+      {/* Chess.com-style Viewport-fitted Two-Column Analysis Layout */}
+      <div className="max-w-[1160px] mx-auto flex flex-col lg:flex-row lg:items-stretch lg:justify-center gap-4 xl:gap-5">
+        {/* Left Zone: Vertical Eval Bar + Player Bars + Chessboard */}
         <section
           aria-label="Доска анализа"
-          className="w-full max-w-[540px] mx-auto xl:mx-0 space-y-2.5 min-w-0"
+          className="flex items-stretch justify-center gap-2 sm:gap-2.5 min-w-0 lg:flex-1"
         >
-          <div className="rounded-subcard bg-surface border border-border-subtle px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={positionInfo.turn === 'w' ? 'default' : 'info'} size="sm">
-                Ход: {positionInfo.turn === 'w' ? 'Белые' : 'Чёрные'}
-              </Badge>
-
-              {positionInfo.isCheckmate ? (
-                <Badge
-                  variant="success"
-                  size="sm"
-                  icon={<Trophy className="w-3 h-3" strokeWidth={1.75} />}
-                >
-                  Мат
-                </Badge>
-              ) : positionInfo.isStalemate ? (
-                <Badge variant="warning" size="sm">
-                  Пат
-                </Badge>
-              ) : positionInfo.isDraw ? (
-                <Badge variant="warning" size="sm">
-                  Ничья
-                </Badge>
-              ) : positionInfo.inCheck ? (
-                <Badge
-                  variant="danger"
-                  size="sm"
-                  icon={<ShieldAlert className="w-3 h-3" strokeWidth={1.75} />}
-                >
-                  Шах
-                </Badge>
-              ) : null}
-
-              {activeVariation ? (
-                <Badge variant="warning" size="sm" data-active-line="variation">
-                  Вариант {activeVariationIndex + 1} ({activeVariation.currentPly}/
-                  {activeVariation.moves.length})
-                </Badge>
-              ) : hasContent ? (
-                <Badge variant="success" size="sm" data-active-line="mainline">
-                  Основная линия
-                </Badge>
-              ) : null}
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              {activeVariation && (
-                <Button
-                  variant="subtle"
-                  size="sm"
-                  onClick={() => setSession((prev) => returnToMainLine(prev))}
-                  leftIcon={<RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />}
-                >
-                  К основной линии
-                </Button>
-              )}
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setOrientation((prev) => (prev === 'w' ? 'b' : 'w'))}
-                leftIcon={<ArrowUpDown className="w-3.5 h-3.5" strokeWidth={1.75} />}
-              >
-                Перевернуть
-              </Button>
-            </div>
+          {/* Vertical Evaluation Bar aligned precisely with the chessboard height */}
+          <div className="flex flex-col py-[40px] shrink-0">
+            <EvaluationBar
+              evaluation={evaluation}
+              orientation={orientation}
+              visible={showEvalBar}
+              className="flex-1"
+            />
           </div>
 
-          <ChessBoard
-            fen={activeFen}
-            orientation={orientation}
-            mode="analysis"
-            lastMove={activeLastMove}
-            onMove={handleBoardMove}
-            ariaLabel="Шахматная доска для анализа позиции"
-          />
+          <div className="w-full max-w-[min(600px,calc(100vh-196px))] min-w-[260px] flex flex-col gap-2">
+            {/* Top Player Bar (Chess.com style) */}
+            <div className="h-[32px] flex items-center justify-between gap-2 px-0.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <PlayerSilhouetteAvatar color={topColor} />
+                <span className="text-[13.5px] font-semibold text-text-primary truncate">
+                  {topName}
+                </span>
+                {panelView !== 'setup' && positionInfo.turn === topColor && !positionInfo.isGameOver && (
+                  <span className="text-[11.5px] text-text-muted whitespace-nowrap">
+                    · Ход
+                  </span>
+                )}
+              </div>
 
-          {/* Move Navigation Controls */}
-          <div className="rounded-subcard bg-surface border border-border-subtle px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setSession((prev) => goToActiveLineStart(prev))}
-                disabled={!canStepBack}
-                aria-label="В начало партии"
-              >
-                <ChevronsLeft className="w-4 h-4" strokeWidth={1.75} />
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setSession((prev) => stepAnalysisPly(prev, -1))}
-                disabled={!canStepBack}
-                aria-label="Предыдущий ход"
-              >
-                <ChevronLeft className="w-4 h-4" strokeWidth={1.75} />
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setSession((prev) => stepAnalysisPly(prev, 1))}
-                disabled={!canStepForward}
-                aria-label="Следующий ход"
-              >
-                <ChevronRight className="w-4 h-4" strokeWidth={1.75} />
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setSession((prev) => goToActiveLineEnd(prev))}
-                disabled={!canStepForward}
-                aria-label="В конец партии"
-              >
-                <ChevronsRight className="w-4 h-4" strokeWidth={1.75} />
-              </Button>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowEvalBar((prev) => !prev)}
+                  title={showEvalBar ? 'Скрыть шкалу оценки' : 'Показать шкалу оценки'}
+                  aria-label={showEvalBar ? 'Скрыть шкалу оценки' : 'Показать шкалу оценки'}
+                  aria-pressed={showEvalBar}
+                  className={`w-8 h-8 rounded-control border flex items-center justify-center transition-colors cursor-pointer focus-ring ${
+                    showEvalBar
+                      ? 'bg-elevated border-border-strong text-text-primary'
+                      : 'bg-surface border-border-subtle text-text-muted hover:text-text-primary'
+                  }`}
+                >
+                  <BarChart2 className="w-4 h-4" strokeWidth={1.75} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOrientation((prev) => (prev === 'w' ? 'b' : 'w'))}
+                  title="Перевернуть доску"
+                  aria-label="Перевернуть доску"
+                  className="w-8 h-8 rounded-control bg-surface hover:bg-elevated border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors cursor-pointer focus-ring"
+                >
+                  <ArrowUpDown className="w-4 h-4" strokeWidth={1.75} />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenSetup}
+                  title="Настроить позицию"
+                  aria-label="Настроить позицию"
+                  className={`w-8 h-8 rounded-control border flex items-center justify-center transition-colors cursor-pointer focus-ring ${
+                    panelView === 'setup'
+                      ? 'bg-accent-surface border-accent/50 text-accent-text'
+                      : 'bg-surface hover:bg-elevated border-border-subtle text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  <Settings className="w-4 h-4" strokeWidth={1.75} />
+                </button>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2.5">
-              <span
-                data-analysis-progress="true"
-                className="text-[12px] text-text-muted tabular-nums whitespace-nowrap"
-              >
-                {activeVariation
-                  ? `Вариант ${activeVariation.currentPly} / ${activeVariation.moves.length}`
-                  : `Ход ${session.currentPly} / ${session.moves.length}`}
-              </span>
-              {hasContent && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleResetWorkspace}
-                  leftIcon={<RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />}
-                >
-                  Сброс
-                </Button>
-              )}
+            {/* Chessboard */}
+            <div className="relative rounded-[8px] shadow-[0_14px_36px_rgba(0,0,0,0.45)]">
+              <ChessBoard
+                fen={activeFen}
+                piecesOverride={panelView === 'setup' ? setupPieces : undefined}
+                orientation={orientation}
+                mode="analysis"
+                disabled={panelView === 'setup'}
+                lastMove={panelView === 'setup' ? null : activeLastMove}
+                boardTheme={settings.boardTheme}
+                showLegalMoves={settings.showLegalMoves}
+                onMove={handleBoardMove}
+                onSquareClick={handleSetupSquareClick}
+                ariaLabel="Шахматная доска для анализа позиции"
+              />
+            </div>
+
+            {/* Bottom Player Bar */}
+            <div className="h-[32px] flex items-center justify-between gap-2 px-0.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <PlayerSilhouetteAvatar color={bottomColor} />
+                <span className="text-[13.5px] font-semibold text-text-primary truncate">
+                  {bottomName}
+                </span>
+                {panelView !== 'setup' && positionInfo.turn === bottomColor && !positionInfo.isGameOver && (
+                  <span className="text-[11.5px] text-text-muted whitespace-nowrap">
+                    · Ход
+                  </span>
+                )}
+                {boardStatusText && (
+                  <span
+                    className={`inline-flex items-center gap-1 text-[12px] font-medium whitespace-nowrap ${
+                      panelView !== 'setup' && positionInfo.isCheckmate
+                        ? 'text-text-primary'
+                        : 'text-warning'
+                    }`}
+                  >
+                    {positionInfo.isCheckmate ? (
+                      <Trophy className="w-3.5 h-3.5 text-success-text" strokeWidth={1.75} />
+                    ) : positionInfo.inCheck ? (
+                      <ShieldAlert className="w-3.5 h-3.5 text-danger" strokeWidth={1.75} />
+                    ) : null}
+                    {boardStatusText}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 text-[12px] text-text-muted tabular-nums">
+                {activeVariation ? (
+                  <button
+                    type="button"
+                    onClick={() => setSession((prev) => returnToMainLine(prev))}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-control bg-elevated hover:bg-[#232731] border border-border-subtle text-gold font-medium cursor-pointer transition-colors whitespace-nowrap focus-ring"
+                  >
+                    <RotateCcw className="w-3 h-3" strokeWidth={1.75} />
+                    <span>Вариант {activeVariationIndex + 1} · К основной</span>
+                  </button>
+                ) : hasContent ? (
+                  <span data-analysis-progress="true">
+                    Ход {session.currentPly} / {session.moves.length}
+                  </span>
+                ) : null}
+              </div>
             </div>
           </div>
-
-          {activeVariation && (
-            <div className="rounded-control bg-elevated border border-border-subtle px-3.5 py-2 text-[12px] font-mono text-text-secondary flex flex-wrap items-center justify-between gap-2">
-              <span className="truncate">
-                Вариант {activeVariationIndex + 1}:{' '}
-                <strong className="text-text-primary">
-                  {activeVariation.moves
-                    .slice(0, activeVariation.currentPly)
-                    .map((m) => formatVariationMoveLabel(m))
-                    .join(' ')}
-                </strong>
-              </span>
-              <span className="text-[11.5px] font-sans text-text-muted">
-                Основная запись сохранена ({session.moves.length})
-              </span>
-            </div>
-          )}
         </section>
 
-        {/* Zone B: Right Analysis Panel */}
-        <Card
-          as="section"
-          padding="lg"
+        {/* Right Zone: Chess.com-style Unified Analysis Panel */}
+        <aside
           aria-label="Панель анализа"
-          className="w-full max-w-[560px] mx-auto xl:mx-0 xl:max-w-[480px] space-y-4 min-w-0"
+          className="w-full lg:w-[390px] xl:w-[420px] lg:h-[min(680px,calc(100vh-100px))] shrink-0 rounded-[14px] bg-surface border border-border-subtle flex flex-col overflow-hidden"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-divider">
-            <Tabs
-              items={tabItems}
-              value={activeTab}
-              onChange={setActiveTab}
-              ariaLabel="Разделы панели анализа"
-              variant="segmented"
-            />
-          </div>
-
-          {activeTab === 'moves' && (
-            <AnalysisMovesTab
-              moves={session.moves}
-              currentPly={session.currentPly}
-              variations={session.variations}
-              activeVariationId={session.activeVariationId}
-              isCustomFenSource={session.source === 'fen'}
-              hasLocalGameAvailable={Boolean(savedLocalMatch)}
-              onSelectPly={(ply) => setSession((prev) => goToAnalysisPly(prev, ply))}
-              onReturnToMainLine={() =>
-                setSession((prev) => returnToMainLine(prev))
-              }
-              onSelectVariation={(variationId) =>
-                setSession((prev) => selectAnalysisVariation(prev, variationId))
-              }
-              onSelectVariationPly={(variationId, varPly) =>
-                setSession((prev) => goToVariationPly(prev, variationId, varPly))
-              }
-              onRemoveVariation={(variationId) =>
-                setSession((prev) => removeAnalysisVariation(prev, variationId))
-              }
-              onOpenImport={() => setImportModalOpen(true)}
+          {panelView === 'menu' && (
+            <AnalysisHubMenu
+              savedCount={savedAnalyses.length}
+              hasLocalGame={Boolean(savedLocalMatch)}
+              hasPreviousSession={Boolean(previousSession)}
+              hasActiveMoves={hasContent}
+              onSelectSetup={handleOpenSetup}
+              onSelectNewAnalysis={() => {
+                handleResetWorkspace();
+                setPanelView('workspace');
+                setActiveTab('moves');
+              }}
+              onOpenImportPgn={() => setImportModalOpen(true)}
               onLoadLocalGame={handleLoadLocalGame}
+              onSelectDatabase={() => setPanelView('database')}
+              onSelectSavedAnalyses={() => setPanelView('saved')}
+              onSelectPositionTools={() => {
+                setPanelView('workspace');
+                setActiveTab('position');
+              }}
+              onLoadPrevious={handleLoadPrevious}
+              onReturnToActiveMoves={() => {
+                setPanelView('workspace');
+                setActiveTab('moves');
+              }}
             />
           )}
 
-          {activeTab === 'info' && (
-            <AnalysisGameInfoTab
-              metadata={session.metadata}
-              movesCount={session.moves.length}
-              variationsCount={session.variations.length}
+          {panelView === 'setup' && (
+            <AnalysisSetupPanel
+              pieces={setupPieces}
+              turn={setupTurn}
+              castling={setupCastling}
+              selectedTool={setupTool}
+              onSelectTool={setSetupTool}
+              onChangeTurn={setSetupTurn}
+              onToggleCastling={(flag) =>
+                setSetupCastling((prev) => ({...prev, [flag]: !prev[flag]}))
+              }
+              onApplyPresetFen={handleApplySetupPresetFen}
+              onClearBoard={handleClearSetupBoard}
+              onAnalyzeSetup={handleAnalyzeSetup}
+              onBack={() => setPanelView(hasContent ? 'workspace' : 'menu')}
             />
           )}
 
-          {activeTab === 'position' && (
-            <AnalysisPositionTab
-              activeFen={activeFen}
-              engineSlot={engineSlot}
-              onLoadFen={handleLoadFen}
+          {panelView === 'database' && (
+            <AnalysisDatabasePanel
+              onSelectEntry={handleLoadDatabaseEntry}
+              onBack={() => setPanelView('menu')}
             />
           )}
-        </Card>
+
+          {panelView === 'saved' && (
+            <AnalysisSavedPanel
+              entries={savedAnalyses}
+              onLoadEntry={(entry) => {
+                setSession(entry.session);
+                setPanelView('workspace');
+                setActiveTab('moves');
+              }}
+              onDeleteEntry={(id) => setSavedAnalyses(deleteSavedAnalysis(id))}
+              onBack={() => setPanelView('menu')}
+            />
+          )}
+
+          {panelView === 'workspace' && (
+            <div className="flex-1 flex flex-col min-h-0">
+              {/* Panel Top Header */}
+              <div className="px-3.5 py-2.5 border-b border-border-divider flex items-center justify-between gap-2 shrink-0 bg-sidebar/60">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setPanelView('menu')}
+                    title="Меню анализа"
+                    aria-label="Вернуться в меню анализа"
+                    className="w-8 h-8 rounded-control bg-elevated hover:bg-[#232731] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring shrink-0"
+                  >
+                    <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
+                  </button>
+                  <span className="text-[14.5px] font-bold text-text-primary truncate">
+                    Анализ партии
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleSaveAnalysis}
+                    title="Сохранить анализ"
+                    className="inline-flex items-center gap-1 px-2.5 h-8 rounded-control bg-elevated hover:bg-[#232731] border border-border-subtle text-[12px] font-medium text-text-secondary hover:text-text-primary cursor-pointer transition-colors whitespace-nowrap focus-ring"
+                  >
+                    {justSaved ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-success-text" strokeWidth={2} />
+                        <span className="text-success-text">Сохранено</span>
+                      </>
+                    ) : (
+                      <>
+                        <Bookmark className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        <span>Сохранить</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setImportModalOpen(true)}
+                    title="Импорт PGN"
+                    aria-label="Импорт PGN"
+                    className="w-8 h-8 rounded-control bg-elevated hover:bg-[#232731] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring"
+                  >
+                    <Upload className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleExportPgn}
+                    title={justExported ? 'PGN экспортирован' : 'Экспорт PGN'}
+                    aria-label={justExported ? 'PGN экспортирован' : 'Экспорт PGN'}
+                    className="w-8 h-8 rounded-control bg-elevated hover:bg-[#232731] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring"
+                  >
+                    {justExported ? (
+                      <Check className="w-3.5 h-3.5 text-success-text" strokeWidth={2} />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Compact Live Evaluation & Opening Strip */}
+              {showEvalBar && (
+                <div className="px-3.5 py-2.5 border-b border-border-divider bg-sidebar/35 space-y-1.5 shrink-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`px-2 py-0.5 rounded-[5px] text-[12px] font-mono font-bold tabular-nums shrink-0 ${
+                          evaluation.scorePawns >= 0
+                            ? 'bg-[#f0f2f5] text-[#14161b]'
+                            : 'bg-[#2a2926] text-[#f0f2f5] border border-[#3d3b36]'
+                        }`}
+                      >
+                        {evaluation.evalLabel}
+                      </span>
+                      <span className="text-[12.5px] font-medium text-text-primary truncate">
+                        {activeOpening
+                          ? `${activeOpening.eco} · ${activeOpening.name}`
+                          : session.moves.length === 0
+                            ? 'Начальная позиция'
+                            : 'Разбор позиции'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {evaluation.topLines.length > 0 && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                      <span className="text-[11px] text-text-muted shrink-0">Лучшие:</span>
+                      {evaluation.topLines.map((line, idx) => (
+                        <button
+                          key={`${line.san}-${idx}`}
+                          type="button"
+                          onClick={() =>
+                            handleBoardMove({
+                              from: line.from,
+                              to: line.to,
+                              promotion: line.promotion as ChessMovePayload['promotion'],
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[5px] bg-elevated hover:bg-[#242934] border border-border-subtle text-[11.5px] font-mono text-text-primary cursor-pointer transition-colors whitespace-nowrap shrink-0 focus-ring"
+                        >
+                          <span className="text-text-muted tabular-nums">{line.evalLabel}</span>
+                          <span className="font-semibold">{line.pvSan.join(' ')}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Segmented Panel Tabs */}
+              <div className="px-3.5 py-2.5 border-b border-border-divider shrink-0">
+                <Tabs
+                  items={tabItems}
+                  value={activeTab}
+                  onChange={setActiveTab}
+                  ariaLabel="Разделы панели анализа"
+                  variant="segmented"
+                />
+              </div>
+
+              {/* Tab Body */}
+              <div className="flex-1 overflow-y-auto p-3.5 min-h-0">
+                {activeTab === 'moves' && (
+                  <AnalysisMovesTab
+                    moves={session.moves}
+                    currentPly={session.currentPly}
+                    variations={session.variations}
+                    activeVariationId={session.activeVariationId}
+                    isCustomFenSource={session.source === 'fen'}
+                    hasLocalGameAvailable={Boolean(savedLocalMatch)}
+                    onSelectPly={(ply) => setSession((prev) => goToAnalysisPly(prev, ply))}
+                    onReturnToMainLine={() =>
+                      setSession((prev) => returnToMainLine(prev))
+                    }
+                    onSelectVariation={(variationId) =>
+                      setSession((prev) => selectAnalysisVariation(prev, variationId))
+                    }
+                    onSelectVariationPly={(variationId, varPly) =>
+                      setSession((prev) => goToVariationPly(prev, variationId, varPly))
+                    }
+                    onRemoveVariation={(variationId) =>
+                      setSession((prev) => removeAnalysisVariation(prev, variationId))
+                    }
+                    onOpenImport={() => setImportModalOpen(true)}
+                    onLoadLocalGame={handleLoadLocalGame}
+                  />
+                )}
+
+                {activeTab === 'info' && (
+                  <AnalysisGameInfoTab
+                    metadata={session.metadata}
+                    movesCount={session.moves.length}
+                    variationsCount={session.variations.length}
+                  />
+                )}
+
+                {activeTab === 'position' && (
+                  <div className="space-y-3">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      fullWidth
+                      onClick={handleOpenSetup}
+                      leftIcon={<SlidersHorizontal className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                    >
+                      Открыть интерактивный редактор доски
+                    </Button>
+                    <AnalysisPositionTab
+                      activeFen={activeFen}
+                      engineSlot={engineSlot}
+                      onLoadFen={handleLoadFen}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Active Variation Banner (if branched) */}
+              {activeVariation && (
+                <div className="px-3.5 py-1.5 border-t border-border-divider bg-elevated/70 text-[11.5px] font-mono text-text-secondary flex items-center justify-between gap-2 shrink-0">
+                  <span className="truncate">
+                    Вариант {activeVariationIndex + 1}:{' '}
+                    <strong className="text-text-primary">
+                      {activeVariation.moves
+                        .slice(0, activeVariation.currentPly)
+                        .map((m) => formatVariationMoveLabel(m))
+                        .join(' ')}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSession((prev) => returnToMainLine(prev))}
+                    className="font-sans text-accent-text hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Основная ({session.moves.length})
+                  </button>
+                </div>
+              )}
+
+              {/* Bottom Playback Controls Bar */}
+              <div className="px-3.5 py-2.5 border-t border-border-divider bg-sidebar/70 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setSession((prev) => goToActiveLineStart(prev))}
+                    disabled={!canStepBack}
+                    aria-label="В начало партии"
+                  >
+                    <ChevronsLeft className="w-4 h-4" strokeWidth={1.75} />
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setSession((prev) => stepAnalysisPly(prev, -1))}
+                    disabled={!canStepBack}
+                    aria-label="Предыдущий ход"
+                  >
+                    <ChevronLeft className="w-4 h-4" strokeWidth={1.75} />
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setSession((prev) => stepAnalysisPly(prev, 1))}
+                    disabled={!canStepForward}
+                    aria-label="Следующий ход"
+                  >
+                    <ChevronRight className="w-4 h-4" strokeWidth={1.75} />
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setSession((prev) => goToActiveLineEnd(prev))}
+                    disabled={!canStepForward}
+                    aria-label="В конец партии"
+                  >
+                    <ChevronsRight className="w-4 h-4" strokeWidth={1.75} />
+                  </Button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {hasContent && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleResetWorkspace}
+                      leftIcon={<RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                    >
+                      Сброс
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </aside>
       </div>
 
       <PgnImportModal

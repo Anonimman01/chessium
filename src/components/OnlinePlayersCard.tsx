@@ -1,11 +1,10 @@
 import React from 'react';
 import {ArrowRight, Crown, Users} from 'lucide-react';
 import {OnlinePlayer} from '../utils/dashboardLogic';
-import {Avatar, Card} from './ui';
+import {Avatar, Badge, Card} from './ui';
 
 interface OnlinePlayersCardProps {
   players: OnlinePlayer[];
-  totalOnlineCount: number;
   searchQuery: string;
   onClearSearch: () => void;
   onAllPlayersClick: () => void;
@@ -14,7 +13,6 @@ interface OnlinePlayersCardProps {
 
 export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
   players,
-  totalOnlineCount,
   searchQuery,
   onClearSearch,
   onAllPlayersClick,
@@ -24,21 +22,21 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
     <Card
       as="section"
       padding="sm"
-      aria-label="Онлайн сейчас"
+      aria-label="Игроки (демо)"
       className="flex flex-col justify-between"
     >
       <div>
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 mb-3">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-accent-text" strokeWidth={1.75} />
-            <h2 className="text-[15px] font-semibold text-text-primary tracking-[-0.01em]">
-              Онлайн сейчас
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <Users className="w-4 h-4 text-accent-text shrink-0" strokeWidth={1.75} />
+            <h2 className="text-[15px] font-semibold text-text-primary tracking-[-0.01em] truncate">
+              В сети
             </h2>
           </div>
-          <span className="text-[15px] font-semibold text-text-primary tabular-nums">
-            {totalOnlineCount}
-          </span>
+          <Badge variant="default" size="sm">
+            Демо
+          </Badge>
         </div>
 
         {/* Players List */}
@@ -65,10 +63,6 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
                 className="w-full flex items-center gap-2.5 py-1 rounded-control hover:bg-elevated px-1.5 -mx-1.5 transition-colors cursor-pointer text-left focus-ring"
               >
                 <Avatar src={player.avatarUrl} name={player.name} size="sm" />
-                <span
-                  aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full bg-accent shrink-0"
-                />
                 <span className="text-[13px] font-medium text-text-primary truncate">
                   {player.name}
                 </span>

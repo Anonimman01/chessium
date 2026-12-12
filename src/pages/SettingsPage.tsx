@@ -1,15 +1,14 @@
-import React, {useState} from 'react';
-import {Crown, Settings} from 'lucide-react';
+import React from 'react';
+import {ArrowRight, Crown, Settings} from 'lucide-react';
+import {Link} from 'react-router-dom';
 import {PageHeader} from '../components/layout';
 import {Avatar, Card} from '../components/ui';
-
-type BoardTheme = 'dark-graphite' | 'emerald-classic';
+import {useChessiumSettings, usePlayerProfile} from '../hooks';
 
 export const SettingsPage: React.FC = () => {
-  const [boardTheme, setBoardTheme] = useState<BoardTheme>('dark-graphite');
-  const [soundEnabled, setSoundEnabled] = useState(true);
-  const [confirmMove, setConfirmMove] = useState(false);
-  const [showLegalMoves, setShowLegalMoves] = useState(true);
+  const {settings, updateSetting} = useChessiumSettings();
+  const profile = usePlayerProfile();
+  const {boardTheme, soundEnabled, confirmMove, showLegalMoves} = settings;
 
   return (
     <div className="space-y-5">
@@ -38,7 +37,7 @@ export const SettingsPage: React.FC = () => {
               <button
                 type="button"
                 aria-pressed={boardTheme === 'dark-graphite'}
-                onClick={() => setBoardTheme('dark-graphite')}
+                onClick={() => updateSetting('boardTheme', 'dark-graphite')}
                 className={`p-3 rounded-subcard border text-left transition-colors cursor-pointer focus-ring ${
                   boardTheme === 'dark-graphite'
                     ? 'bg-accent-surface border-border-accent text-text-primary'
@@ -54,7 +53,7 @@ export const SettingsPage: React.FC = () => {
               <button
                 type="button"
                 aria-pressed={boardTheme === 'emerald-classic'}
-                onClick={() => setBoardTheme('emerald-classic')}
+                onClick={() => updateSetting('boardTheme', 'emerald-classic')}
                 className={`p-3 rounded-subcard border text-left transition-colors cursor-pointer focus-ring ${
                   boardTheme === 'emerald-classic'
                     ? 'bg-accent-surface border-border-accent text-text-primary'
@@ -76,21 +75,21 @@ export const SettingsPage: React.FC = () => {
                 label: 'Звуки ходов и часов',
                 description: 'Звуковое сопровождение во время партии',
                 value: soundEnabled,
-                onToggle: () => setSoundEnabled((v) => !v),
+                onToggle: () => updateSetting('soundEnabled', !soundEnabled),
               },
               {
                 id: 'legal',
                 label: 'Подсветка возможных ходов',
                 description: 'Показывать допустимые поля при выборе фигуры',
                 value: showLegalMoves,
-                onToggle: () => setShowLegalMoves((v) => !v),
+                onToggle: () => updateSetting('showLegalMoves', !showLegalMoves),
               },
               {
                 id: 'confirm',
                 label: 'Подтверждение хода',
                 description: 'Дополнительный клик перед отправкой хода',
                 value: confirmMove,
-                onToggle: () => setConfirmMove((v) => !v),
+                onToggle: () => updateSetting('confirmMove', !confirmMove),
               },
             ].map((item) => (
               <div key={item.id} className="py-3.5 flex items-center justify-between gap-4">
@@ -109,8 +108,8 @@ export const SettingsPage: React.FC = () => {
                   }`}
                 >
                   <span
-                    className={`block w-[18px] h-[18px] rounded-full bg-white transition-transform ${
-                      item.value ? 'translate-x-[18px]' : 'translate-x-0'
+                    className={`block w-[18px] h-[18px] rounded-full transition-transform ${
+                      item.value ? 'translate-x-[18px] bg-[#0C0D10]' : 'translate-x-0 bg-white'
                     }`}
                   />
                 </button>
@@ -132,20 +131,29 @@ export const SettingsPage: React.FC = () => {
               <h2 className="text-[15px] font-semibold text-gold">Профиль и Премиум</h2>
             </div>
 
-            <div className="mt-4 flex items-center gap-3 p-3 rounded-subcard bg-elevated border border-border-subtle">
-              <Avatar
-                src="/assets/chessium/avatar-player.png"
-                name="ChessPlayer"
-                size="md"
-              />
-              <div className="min-w-0">
-                <div className="text-[13.5px] font-semibold text-text-primary truncate">
-                  ChessPlayer
-                </div>
-                <div className="text-[12px] text-text-muted">
-                  Локальный профиль · Авторизация не подключена
+            <div className="mt-4 flex items-center justify-between gap-3 p-3 rounded-subcard bg-elevated border border-border-subtle">
+              <div className="flex items-center gap-3 min-w-0">
+                <Avatar
+                  src={profile.avatarUrl}
+                  name={profile.displayName || profile.username}
+                  size="md"
+                />
+                <div className="min-w-0">
+                  <div className="text-[13.5px] font-semibold text-text-primary truncate">
+                    {profile.displayName}
+                  </div>
+                  <div className="text-[12px] text-text-muted truncate">
+                    @{profile.username} · Локальный профиль
+                  </div>
                 </div>
               </div>
+              <Link
+                to="/profile"
+                className="inline-flex items-center gap-1 text-[12px] font-medium text-accent-text hover:underline shrink-0 rounded-sm focus-ring"
+              >
+                <span>Профиль</span>
+                <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </Link>
             </div>
 
             <p className="mt-4 text-[12.5px] text-text-secondary leading-relaxed">
@@ -155,7 +163,7 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           <div className="rounded-control bg-sidebar border border-border-divider px-3 py-2 text-[12px] text-text-muted">
-            Настройки сохраняются в текущей сессии браузера.
+            Настройки сохраняются локально в этом браузере.
           </div>
         </Card>
       </div>

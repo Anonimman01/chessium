@@ -11,7 +11,7 @@ export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
 
 const VARIANT_CLASSES: Record<BadgeVariant, string> = {
   default: 'bg-elevated text-text-secondary border-border-subtle',
-  success: 'bg-accent-surface text-accent-text border-border-accent',
+  success: 'bg-success-surface text-success-text border-border-success',
   warning: 'bg-warning/10 text-warning border-warning/30',
   danger: 'bg-danger/10 text-[#f08b8b] border-danger/30',
   premium: 'bg-gold/10 text-gold border-gold/30',

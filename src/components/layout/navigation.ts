@@ -99,6 +99,13 @@ export const ROUTE_META_LIST: RouteMeta[] = [
   {path: '/settings', title: 'Настройки', group: 'Аккаунт'},
 ];
 
+export interface TopBarRouteMeta {
+  path: string;
+  title: string;
+  group: string;
+  isNotFound: boolean;
+}
+
 export function getRouteMeta(pathname: string): RouteMeta {
   const cleanPath = pathname.split('?')[0].split('#')[0] || '/';
   if (cleanPath === '/') {
@@ -108,6 +115,28 @@ export function getRouteMeta(pathname: string): RouteMeta {
     (item) => item.path !== '/' && (cleanPath === item.path || cleanPath.startsWith(`${item.path}/`))
   );
   return matched ?? ROUTE_META_LIST[0];
+}
+
+export function resolveTopBarRouteMeta(pathname: string): TopBarRouteMeta {
+  const cleanPath = pathname.split('?')[0].split('#')[0] || '/';
+  if (cleanPath === '/') {
+    return {...ROUTE_META_LIST[0], isNotFound: false};
+  }
+  if (cleanPath === '/profile' || cleanPath.startsWith('/profile/')) {
+    return {path: '/profile', title: 'Профиль игрока', group: 'Аккаунт', isNotFound: false};
+  }
+  const matched = ROUTE_META_LIST.find(
+    (item) => item.path !== '/' && (cleanPath === item.path || cleanPath.startsWith(`${item.path}/`))
+  );
+  if (matched) {
+    return {...matched, isNotFound: false};
+  }
+  return {
+    path: cleanPath,
+    title: 'Страница не найдена',
+    group: 'Навигация',
+    isNotFound: true,
+  };
 }
 
 export function isMoreMenuRoute(pathname: string): boolean {

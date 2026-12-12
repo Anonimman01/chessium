@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {Navigate, Route, Routes, useNavigate} from 'react-router-dom';
+import {Route, Routes, useLocation, useNavigate} from 'react-router-dom';
 import {MobileBottomNav} from './components/MobileBottomNav';
 import {MobileMoreMenu} from './components/MobileMoreMenu';
 import {Sidebar} from './components/Sidebar';
@@ -9,6 +9,7 @@ import {AnalysisPage} from './pages/AnalysisPage';
 import {FriendsPage} from './pages/FriendsPage';
 import {HomePage} from './pages/HomePage';
 import {MessagesPage} from './pages/MessagesPage';
+import {NotFoundPage} from './pages/NotFoundPage';
 import {PlayPage} from './pages/PlayPage';
 import {ProfilePage} from './pages/ProfilePage';
 import {PuzzlesPage} from './pages/PuzzlesPage';
@@ -19,17 +20,15 @@ import {
   ONLINE_PLAYERS,
   TimeControlId,
   filterOnlinePlayers,
-  toggleTournamentParticipation,
 } from './utils/dashboardLogic';
 
 export default function App() {
   const navigate = useNavigate();
+  const {pathname} = useLocation();
   const [searchQuery, setSearchQuery] = useState('');
   const [hasUnreadNotifications, setHasUnreadNotifications] = useState(true);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [selectedMode, setSelectedMode] = useState<TimeControlId>('bullet');
-  const [tournamentJoined, setTournamentJoined] = useState(false);
-  const [participantCount, setParticipantCount] = useState(1246);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [tabletSidebarExpanded, setTabletSidebarExpanded] = useState(false);
   const [isDesktopWidth, setIsDesktopWidth] = useState(() =>
@@ -44,25 +43,56 @@ export default function App() {
     [searchQuery]
   );
 
-  const handleToggleTournament = () => {
-    const next = toggleTournamentParticipation(tournamentJoined, 1246);
-    setTournamentJoined(next.joined);
-    setParticipantCount(next.count);
-  };
-
+  // Sync desktop breakpoint and collapse tablet expansion when crossing lg
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mediaQuery = window.matchMedia('(min-width: 1024px)');
-    const handleChange = () => {
-      setIsDesktopWidth(mediaQuery.matches);
-      if (mediaQuery.matches) {
+    const desktopQuery = window.matchMedia('(min-width: 1024px)');
+    const tabletOrDesktopQuery = window.matchMedia('(min-width: 768px)');
+
+    const handleDesktopChange = () => {
+      setIsDesktopWidth(desktopQuery.matches);
+      if (desktopQuery.matches) {
         setTabletSidebarExpanded(false);
       }
     };
-    handleChange();
-    mediaQuery.addEventListener('change', handleChange);
-    return () => mediaQuery.removeEventListener('change', handleChange);
+
+    const handleTabletOrDesktopChange = () => {
+      if (tabletOrDesktopQuery.matches) {
+        setMobileMoreOpen(false);
+      }
+    };
+
+    handleDesktopChange();
+    handleTabletOrDesktopChange();
+
+    desktopQuery.addEventListener('change', handleDesktopChange);
+    tabletOrDesktopQuery.addEventListener('change', handleTabletOrDesktopChange);
+    return () => {
+      desktopQuery.removeEventListener('change', handleDesktopChange);
+      tabletOrDesktopQuery.removeEventListener('change', handleTabletOrDesktopChange);
+    };
   }, []);
+
+  // Scroll to top and close mobile/tablet navigation overlays on route changes (including Back/Forward)
+  useEffect(() => {
+    setMobileMoreOpen(false);
+    setTabletSidebarExpanded(false);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({top: 0, behavior: 'auto'});
+    }
+  }, [pathname]);
+
+  // Collapse expanded tablet sidebar on Escape
+  useEffect(() => {
+    if (isDesktopWidth || !tabletSidebarExpanded) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setTabletSidebarExpanded(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isDesktopWidth, tabletSidebarExpanded]);
 
   useEffect(() => {
     const el = shellRef.current as (HTMLDivElement & {inert: boolean}) | null;
@@ -75,6 +105,13 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-canvas text-text-primary flex overflow-x-hidden">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-3.5 focus:py-2 focus:rounded-control focus:bg-accent focus:text-[#0C0D10] focus:text-[13px] focus:font-semibold focus:shadow-lg"
+      >
+        Перейти к основному содержимому
+      </a>
+
       {/* Main App Shell (inert when Mobile More Menu is open) */}
       <div ref={shellRef} className="flex flex-1 min-w-0">
         {/* Desktop & Tablet Sidebar */}
@@ -83,6 +120,11 @@ export default function App() {
             compact={sidebarCompact}
             onToggleCompact={
               !isDesktopWidth ? () => setTabletSidebarExpanded((prev) => !prev) : undefined
+            }
+            onNavigate={
+              !isDesktopWidth && tabletSidebarExpanded
+                ? () => setTabletSidebarExpanded(false)
+                : undefined
             }
             onSearchShortcut={() => {
               const input = document.getElementById('player-search-input') as HTMLInputElement | null;
@@ -98,12 +140,16 @@ export default function App() {
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             hasUnreadNotifications={hasUnreadNotifications}
-            onNotificationsClick={() => setHasUnreadNotifications((prev) => !prev)}
-            onProfileClick={() => navigate('/settings')}
+            onMarkNotificationsRead={() => setHasUnreadNotifications(false)}
+            onProfileClick={() => navigate('/profile')}
             onNavigate={(path) => navigate(path)}
           />
 
-          <main className="flex-1 px-4 sm:px-6 lg:px-8 pt-5 pb-[calc(76px+env(safe-area-inset-bottom))] md:pb-8">
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="flex-1 px-4 sm:px-6 lg:px-8 pt-5 pb-[calc(76px+env(safe-area-inset-bottom))] md:pb-8 focus:outline-none"
+          >
             <PageContainer>
               <Routes>
                 <Route
@@ -117,9 +163,6 @@ export default function App() {
                       filteredOnlinePlayers={filteredOnlinePlayers}
                       searchQuery={searchQuery}
                       onClearSearch={() => setSearchQuery('')}
-                      participantCount={participantCount}
-                      tournamentJoined={tournamentJoined}
-                      onToggleTournament={handleToggleTournament}
                     />
                   }
                 />
@@ -141,7 +184,7 @@ export default function App() {
                 <Route path="/messages" element={<MessagesPage />} />
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/settings" element={<SettingsPage />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
+                <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </PageContainer>
           </main>

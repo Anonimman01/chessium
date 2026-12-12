@@ -47,6 +47,7 @@ export interface RecentGame {
   score: string;
   outcome: 'win' | 'loss' | 'draw';
   timeAgo: string;
+  pgn: string;
 }
 
 export interface RatingPoint {
@@ -55,12 +56,18 @@ export interface RatingPoint {
   value: number;
 }
 
+export type HeroActionTarget = 'play' | 'puzzles' | 'analysis';
+
 export interface HeroSlide {
   id: number;
   titleTop: string;
   titleBrand: string;
   titleSuffix: string;
   subtitle: string;
+  primaryLabel: string;
+  primaryTarget: HeroActionTarget;
+  secondaryLabel: string;
+  secondaryTarget: HeroActionTarget;
 }
 
 export const TIME_CONTROLS: TimeControlOption[] = [
@@ -113,7 +120,16 @@ export const RECENT_GAMES: RecentGame[] = [
     blackAvatarUrl: '/assets/chessium/avatar-knightrider.png',
     score: '1 - 0',
     outcome: 'win',
-    timeAgo: '2 мин назад',
+    timeAgo: 'Демо-партия',
+    pgn: `[Event "Демо-партия Chessium"]
+[Site "Chessium"]
+[Date "2026.12.11"]
+[White "ChessPlayer"]
+[Black "KnightRider"]
+[Result "1-0"]
+[TimeControl "180+0"]
+
+1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 5. Nxe5 Bxd1 6. Bxf7+ Ke7 7. Nd5# 1-0`,
   },
   {
     id: 'g2',
@@ -123,7 +139,16 @@ export const RECENT_GAMES: RecentGame[] = [
     blackAvatarUrl: 'knight-emblem',
     score: '0 - 1',
     outcome: 'loss',
-    timeAgo: '5 мин назад',
+    timeAgo: 'Демо-партия',
+    pgn: `[Event "Демо-партия Chessium"]
+[Site "Chessium"]
+[Date "2026.12.11"]
+[White "MateIn1"]
+[Black "ChessPlayer"]
+[Result "0-1"]
+[TimeControl "300+0"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5 Qg5 5. Nxf7 Qxg2 6. Rf1 Qxe4+ 7. Be2 Nf3# 0-1`,
   },
   {
     id: 'g3',
@@ -133,7 +158,16 @@ export const RECENT_GAMES: RecentGame[] = [
     blackAvatarUrl: '/assets/chessium/avatar-queendream.png',
     score: '½ - ½',
     outcome: 'draw',
-    timeAgo: '12 мин назад',
+    timeAgo: 'Демо-партия',
+    pgn: `[Event "Демо-партия Chessium"]
+[Site "Chessium"]
+[Date "2026.12.11"]
+[White "ChessPlayer"]
+[Black "QueenDream"]
+[Result "1/2-1/2"]
+[TimeControl "600+0"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. O-O Nxe4 5. d4 Nd6 6. Bxc6 dxc6 7. dxe5 Nf5 8. Qxd8+ Kxd8 1/2-1/2`,
   },
 ];
 
@@ -150,24 +184,36 @@ export const RATING_CURVE: RatingPoint[] = [
 export const HERO_SLIDES: HeroSlide[] = [
   {
     id: 0,
-    titleTop: 'Добро пожаловать',
+    titleTop: 'Локальные партии',
     titleBrand: 'Chessium',
-    titleSuffix: '!',
-    subtitle: 'Играйте. Учитесь. Развивайтесь.',
+    titleSuffix: '',
+    subtitle: 'Играйте за одной доской с часами, историей ходов и автосохранением.',
+    primaryLabel: 'Начать игру',
+    primaryTarget: 'play',
+    secondaryLabel: 'Задачи',
+    secondaryTarget: 'puzzles',
   },
   {
     id: 1,
-    titleTop: 'Добро пожаловать',
+    titleTop: 'Тренируйте тактику',
     titleBrand: 'Chessium',
-    titleSuffix: '!',
-    subtitle: 'Играйте. Учитесь. Развивайтесь.',
+    titleSuffix: '',
+    subtitle: 'Решайте комбинации и матовые атаки с подсказками и статистикой.',
+    primaryLabel: 'Решать задачи',
+    primaryTarget: 'puzzles',
+    secondaryLabel: 'Быстрая партия',
+    secondaryTarget: 'play',
   },
   {
     id: 2,
-    titleTop: 'Добро пожаловать',
+    titleTop: 'Разбирайте партии',
     titleBrand: 'Chessium',
-    titleSuffix: '!',
-    subtitle: 'Играйте. Учитесь. Развивайтесь.',
+    titleSuffix: '',
+    subtitle: 'Импорт и экспорт PGN, дерево вариантов и настройка любой позиции.',
+    primaryLabel: 'Открыть анализ',
+    primaryTarget: 'analysis',
+    secondaryLabel: 'Задачи',
+    secondaryTarget: 'puzzles',
   },
 ];
 

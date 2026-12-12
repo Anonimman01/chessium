@@ -1,5 +1,7 @@
 import {
   BoardOrientation,
+  BoardPiece,
+  BoardTheme,
   ChessPieceType,
   PieceColor,
   PromotionPieceType,
@@ -21,6 +23,8 @@ export interface LastMoveHighlight {
 export interface ChessBoardProps {
   /** Current position in FEN format */
   fen: string;
+  /** Optional custom pieces map (used during Position Setup before full FEN validation) */
+  piecesOverride?: Record<string, BoardPiece>;
   /** Board perspective ('w' = White at bottom, 'b' = Black at bottom) */
   orientation?: BoardOrientation;
   /** Interaction mode */
@@ -31,6 +35,12 @@ export interface ChessBoardProps {
   lastMove?: LastMoveHighlight | null;
   /** Restrict moves to a single color if desired (optional; defaults to side to move in fen) */
   allowedColor?: PieceColor | null;
+  /** Visual board color theme */
+  boardTheme?: BoardTheme;
+  /** Whether to show visual legal move indicators */
+  showLegalMoves?: boolean;
+  /** Require explicit move confirmation in play mode */
+  confirmMove?: boolean;
   /** Callback fired when a legal move (with promotion chosen if required) is made */
   onMove?: (move: ChessMovePayload) => void;
   /** Optional square click notification */
@@ -47,6 +57,12 @@ export interface PendingPromotionState {
   from: string;
   to: string;
   color: PieceColor;
+}
+
+export interface PendingMoveConfirmState {
+  from: string;
+  to: string;
+  promotion?: PromotionPieceType;
 }
 
 export const PIECE_LABELS_RU: Record<ChessPieceType, string> = {

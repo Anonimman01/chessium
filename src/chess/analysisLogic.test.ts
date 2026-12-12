@@ -40,7 +40,7 @@ test('createEmptyAnalysisState initializes clean board and Stockfish placeholder
 
   // Empty-line export produces valid headers and '*'
   const emptyPgn = exportAnalysisToPgn(empty);
-  assert.ok(emptyPgn.includes('[Event "Chessium Analysis"]'));
+  assert.ok(emptyPgn.includes('[Event "Разбор партии Chessium"]'));
   assert.ok(emptyPgn.trim().endsWith('*'));
 
   const slot = buildEngineSlotPlaceholder(empty);
@@ -402,4 +402,76 @@ test('resolveAnalysisKeyboardAction maps ArrowLeft/ArrowRight/Home/End and ignor
   assert.equal(resolveAnalysisKeyboardAction('ArrowRight', true), null);
   assert.equal(resolveAnalysisKeyboardAction('Home', true), null);
   assert.equal(resolveAnalysisKeyboardAction('End', true), null);
+});
+
+test('exportAnalysisToPgn normalizes TimeControl cleanly without double-conversion or invalid UI strings', () => {
+  // 1. Local game already has canonical headers.TimeControl ("180+0") and UI metadata ("3+0 (Blitz)")
+  let game = startLocalMatch(
+    createInitialGameState({
+      id: 'local-tc',
+      mode: 'local',
+      timeControl: TIME_CONTROL_PRESETS[2],
+      white: {id: 'w', username: 'Alice', rating: null},
+      black: {id: 'b', username: 'Bob', rating: null},
+    }),
+    10_000
+  );
+  const m1 = applyLocalMove(game, {from: 'e2', to: 'e4'}, 11_000);
+  assert.equal(m1.ok, true);
+  if (!m1.ok) return;
+  game = m1.state;
+
+  const localAnalysis = createAnalysisFromLocalGame(game);
+  const localPgn = exportAnalysisToPgn(localAnalysis);
+  assert.ok(localPgn.includes('[TimeControl "180+0"]'));
+  assert.ok(!localPgn.includes('10800+0'));
+
+  // 2. Unambiguous UI preset in metadata converts minutes to seconds when headers.TimeControl is absent
+  const rapidState = createEmptyAnalysisState({
+    source: 'board',
+    metadata: {
+      white: 'WhitePlayer',
+      black: 'BlackPlayer',
+      timeControl: '10+0 (Rapid)',
+    },
+  });
+  const rapidPgn = exportAnalysisToPgn(rapidState);
+  assert.ok(rapidPgn.includes('[Event "Разбор партии Chessium"]'));
+  assert.ok(rapidPgn.includes('[TimeControl "600+0"]'));
+
+  const classicalState = createEmptyAnalysisState({
+    source: 'board',
+    metadata: {
+      timeControl: '15+10 (Classical)',
+    },
+  });
+  assert.ok(exportAnalysisToPgn(classicalState).includes('[TimeControl "900+10"]'));
+
+  // 3. Invalid / ambiguous values are omitted cleanly instead of guessing or exporting Russian UI text
+  for (const ambiguousMetaTc of ['Не указан', 'Без часов', '10 мин', '3+0', 'быстрая']) {
+    const state = createEmptyAnalysisState({
+      source: 'board',
+      metadata: {timeControl: ambiguousMetaTc},
+    });
+    const exported = exportAnalysisToPgn(state);
+    assert.equal(exported.includes('[TimeControl'), false);
+  }
+
+  for (const invalidHeaderTc of ['Не указан', 'Без часов', '10 мин', 'быстрая']) {
+    const state = createEmptyAnalysisState({
+      source: 'board',
+      metadata: {timeControl: invalidHeaderTc},
+    });
+    state.headers.TimeControl = invalidHeaderTc;
+    const exported = exportAnalysisToPgn(state);
+    assert.equal(exported.includes('[TimeControl'), false);
+  }
+
+  // 4. Canonical PGN TimeControl headers such as sudden-death and moves/seconds remain untouched
+  const canonicalImported = importPgnForAnalysis(
+    `[Event "Club"]\n[TimeControl "40/7200"]\n\n1. d4 d5 *`
+  );
+  assert.equal(canonicalImported.ok, true);
+  if (!canonicalImported.ok) return;
+  assert.ok(exportAnalysisToPgn(canonicalImported.state).includes('[TimeControl "40/7200"]'));
 });

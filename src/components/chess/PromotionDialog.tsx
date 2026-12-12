@@ -1,6 +1,7 @@
-import React, {useEffect} from 'react';
+import React, {useId, useRef} from 'react';
 import {X} from 'lucide-react';
 import {PieceColor, PromotionPieceType} from '../../chess';
+import {useDialogAccessibility} from '../../hooks';
 import {StauntonPieceSvg} from './pieces/StauntonPieces';
 
 export interface PromotionDialogProps {
@@ -21,26 +22,34 @@ export const PromotionDialog: React.FC<PromotionDialogProps> = ({
   onSelect,
   onCancel,
 }) => {
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onCancel();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onCancel]);
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const firstOptionRef = useRef<HTMLButtonElement>(null);
+
+  useDialogAccessibility({
+    open: true,
+    onClose: onCancel,
+    dialogRef,
+    initialFocusRef: firstOptionRef,
+    lockScroll: false,
+  });
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Выбор фигуры для превращения пешки"
       className="absolute inset-0 z-30 flex items-center justify-center bg-canvas/70 backdrop-blur-[2px] p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
     >
-      <div className="w-full max-w-[290px] rounded-card bg-surface border border-border-strong p-3.5 shadow-2xl">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="w-full max-w-[290px] rounded-card bg-surface border border-border-strong p-3.5 shadow-2xl"
+      >
         <div className="flex items-center justify-between gap-2 mb-3">
-          <h3 className="text-[13.5px] font-semibold text-text-primary">
+          <h3 id={titleId} className="text-[13.5px] font-semibold text-text-primary">
             Превращение пешки
           </h3>
           <button
@@ -54,9 +63,10 @@ export const PromotionDialog: React.FC<PromotionDialogProps> = ({
         </div>
 
         <div className="grid grid-cols-4 gap-2">
-          {PROMOTION_OPTIONS.map((option) => (
+          {PROMOTION_OPTIONS.map((option, idx) => (
             <button
               key={option.type}
+              ref={idx === 0 ? firstOptionRef : undefined}
               type="button"
               data-promotion-piece={option.type}
               onClick={() => onSelect(option.type)}

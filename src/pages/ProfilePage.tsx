@@ -97,7 +97,7 @@ export const ProfilePage: React.FC = () => {
       {saveNotice && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-subcard bg-accent-surface border border-border-accent px-3.5 py-2.5 text-[12.5px] text-accent-text"
+          className="flex items-center gap-2 rounded-subcard bg-success-surface border border-border-success px-3.5 py-2.5 text-[12.5px] text-success-text"
         >
           <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={2} />
           <span>{saveNotice}</span>

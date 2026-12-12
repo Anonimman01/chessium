@@ -24,60 +24,60 @@ export const PuzzleStatsPanel: React.FC<PuzzleStatsPanelProps> = ({
 
   return (
     <div className="space-y-4" data-puzzle-stats-panel="true">
-      <div className="grid grid-cols-2 border border-[#252a34] rounded-[8px] divide-x divide-y divide-[#252a34] overflow-hidden bg-[#1a1e25]">
+      <div className="grid grid-cols-2 border border-border-subtle rounded-control divide-x divide-y divide-border-divider overflow-hidden bg-elevated">
         <div className="p-3">
-          <div className="text-[11px] text-[#838d9e]">Решено задач</div>
+          <div className="text-[11px] text-text-muted">Решено задач</div>
           <div
             data-stat-solved="true"
-            className="mt-1 text-[17px] font-semibold text-[#f1f3f7] font-mono tabular-nums"
+            className="mt-1 text-[17px] font-semibold text-text-primary font-mono tabular-nums"
           >
             {stats.totalSolved}{' '}
-            <span className="text-[12px] font-normal text-[#798293]">
+            <span className="text-[12px] font-normal text-text-muted">
               / {totalCatalogCount}
             </span>
           </div>
         </div>
         <div className="p-3">
-          <div className="text-[11px] text-[#838d9e]">Верных решений</div>
+          <div className="text-[11px] text-text-muted">Верных решений</div>
           <div
             data-stat-correct="true"
-            className="mt-1 text-[17px] font-semibold text-[#82be6d] font-mono tabular-nums"
+            className="mt-1 text-[17px] font-semibold text-success-text font-mono tabular-nums"
           >
             {stats.correctSolutions}
           </div>
         </div>
         <div className="p-3">
-          <div className="text-[11px] text-[#838d9e]">Текущая серия</div>
+          <div className="text-[11px] text-text-muted">Текущая серия</div>
           <div
             data-stat-streak="true"
-            className="mt-1 text-[17px] font-semibold text-[#f1f3f7] font-mono tabular-nums"
+            className="mt-1 text-[17px] font-semibold text-text-primary font-mono tabular-nums"
           >
             {stats.currentStreak}
           </div>
         </div>
         <div className="p-3">
-          <div className="text-[11px] text-[#838d9e]">Лучшая серия</div>
+          <div className="text-[11px] text-text-muted">Лучшая серия</div>
           <div
             data-stat-best-streak="true"
-            className="mt-1 text-[17px] font-semibold text-[#d4bc7b] font-mono tabular-nums"
+            className="mt-1 text-[17px] font-semibold text-gold font-mono tabular-nums"
           >
             {stats.bestStreak}
           </div>
         </div>
         <div className="p-3">
-          <div className="text-[11px] text-[#838d9e]">Ошибки</div>
+          <div className="text-[11px] text-text-muted">Ошибки</div>
           <div
             data-stat-errors="true"
-            className="mt-1 text-[17px] font-semibold text-[#e28585] font-mono tabular-nums"
+            className="mt-1 text-[17px] font-semibold text-danger font-mono tabular-nums"
           >
             {stats.errors}
           </div>
         </div>
         <div className="p-3">
-          <div className="text-[11px] text-[#838d9e]">Подсказок</div>
+          <div className="text-[11px] text-text-muted">Подсказок</div>
           <div
             data-stat-hints="true"
-            className="mt-1 text-[17px] font-semibold text-[#d4b668] font-mono tabular-nums"
+            className="mt-1 text-[17px] font-semibold text-gold font-mono tabular-nums"
           >
             {stats.hintsUsed}
           </div>
@@ -85,9 +85,9 @@ export const PuzzleStatsPanel: React.FC<PuzzleStatsPanelProps> = ({
       </div>
 
       {/* Recent history */}
-      <div className="space-y-2 pt-3 border-t border-[#252a34]">
+      <div className="space-y-2 pt-3 border-t border-border-divider">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[12px] font-medium text-[#b8c1d0]">
+          <span className="text-[12px] font-medium text-text-secondary">
             Последние попытки
           </span>
           {hasAnyStats && (
@@ -103,44 +103,44 @@ export const PuzzleStatsPanel: React.FC<PuzzleStatsPanelProps> = ({
         </div>
 
         {stats.recentHistory.length === 0 ? (
-          <p className="text-[12.5px] text-[#848d9e] py-2">
+          <p className="text-[12.5px] text-text-muted py-2">
             Пока нет завершённых задач. Решите первую позицию, чтобы увидеть историю и серию.
           </p>
         ) : (
-          <div className="divide-y divide-[#252a34] rounded-[8px] bg-[#1a1e25] border border-[#252a34] overflow-hidden">
+          <div className="divide-y divide-border-divider rounded-control bg-elevated border border-border-subtle overflow-hidden">
             {stats.recentHistory.map((item, idx) => (
               <button
                 key={`${item.puzzleId}-${item.completedAt}-${idx}`}
                 type="button"
                 onClick={() => onSelectPuzzle(item.puzzleId)}
-                className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#222732] transition-colors cursor-pointer focus-ring"
+                className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#222630] transition-colors cursor-pointer focus-ring"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   {item.outcome === 'solved' ? (
                     <CheckCircle2
-                      className="w-3.5 h-3.5 text-[#7dbd68] shrink-0"
-                      strokeWidth={1.8}
+                      className="w-3.5 h-3.5 text-success-text shrink-0"
+                      strokeWidth={1.75}
                     />
                   ) : item.outcome === 'failed' ? (
                     <ShieldAlert
-                      className="w-3.5 h-3.5 text-[#e28585] shrink-0"
-                      strokeWidth={1.8}
+                      className="w-3.5 h-3.5 text-danger shrink-0"
+                      strokeWidth={1.75}
                     />
                   ) : (
-                    <Eye className="w-3.5 h-3.5 text-[#d4b668] shrink-0" strokeWidth={1.8} />
+                    <Eye className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.75} />
                   )}
                   <div className="min-w-0">
-                    <div className="text-[12.5px] text-[#eef1f6] truncate font-medium">
+                    <div className="text-[12.5px] text-text-primary truncate font-medium">
                       {item.title}
                     </div>
-                    <div className="text-[11px] text-[#838d9e] truncate">
+                    <div className="text-[11px] text-text-muted truncate">
                       {getPuzzleCategoryLabel(item.category)} · попыток: {item.attempts} ·
                       подсказок: {item.hintsUsed}
                     </div>
                   </div>
                 </div>
 
-                <span className="text-[12px] font-mono text-[#d4bc7b] shrink-0 tabular-nums font-medium">
+                <span className="text-[12px] font-mono text-gold shrink-0 tabular-nums font-medium">
                   {item.rating}
                 </span>
               </button>

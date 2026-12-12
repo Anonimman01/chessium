@@ -1,6 +1,14 @@
-import React, {useId} from 'react';
-import {ArrowRight, ArrowUpRight, TrendingUp} from 'lucide-react';
-import {RATING_CURVE} from '../utils/dashboardLogic';
+import React, {useEffect, useId, useMemo, useState} from 'react';
+import {ArrowDownRight, ArrowRight, ArrowUpRight, TrendingUp} from 'lucide-react';
+import {
+  DEFAULT_RATING_CONFIG,
+  RATING_STORAGE_KEY,
+  RatingStoreState,
+  buildProfileRatingOverview,
+  buildProfileStatsSummary,
+  filterHistoryByPoolAndPeriod,
+  loadRatingStore,
+} from '../chess';
 import {Avatar, Card} from './ui';
 
 interface RatingCardProps {
@@ -9,18 +17,91 @@ interface RatingCardProps {
 
 export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
   const gradientId = useId();
+  const [store, setStore] = useState<RatingStoreState>(() => loadRatingStore());
+
+  useEffect(() => {
+    const sync = () => setStore(loadRatingStore());
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === RATING_STORAGE_KEY) {
+        sync();
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
+
+  const overview = useMemo(() => buildProfileRatingOverview(store), [store]);
+  const allStats = useMemo(() => buildProfileStatsSummary(store, 'all'), [store]);
+
+  const ratedPools = useMemo(
+    () => overview.filter((pool) => pool.hasRating),
+    [overview]
+  );
+
+  const featuredPool = useMemo(() => {
+    if (ratedPools.length > 0) {
+      return [...ratedPools].sort((a, b) => b.gamesPlayed - a.gamesPlayed)[0];
+    }
+    return overview.find((pool) => pool.pool === 'rapid') ?? overview[0];
+  }, [ratedPools, overview]);
+
+  const sortedPoolHistory = useMemo(() => {
+    if (!featuredPool || !featuredPool.hasRating) return [];
+    const entries = filterHistoryByPoolAndPeriod(
+      store.history,
+      featuredPool.pool,
+      'all'
+    );
+    return [...entries].sort(
+      (a, b) => Date.parse(a.playedAt) - Date.parse(b.playedAt)
+    );
+  }, [store.history, featuredPool]);
+
   const width = 360;
   const height = 84;
-  const pts = RATING_CURVE.map((p) => ({
-    x: (p.x / 100) * width,
-    y: (p.y / 100) * height,
-  }));
 
-  const linePath = pts
-    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-    .join(' ');
-  const areaPath = `${linePath} L ${width} ${height} L 0 ${height} Z`;
-  const markers = pts.slice(1, 6);
+  const chartGeometry = useMemo(() => {
+    if (sortedPoolHistory.length === 0) {
+      return null;
+    }
+
+    const values =
+      sortedPoolHistory.length === 1
+        ? [sortedPoolHistory[0].ratingBefore, sortedPoolHistory[0].ratingAfter]
+        : sortedPoolHistory.map((entry) => entry.ratingAfter);
+
+    const minVal = Math.min(...values);
+    const maxVal = Math.max(...values);
+    const padding = Math.max(12, Math.round((maxVal - minVal) * 0.25));
+    const yMin = minVal - padding;
+    const yMax = maxVal + padding;
+    const yRange = Math.max(20, yMax - yMin);
+
+    const pts = values.map((val, idx) => {
+      const x =
+        values.length === 1 ? width / 2 : (idx / (values.length - 1)) * width;
+      const normalizedY = (val - yMin) / yRange;
+      const y = height - 10 - normalizedY * (height - 22);
+      return {x, y};
+    });
+
+    const linePath = pts
+      .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+      .join(' ');
+    const areaPath = `${linePath} L ${width} ${height} L 0 ${height} Z`;
+    const markers =
+      sortedPoolHistory.length === 1 ? [pts[pts.length - 1]] : pts.slice(-6);
+
+    return {linePath, areaPath, markers};
+  }, [sortedPoolHistory]);
+
+  const hasRatedGames = allStats.hasGames && Boolean(featuredPool?.hasRating);
+  const lossRate =
+    allStats.gamesPlayed > 0
+      ? Math.round((allStats.losses / allStats.gamesPlayed) * 100)
+      : 0;
+
+  const delta = featuredPool?.totalDelta ?? 0;
 
   return (
     <Card
@@ -36,6 +117,11 @@ export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
           <h2 className="text-[15px] font-semibold text-text-primary tracking-[-0.01em] whitespace-nowrap">
             Ваш рейтинг
           </h2>
+          {hasRatedGames && featuredPool && (
+            <span className="text-[11.5px] text-text-muted truncate">
+              · {featuredPool.label}
+            </span>
+          )}
         </div>
 
         {onAllRatingsClick && (
@@ -50,49 +136,76 @@ export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
         )}
       </div>
 
-      {/* Emblem + Rating Value + Area Curve */}
+      {/* Emblem + Rating Value + Area Curve (or Honest Empty State) */}
       <div className="relative mt-2.5 flex-1 flex flex-col justify-end">
         <div className="flex items-center gap-3.5 px-0.5 z-10">
           <Avatar src="knight-emblem" name="Рейтинг игрока" size="xl" />
 
-          <div className="flex items-baseline gap-2">
-            <span className="text-[30px] font-semibold leading-none tracking-[-0.03em] text-text-primary tabular-nums">
-              1287
-            </span>
-            <span className="text-[12.5px] font-medium text-accent-text tabular-nums inline-flex items-center gap-0.5">
-              <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={2} />
-              <span>+32</span>
-            </span>
-          </div>
+          {hasRatedGames && featuredPool ? (
+            <div className="flex items-baseline gap-2 min-w-0">
+              <span className="text-[30px] font-semibold leading-none tracking-[-0.03em] text-text-primary tabular-nums">
+                {featuredPool.currentRating}
+              </span>
+              {delta !== 0 && (
+                <span
+                  className={`text-[12.5px] font-medium tabular-nums inline-flex items-center gap-0.5 ${
+                    delta > 0 ? 'text-success-text' : 'text-danger'
+                  }`}
+                >
+                  {delta > 0 ? (
+                    <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={2} />
+                  ) : (
+                    <ArrowDownRight className="w-3.5 h-3.5" strokeWidth={2} />
+                  )}
+                  <span>{delta > 0 ? `+${delta}` : delta}</span>
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="min-w-0">
+              <div className="text-[15px] font-semibold text-text-primary leading-snug">
+                Нет рейтинговых партий
+              </div>
+              <div className="text-[12px] text-text-muted mt-0.5">
+                Старт Elo: {DEFAULT_RATING_CONFIG.initialRating} · Локальный режим
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Chart Area */}
-        <div className="-mx-[18px] -mt-2 h-[56px] relative">
-          <svg
-            viewBox={`0 0 ${width} ${height}`}
-            preserveAspectRatio="none"
-            className="w-full h-full block"
-            aria-hidden="true"
-          >
-            <defs>
-              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#4e9f45" stopOpacity="0.24" />
-                <stop offset="100%" stopColor="#4e9f45" stopOpacity="0.01" />
-              </linearGradient>
-            </defs>
-            <path d={areaPath} fill={`url(#${gradientId})`} />
-            <path
-              d={linePath}
-              fill="none"
-              stroke="#4e9f45"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            {markers.map((m, idx) => (
-              <circle key={idx} cx={m.x} cy={m.y} r="2.8" fill="#6cc462" />
-            ))}
-          </svg>
+        <div className="-mx-[18px] mt-1 h-[52px] relative flex items-end">
+          {chartGeometry ? (
+            <svg
+              viewBox={`0 0 ${width} ${height}`}
+              preserveAspectRatio="none"
+              className="w-full h-full block"
+              aria-hidden="true"
+            >
+              <defs>
+                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--color-accent)" stopOpacity="0.24" />
+                  <stop offset="100%" stopColor="var(--color-accent)" stopOpacity="0.01" />
+                </linearGradient>
+              </defs>
+              <path d={chartGeometry.areaPath} fill={`url(#${gradientId})`} />
+              <path
+                d={chartGeometry.linePath}
+                fill="none"
+                stroke="var(--color-accent)"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {chartGeometry.markers.map((m, idx) => (
+                <circle key={idx} cx={m.x} cy={m.y} r="2.8" fill="var(--color-accent-text)" />
+              ))}
+            </svg>
+          ) : (
+            <div className="w-full px-[18px] pb-3">
+              <div className="w-full border-b border-dashed border-border-divider" />
+            </div>
+          )}
         </div>
       </div>
 
@@ -100,15 +213,21 @@ export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
       <div className="grid grid-cols-3 pt-2.5 border-t border-border-divider text-center">
         <div>
           <div className="text-[11.5px] text-text-muted">Игры</div>
-          <div className="mt-0.5 text-[14.5px] font-semibold text-text-primary tabular-nums">243</div>
+          <div className="mt-0.5 text-[14.5px] font-semibold text-text-primary tabular-nums">
+            {allStats.gamesPlayed}
+          </div>
         </div>
         <div className="border-l border-border-divider">
           <div className="text-[11.5px] text-text-muted">Победы</div>
-          <div className="mt-0.5 text-[14.5px] font-semibold text-text-primary tabular-nums">59%</div>
+          <div className="mt-0.5 text-[14.5px] font-semibold text-text-primary tabular-nums">
+            {allStats.winRate}%
+          </div>
         </div>
         <div className="border-l border-border-divider">
           <div className="text-[11.5px] text-text-muted">Поражения</div>
-          <div className="mt-0.5 text-[14.5px] font-semibold text-text-primary tabular-nums">41%</div>
+          <div className="mt-0.5 text-[14.5px] font-semibold text-text-primary tabular-nums">
+            {lossRate}%
+          </div>
         </div>
       </div>
     </Card>

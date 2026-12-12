@@ -5,12 +5,12 @@ import {HeroBanner} from '../components/HeroBanner';
 import {OnlinePlayersCard} from '../components/OnlinePlayersCard';
 import {QuickStartCard} from '../components/QuickStartCard';
 import {RatingCard} from '../components/RatingCard';
-import {RecentGamesCard} from '../components/RecentGamesCard';
+import {RecentGamesCard, RecentGameNavigationTarget} from '../components/RecentGamesCard';
 import {TournamentCard} from '../components/TournamentCard';
 import {
   HERO_SLIDES,
+  HeroActionTarget,
   OnlinePlayer,
-  RecentGame,
   TimeControlId,
 } from '../utils/dashboardLogic';
 
@@ -22,9 +22,6 @@ interface HomePageProps {
   filteredOnlinePlayers: OnlinePlayer[];
   searchQuery: string;
   onClearSearch: () => void;
-  participantCount: number;
-  tournamentJoined: boolean;
-  onToggleTournament: () => void;
 }
 
 export const HomePage: React.FC<HomePageProps> = ({
@@ -35,14 +32,27 @@ export const HomePage: React.FC<HomePageProps> = ({
   filteredOnlinePlayers,
   searchQuery,
   onClearSearch,
-  participantCount,
-  tournamentJoined,
-  onToggleTournament,
 }) => {
   const navigate = useNavigate();
 
-  const handleSelectGame = (game: RecentGame) => {
-    navigate(`/analysis?game=${encodeURIComponent(game.id)}`);
+  const handleHeroAction = (target: HeroActionTarget) => {
+    if (target === 'play') {
+      navigate(`/play?mode=${selectedMode}`);
+      return;
+    }
+    navigate(`/${target}`);
+  };
+
+  const handleSelectRecentTarget = (target: RecentGameNavigationTarget) => {
+    if (target.kind === 'local_game') {
+      navigate('/analysis?source=local_game');
+      return;
+    }
+    if (target.kind === 'saved') {
+      navigate(`/analysis?saved=${encodeURIComponent(target.savedId)}`);
+      return;
+    }
+    navigate(`/analysis?game=${encodeURIComponent(target.game.id)}`);
   };
 
   return (
@@ -53,26 +63,20 @@ export const HomePage: React.FC<HomePageProps> = ({
           slides={HERO_SLIDES}
           activeSlideIndex={activeSlideIndex}
           onSelectSlide={onSelectSlide}
-          onStartGame={() => navigate(`/play?mode=${selectedMode}`)}
-          onTrainClick={() => navigate('/puzzles')}
+          onAction={handleHeroAction}
         />
       </div>
 
-      {/* Row 1+2 Right Column: Online Players + Weekly Tournament */}
+      {/* Row 1+2 Right Column: Online Players + Local Tournaments */}
       <div className="md:col-span-2 md:grid md:grid-cols-2 md:gap-4 xl:col-span-1 xl:col-start-3 xl:row-start-1 xl:row-span-2 xl:flex xl:flex-col flex flex-col gap-4 min-w-0">
         <OnlinePlayersCard
           players={filteredOnlinePlayers}
-          totalOnlineCount={842}
           searchQuery={searchQuery}
           onClearSearch={onClearSearch}
           onAllPlayersClick={() => navigate('/friends')}
           onSelectPlayer={() => navigate('/friends')}
         />
-        <TournamentCard
-          participantCount={participantCount}
-          joined={tournamentJoined}
-          onToggleJoin={onToggleTournament}
-        />
+        <TournamentCard onOpenTournaments={() => navigate('/tournaments')} />
       </div>
 
       {/* Row 2 Left: Quick Start */}
@@ -80,7 +84,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         <QuickStartCard
           selectedMode={selectedMode}
           onSelectMode={onSelectMode}
-          onAllModesClick={() => navigate('/play')}
+          onAllModesClick={() => navigate(`/play?mode=${selectedMode}`)}
         />
       </div>
 
@@ -91,7 +95,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
       {/* Row 3 Left: Recent Games */}
       <div className="md:col-span-2 xl:col-span-1 xl:col-start-1 xl:row-start-3 min-w-0">
-        <RecentGamesCard onSelectGame={handleSelectGame} />
+        <RecentGamesCard onSelectTarget={handleSelectRecentTarget} />
       </div>
 
       {/* Row 3 Center+Right: Analyze Your Games */}

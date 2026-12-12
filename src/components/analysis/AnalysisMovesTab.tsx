@@ -195,7 +195,7 @@ export const AnalysisMovesTab: React.FC<AnalysisMovesTabProps> = ({
                   onClick={() => onSelectPly(pair.white!.ply)}
                   className={`text-left px-2.5 py-1 rounded-control cursor-pointer transition-colors focus-ring ${
                     !hasVariationActive && pair.white.ply === currentPly
-                      ? 'bg-accent-surface text-[#8cd184] font-semibold'
+                      ? 'bg-accent-surface text-accent-text font-semibold'
                       : activeVariation && pair.white.ply === activeVariation.basePly
                         ? 'bg-elevated text-text-primary font-medium border border-border-strong'
                         : 'text-text-primary hover:bg-elevated'
@@ -224,7 +224,7 @@ export const AnalysisMovesTab: React.FC<AnalysisMovesTabProps> = ({
                   onClick={() => onSelectPly(pair.black!.ply)}
                   className={`text-left px-2.5 py-1 rounded-control cursor-pointer transition-colors focus-ring ${
                     !hasVariationActive && pair.black.ply === currentPly
-                      ? 'bg-accent-surface text-[#8cd184] font-semibold'
+                      ? 'bg-accent-surface text-accent-text font-semibold'
                       : activeVariation && pair.black.ply === activeVariation.basePly
                         ? 'bg-elevated text-text-primary font-medium border border-border-strong'
                         : 'text-text-secondary hover:bg-elevated'
@@ -261,7 +261,7 @@ export const AnalysisMovesTab: React.FC<AnalysisMovesTabProps> = ({
               onClick={onReturnToMainLine}
               className={`px-2.5 py-1 rounded-control text-[12px] font-medium cursor-pointer transition-colors border focus-ring ${
                 !hasVariationActive
-                  ? 'bg-accent-surface text-[#8cd184] border-accent/40'
+                  ? 'bg-accent-surface text-accent-text border-accent/40'
                   : 'bg-surface text-text-secondary border-border-subtle hover:bg-elevated hover:text-text-primary'
               }`}
             >

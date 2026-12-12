@@ -9,6 +9,7 @@ import {
   TournamentValidationErrors,
   createLocalTournament,
 } from '../../chess';
+import {useDialogAccessibility} from '../../hooks';
 import {Badge, Button, Input} from '../ui';
 
 export interface CreateTournamentDialogProps {
@@ -34,6 +35,7 @@ export const CreateTournamentDialog: React.FC<CreateTournamentDialogProps> = ({
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const wasOpenRef = useRef(false);
 
   useEffect(() => {
@@ -49,19 +51,14 @@ export const CreateTournamentDialog: React.FC<CreateTournamentDialogProps> = ({
     setAllowRegistration(true);
     setErrors({});
     setSaveError(null);
-
-    const timer = window.setTimeout(() => nameInputRef.current?.focus(), 0);
-    return () => window.clearTimeout(timer);
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [open, onClose]);
+  useDialogAccessibility({
+    open,
+    onClose,
+    dialogRef,
+    initialFocusRef: nameInputRef,
+  });
 
   if (!open) return null;
 
@@ -107,6 +104,7 @@ export const CreateTournamentDialog: React.FC<CreateTournamentDialogProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-tournament-title"
@@ -260,7 +258,7 @@ export const CreateTournamentDialog: React.FC<CreateTournamentDialogProps> = ({
               type="checkbox"
               checked={allowRegistration}
               onChange={(e) => setAllowRegistration(e.target.checked)}
-              className="mt-0.5 w-4 h-4 accent-[#4e9f45] cursor-pointer"
+              className="mt-0.5 w-4 h-4 accent-accent cursor-pointer"
             />
             <span className="min-w-0">
               <span className="block text-[13px] font-medium text-text-primary">

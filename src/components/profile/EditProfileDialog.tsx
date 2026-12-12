@@ -1,12 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Check, X} from 'lucide-react';
-import {
-  PROFILE_AVATAR_OPTIONS,
-  PROFILE_CONSTRAINTS,
-  PlayerProfile,
-  ProfileValidationErrors,
-  applyProfileUpdate,
-} from '../../chess';
+import {PROFILE_AVATAR_OPTIONS, PROFILE_CONSTRAINTS, PlayerProfile, ProfileValidationErrors, applyProfileUpdate} from '../../chess';
+import {useDialogAccessibility} from '../../hooks';
 import {Avatar, Button, Input} from '../ui';
 
 export interface EditProfileDialogProps {
@@ -29,6 +24,7 @@ export const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
   const [errors, setErrors] = useState<ProfileValidationErrors>({});
   const [saveError, setSaveError] = useState<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const wasOpenRef = useRef(false);
 
   useEffect(() => {
@@ -42,18 +38,14 @@ export const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
     setAvatarUrl(profile.avatarUrl);
     setErrors({});
     setSaveError(null);
-    const id = window.setTimeout(() => nameInputRef.current?.focus(), 0);
-    return () => window.clearTimeout(id);
   }, [open, profile]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [open, onClose]);
+  useDialogAccessibility({
+    open,
+    onClose,
+    dialogRef,
+    initialFocusRef: nameInputRef,
+  });
 
   if (!open) return null;
 
@@ -93,6 +85,7 @@ export const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="edit-profile-title"
@@ -143,7 +136,7 @@ export const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
                     {selected && (
                       <span
                         aria-hidden="true"
-                        className="absolute top-1 right-1 w-4 h-4 rounded-full bg-accent text-white flex items-center justify-center"
+                        className="absolute top-1 right-1 w-4 h-4 rounded-full bg-accent text-[#0C0D10] flex items-center justify-center"
                       >
                         <Check className="w-2.5 h-2.5" strokeWidth={3} />
                       </span>

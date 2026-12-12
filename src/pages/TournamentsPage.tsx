@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {AlertCircle} from 'lucide-react';
+import {useSearchParams} from 'react-router-dom';
 import {
   PROFILE_STORAGE_KEY,
   PROFILE_UPDATED_EVENT,
@@ -30,15 +31,21 @@ import {
 const LOCAL_PLAYER_ID = 'local-player';
 
 export const TournamentsPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [tournaments, setTournaments] = useState<Tournament[]>(() => loadTournaments());
   const [profile, setProfile] = useState<PlayerProfile>(() => loadPlayerProfile());
   const [statusFilter, setStatusFilter] = useState<TournamentFilterStatus>('all');
   const [formatFilter, setFormatFilter] = useState<TournamentFilterFormat>('all');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedId = searchParams.get('id');
   const [createOpen, setCreateOpen] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActionError(null);
+    setActionNotice(null);
+  }, [selectedId]);
 
   useEffect(() => {
     const syncTournaments = () => {
@@ -130,13 +137,13 @@ export const TournamentsPage: React.FC = () => {
   const handleSelectTournament = (tournamentId: string) => {
     setActionError(null);
     setActionNotice(null);
-    setSelectedId(tournamentId);
+    setSearchParams({id: tournamentId});
   };
 
   const handleBackToList = () => {
     setActionError(null);
     setActionNotice(null);
-    setSelectedId(null);
+    setSearchParams({});
   };
 
   const updateSelectedTournament = (

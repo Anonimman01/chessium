@@ -160,8 +160,8 @@ export const RatingHistoryChart: React.FC<RatingHistoryChartProps> = ({
         >
           <defs>
             <linearGradient id="chessiumRatingArea" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#58af4e" stopOpacity="0.24" />
-              <stop offset="100%" stopColor="#58af4e" stopOpacity="0.01" />
+              <stop offset="0%" stopColor="var(--color-accent)" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="var(--color-accent)" stopOpacity="0.01" />
             </linearGradient>
           </defs>
 
@@ -197,7 +197,7 @@ export const RatingHistoryChart: React.FC<RatingHistoryChartProps> = ({
             <path
               d={linePath}
               fill="none"
-              stroke="#58af4e"
+              stroke="var(--color-accent)"
               strokeWidth="2.25"
               strokeLinejoin="round"
               strokeLinecap="round"
@@ -218,8 +218,8 @@ export const RatingHistoryChart: React.FC<RatingHistoryChartProps> = ({
                   cx={pt.x}
                   cy={pt.y}
                   r={isSelected ? 6 : 4}
-                  fill={isSelected ? '#58af4e' : '#14161b'}
-                  stroke="#58af4e"
+                  fill={isSelected ? 'var(--color-accent)' : '#14161b'}
+                  stroke="var(--color-accent)"
                   strokeWidth={isSelected ? 2 : 1.75}
                   className="cursor-pointer transition-all"
                   onClick={() => setSelectedIndex(pt.idx)}
@@ -282,7 +282,7 @@ export const RatingHistoryChart: React.FC<RatingHistoryChartProps> = ({
                   <span
                     className={`font-mono text-[12px] font-semibold tabular-nums min-w-[36px] text-right ${
                       item.delta > 0
-                        ? 'text-accent-text'
+                        ? 'text-success-text'
                         : item.delta < 0
                           ? 'text-[#f08b8b]'
                           : 'text-text-muted'

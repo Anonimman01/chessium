@@ -2,3 +2,8 @@ export * from './AnalysisMovesTab';
 export * from './AnalysisGameInfoTab';
 export * from './AnalysisPositionTab';
 export * from './PgnImportModal';
+export * from './EvaluationBar';
+export * from './AnalysisHubMenu';
+export * from './AnalysisSetupPanel';
+export * from './AnalysisDatabasePanel';
+export * from './AnalysisSavedPanel';

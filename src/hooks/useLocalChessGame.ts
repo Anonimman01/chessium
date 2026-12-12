@@ -12,7 +12,9 @@ import {
   computeLiveClock,
   createInitialGameState,
   isTerminalStatus,
+  loadPlayerProfile,
   loadSavedLocalGame,
+  loadSettings,
   parseFenPosition,
   pauseLocalMatch,
   resignLocalMatch,
@@ -24,6 +26,7 @@ import {
 } from '../chess';
 import {ChessMovePayload, LastMoveHighlight} from '../components/chess';
 import {playChessSound} from '../utils/chessAudio';
+import {useChessiumSettings} from './useChessiumSettings';
 
 export type PreferredColor = 'random' | 'w' | 'b';
 
@@ -46,6 +49,9 @@ function createSessionState(options: StartNewMatchOptions): {
         : 'b'
       : options.preferredColor;
 
+  const profile = loadPlayerProfile();
+  const playerName = profile.displayName || profile.username || 'ChessPlayer';
+
   return {
     orientation: resolvedColor,
     game: createInitialGameState({
@@ -53,14 +59,16 @@ function createSessionState(options: StartNewMatchOptions): {
       mode: options.mode,
       timeControl: options.timeControl,
       white: {
-        id: 'player-white',
-        username: resolvedColor === 'w' ? 'ChessPlayer' : 'Гость',
-        rating: resolvedColor === 'w' ? 1287 : null,
+        id: resolvedColor === 'w' ? 'local-player' : 'guest-white',
+        username: resolvedColor === 'w' ? playerName : 'Гость',
+        avatarUrl: resolvedColor === 'w' ? profile.avatarUrl : undefined,
+        rating: null,
       },
       black: {
-        id: 'player-black',
-        username: resolvedColor === 'b' ? 'ChessPlayer' : 'Гость',
-        rating: resolvedColor === 'b' ? 1287 : null,
+        id: resolvedColor === 'b' ? 'local-player' : 'guest-black',
+        username: resolvedColor === 'b' ? playerName : 'Гость',
+        avatarUrl: resolvedColor === 'b' ? profile.avatarUrl : undefined,
+        rating: null,
       },
     }),
   };
@@ -100,7 +108,20 @@ export function useLocalChessGame(initialPreset: TimeControlConfig) {
   const [drawOfferBy, setDrawOfferBy] = useState<PieceColor | null>(null);
   const [moveError, setMoveError] = useState<string | null>(null);
   const [restoredNotice, setRestoredNotice] = useState<RestoredSessionNotice>(bootstrap.notice);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const {settings: chessiumSettings, updateSetting} = useChessiumSettings();
+  const soundEnabled = chessiumSettings.soundEnabled;
+
+  const setSoundEnabled = useCallback(
+    (nextOrUpdater: boolean | ((prev: boolean) => boolean)) => {
+      const current = loadSettings().soundEnabled;
+      const next =
+        typeof nextOrUpdater === 'function'
+          ? nextOrUpdater(current)
+          : nextOrUpdater;
+      updateSetting('soundEnabled', next);
+    },
+    [updateSetting]
+  );
 
   const gameRef = useRef(game);
   const orientationRef = useRef(orientation);

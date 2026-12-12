@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -6,7 +6,6 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
-  HardDrive,
   Play,
   UserMinus,
   UserPlus,
@@ -59,6 +58,10 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
 }) => {
   const [confirmCancel, setConfirmCancel] = useState(false);
 
+  useEffect(() => {
+    setConfirmCancel(false);
+  }, [tournament.id, tournament.status]);
+
   const statusMeta = TOURNAMENT_STATUS_META[tournament.status];
   const formatMeta = getTournamentFormatMeta(tournament.format);
   const isRegistered = tournament.participants.some((p) => p.id === currentUserId);
@@ -97,15 +100,11 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
       <Card padding="lg" className="space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
           <div className="min-w-0 space-y-2">
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               <Badge variant={statusMeta.badgeVariant}>{statusMeta.label}</Badge>
-              <Badge variant="default">{formatMeta.label}</Badge>
-              <Badge
-                variant="default"
-                icon={<HardDrive className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />}
-              >
-                Локальный
-              </Badge>
+              <span className="text-[12.5px] text-text-muted">
+                {formatMeta.label} · Локальный
+              </span>
             </div>
 
             <h1 className="text-h2 text-text-primary break-words">{tournament.name}</h1>
@@ -165,7 +164,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
             )}
 
             {canCancel && confirmCancel && (
-              <div className="inline-flex items-center gap-1.5 rounded-control bg-danger/10 border border-danger/30 px-2.5 py-1">
+              <div className="inline-flex flex-wrap items-center gap-1.5 rounded-control bg-danger/10 border border-danger/30 px-2.5 py-1">
                 <span className="text-[12px] text-[#f08b8b] whitespace-nowrap">
                   Отменить турнир?
                 </span>
@@ -208,7 +207,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
         {actionNotice && (
           <div
             role="status"
-            className="flex items-start gap-2 rounded-subcard bg-accent-surface border border-border-accent px-3.5 py-2.5 text-[12.5px] text-accent-text leading-relaxed"
+            className="flex items-start gap-2 rounded-subcard bg-success-surface border border-border-success px-3.5 py-2.5 text-[12.5px] text-success-text leading-relaxed"
           >
             <CheckCircle2
               className="w-4 h-4 shrink-0 mt-0.5"

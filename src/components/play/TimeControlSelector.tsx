@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useId, useRef, useState} from 'react';
 import {ChevronDown, Play} from 'lucide-react';
 import {
   CUSTOM_TIME_LIMITS,
@@ -8,7 +8,7 @@ import {
   createCustomTimeControl,
 } from '../../chess';
 import {PreferredColor, StartNewMatchOptions} from '../../hooks';
-import {Input} from '../ui';
+import {Button, Input} from '../ui';
 import {
   AnalysisMagnifierIcon,
   CustomBoardGearIcon,
@@ -46,6 +46,7 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
   onNavigateAnalysis,
   onNavigateTournaments,
 }) => {
+  const dropdownId = useId();
   const effectiveInitial = activeTimeControl ?? initialPreset;
   const [selectedPresetId, setSelectedPresetId] = useState(effectiveInitial.id);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -62,6 +63,9 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
   );
   const [customError, setCustomError] = useState<string | null>(null);
 
+  const dropdownContainerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
     if (!activeTimeControl) return;
     if (activeTimeControl.category === 'custom') {
@@ -76,6 +80,34 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
     }
     setCustomError(null);
   }, [gameId, activeTimeControl]);
+
+  useEffect(() => {
+    if (!dropdownOpen) return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        dropdownContainerRef.current &&
+        !dropdownContainerRef.current.contains(event.target as Node)
+      ) {
+        setDropdownOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setDropdownOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [dropdownOpen]);
 
   const selectedPreset =
     TIME_CONTROL_PRESETS.find((preset) => preset.id === selectedPresetId) ??
@@ -93,6 +125,7 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
       chosenConfig = customResult.config;
     }
 
+    setDropdownOpen(false);
     onStartNewMatch({
       timeControl: chosenConfig,
       mode: gameMode,
@@ -101,36 +134,44 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
   };
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3">
       {/* Dropdown Time Control Selector */}
-      <div className="space-y-2">
+      <div ref={dropdownContainerRef} className="space-y-2">
         <button
+          ref={triggerRef}
           type="button"
           onClick={() => setDropdownOpen((prev) => !prev)}
           aria-expanded={dropdownOpen}
-          className="w-full h-[52px] px-4 rounded-[11px] bg-[#2a303d] hover:bg-[#333b4b] border border-[#3a4356] border-b-[3px] border-b-[#191d26] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-between gap-3 text-left transition-all cursor-pointer focus-ring"
+          aria-controls={dropdownId}
+          aria-label="Выбрать контроль времени"
+          className="w-full h-[48px] px-3.5 rounded-[10px] bg-elevated hover:bg-[#222630] border border-border-subtle hover:border-border-strong flex items-center justify-between gap-3 text-left transition-colors cursor-pointer focus-ring"
         >
           <span className="inline-flex items-center gap-3 min-w-0">
             {useCustom
-              ? renderTimeControlIcon('custom', 'w-6 h-6 shrink-0')
-              : renderTimeControlIcon(selectedPreset.category, 'w-6 h-6 shrink-0')}
-            <span className="text-[15.5px] font-bold text-[#f5f7fb] tabular-nums truncate">
+              ? renderTimeControlIcon('custom', 'w-5 h-5 shrink-0')
+              : renderTimeControlIcon(selectedPreset.category, 'w-5 h-5 shrink-0')}
+            <span className="text-[14.5px] font-semibold text-text-primary tabular-nums truncate">
               {useCustom
                 ? `${customMinutes || '?'}+${customIncrement || '0'} (Свой)`
                 : formatPresetTitle(selectedPreset)}
             </span>
           </span>
           <ChevronDown
-            className={`w-4 h-4 text-[#a3adbf] shrink-0 transition-transform duration-150 ${
+            className={`w-4 h-4 text-text-secondary shrink-0 transition-transform duration-150 ${
               dropdownOpen ? 'rotate-180' : ''
             }`}
-            strokeWidth={2.4}
+            strokeWidth={2}
             aria-hidden="true"
           />
         </button>
 
         {dropdownOpen && (
-          <div className="rounded-[11px] bg-[#222732] border border-[#363f52] p-2.5 shadow-xl">
+          <div
+            id={dropdownId}
+            role="region"
+            aria-label="Варианты контроля времени"
+            className="rounded-[10px] bg-sidebar border border-border-subtle p-2"
+          >
             <div className="grid grid-cols-2 gap-1.5">
               {TIME_CONTROL_PRESETS.map((preset) => {
                 const isSelected = !useCustom && preset.id === selectedPresetId;
@@ -144,20 +185,21 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
                       setCustomError(null);
                       setSelectedPresetId(preset.id);
                       setDropdownOpen(false);
+                      triggerRef.current?.focus();
                     }}
-                    className={`h-[42px] px-2.5 rounded-[8px] border flex items-center justify-between gap-1.5 transition-all cursor-pointer focus-ring ${
+                    className={`h-[40px] px-2.5 rounded-control border flex items-center justify-between gap-1.5 transition-colors cursor-pointer focus-ring ${
                       isSelected
-                        ? 'bg-[#6fc048]/22 border-[#78cf52]/70 text-[#f5f7fb]'
-                        : 'bg-[#2c3340] border-[#3a4356] hover:bg-[#363e4f] hover:border-[#4b566e] text-[#d5dbe6] hover:text-white'
+                        ? 'bg-accent-surface border-border-accent text-accent-text'
+                        : 'bg-elevated border-border-subtle hover:border-border-strong text-text-primary'
                     }`}
                   >
                     <span className="inline-flex items-center gap-2 min-w-0">
-                      {renderTimeControlIcon(preset.category, 'w-[18px] h-[18px] shrink-0')}
-                      <span className="text-[13.5px] font-bold tabular-nums">
+                      {renderTimeControlIcon(preset.category, 'w-[17px] h-[17px] shrink-0')}
+                      <span className="text-[13px] font-semibold tabular-nums">
                         {preset.displayTime}
                       </span>
                     </span>
-                    <span className="text-[10.5px] font-medium text-[#9aa4b5] truncate">
+                    <span className="text-[11px] text-text-muted truncate">
                       {preset.category === 'classical' ? 'Rapid' : preset.label}
                     </span>
                   </button>
@@ -168,18 +210,20 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
         )}
       </div>
 
-      {/* Vibrant Juicy 3D-Beveled Primary CTA */}
-      <button
-        type="button"
+      {/* Unified Flat Primary CTA */}
+      <Button
+        variant="primary"
+        size="lg"
+        fullWidth
         onClick={handleApplyAndStart}
-        className="w-full h-[58px] rounded-[11px] bg-gradient-to-b from-[#7cc952] to-[#5eab39] hover:from-[#86d45b] hover:to-[#66b83f] border-b-[4px] border-[#3f7a24] active:border-b-[2px] active:translate-y-[2px] text-white text-[18px] font-extrabold tracking-[-0.01em] inline-flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.32),0_10px_24px_rgba(98,179,62,0.36)] focus-ring"
+        leftIcon={<Play className="w-4 h-4 fill-current" strokeWidth={2} />}
+        className="h-[48px] text-[15px]"
       >
-        <Play className="w-4 h-4 fill-current" strokeWidth={2.5} />
         Начать партию
-      </button>
+      </Button>
 
-      {/* Rich Secondary Stacked Action Buttons */}
-      <div className="pt-1.5 space-y-2.5">
+      {/* Secondary Stacked Action Cards */}
+      <div className="pt-1 space-y-2">
         <button
           type="button"
           onClick={() => {
@@ -188,18 +232,18 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
             setDropdownOpen(false);
           }}
           aria-expanded={useCustom}
-          className={`w-full h-[48px] px-4 rounded-[11px] border border-b-[3px] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center gap-3 text-[14.5px] font-bold transition-all cursor-pointer focus-ring ${
+          className={`w-full h-[44px] px-3.5 rounded-[10px] border flex items-center justify-center gap-2.5 text-[13.5px] font-semibold transition-colors cursor-pointer focus-ring ${
             useCustom
-              ? 'bg-[#223328] border-[#43784e] border-b-[#192b1d] text-[#a5f084]'
-              : 'bg-[#2a303d] hover:bg-[#333b4b] border-[#394254] border-b-[#181c24] text-[#f2f4f8]'
+              ? 'bg-accent-surface border-border-accent text-accent-text'
+              : 'bg-elevated hover:bg-[#222630] border-border-subtle hover:border-border-strong text-text-primary'
           }`}
         >
-          <CustomBoardGearIcon className="w-[22px] h-[22px] shrink-0" />
+          <CustomBoardGearIcon className="w-[19px] h-[19px] shrink-0" />
           <span>Нестандартный контроль</span>
         </button>
 
         {useCustom && (
-          <div className="rounded-[11px] bg-[#222732] border border-[#363f52] p-3 space-y-2.5">
+          <div className="rounded-[10px] bg-sidebar border border-border-subtle p-3 space-y-2.5">
             <div className="grid grid-cols-2 gap-2.5">
               <Input
                 type="number"
@@ -228,7 +272,11 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
                 className="font-mono tabular-nums"
               />
             </div>
-            {customError && <p className="text-[12px] text-danger">{customError}</p>}
+            {customError && (
+              <p role="alert" className="text-[12px] text-danger">
+                {customError}
+              </p>
+            )}
           </div>
         )}
 
@@ -236,9 +284,9 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
           <button
             type="button"
             onClick={onNavigateAnalysis}
-            className="w-full h-[48px] px-4 rounded-[11px] bg-[#2a303d] hover:bg-[#333b4b] border border-[#394254] border-b-[3px] border-b-[#181c24] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center gap-3 text-[14.5px] font-bold text-[#f2f4f8] transition-all cursor-pointer focus-ring"
+            className="w-full h-[44px] px-3.5 rounded-[10px] bg-elevated hover:bg-[#222630] border border-border-subtle hover:border-border-strong flex items-center justify-center gap-2.5 text-[13.5px] font-semibold text-text-primary transition-colors cursor-pointer focus-ring"
           >
-            <AnalysisMagnifierIcon className="w-[22px] h-[22px] shrink-0" />
+            <AnalysisMagnifierIcon className="w-[19px] h-[19px] shrink-0" />
             <span>Анализ позиции</span>
           </button>
         )}
@@ -247,9 +295,9 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
           <button
             type="button"
             onClick={onNavigateTournaments}
-            className="w-full h-[48px] px-4 rounded-[11px] bg-[#2a303d] hover:bg-[#333b4b] border border-[#394254] border-b-[3px] border-b-[#181c24] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center gap-3 text-[14.5px] font-bold text-[#f2f4f8] transition-all cursor-pointer focus-ring"
+            className="w-full h-[44px] px-3.5 rounded-[10px] bg-elevated hover:bg-[#222630] border border-border-subtle hover:border-border-strong flex items-center justify-center gap-2.5 text-[13.5px] font-semibold text-text-primary transition-colors cursor-pointer focus-ring"
           >
-            <TrophyCupIcon className="w-[22px] h-[22px] shrink-0" />
+            <TrophyCupIcon className="w-[19px] h-[19px] shrink-0" />
             <span>Турниры</span>
           </button>
         )}

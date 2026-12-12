@@ -155,6 +155,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               onClick={() => setMoreExpanded((prev) => !prev)}
               aria-expanded={moreExpanded}
+              aria-controls="sidebar-secondary-nav"
               className="w-full h-[38px] px-3 rounded-control flex items-center gap-3 text-[13.5px] font-medium text-text-muted hover:text-text-primary hover:bg-white/[0.04] transition-colors cursor-pointer whitespace-nowrap focus-ring"
             >
               {moreExpanded ? (
@@ -167,7 +168,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
 
           {(moreExpanded || compact) && (
-            <div className="space-y-0.5">{MORE_NAV_ITEMS.map(renderNavItem)}</div>
+            <div id="sidebar-secondary-nav" className="space-y-0.5">
+              {MORE_NAV_ITEMS.map(renderNavItem)}
+            </div>
           )}
 
           {/* Clean Unboxed Premium Link */}
@@ -206,13 +209,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         )}
 
-        <Link
+        <NavLink
           to="/profile"
           onClick={onNavigate}
           title={compact ? profile.displayName : undefined}
-          className={`h-[38px] rounded-control flex items-center text-[13.5px] font-semibold text-[#e5e7eb] hover:text-white hover:bg-white/[0.05] transition-colors whitespace-nowrap focus-ring ${
-            compact ? 'justify-center px-0' : 'px-3 gap-2.5'
-          }`}
+          aria-label={compact ? `Профиль: ${profile.displayName}` : undefined}
+          className={({isActive}) =>
+            `h-[38px] rounded-control flex items-center text-[13.5px] font-semibold transition-colors whitespace-nowrap focus-ring ${
+              compact ? 'justify-center px-0' : 'px-3 gap-2.5'
+            } ${
+              isActive
+                ? 'bg-white/[0.08] text-white'
+                : 'text-[#e5e7eb] hover:text-white hover:bg-white/[0.05]'
+            }`
+          }
         >
           <Avatar
             src={profile.avatarUrl}
@@ -221,7 +231,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             isOnline
           />
           <span className={compact ? 'sr-only' : 'truncate'}>{profile.displayName}</span>
-        </Link>
+        </NavLink>
 
         <button
           type="button"
@@ -229,13 +239,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onLogoutClick?.();
             onNavigate?.();
           }}
-          title={compact ? 'Выход' : undefined}
+          title={compact ? 'Управление сессией' : undefined}
+          aria-label={compact ? 'Управление сессией' : undefined}
           className={`w-full h-[36px] rounded-control flex items-center text-[13px] font-medium text-text-muted hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer whitespace-nowrap focus-ring ${
             compact ? 'justify-center px-0' : 'px-3 gap-3'
           }`}
         >
           <LogOut className="w-[17px] h-[17px] shrink-0" strokeWidth={1.75} />
-          <span className={compact ? 'sr-only' : 'truncate'}>Выход</span>
+          <span className={compact ? 'sr-only' : 'truncate'}>Сессия</span>
         </button>
       </div>
     </aside>

@@ -1,6 +1,7 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useId, useRef, useState} from 'react';
 import {FileUp, Upload, X} from 'lucide-react';
 import {SAMPLE_ANALYSIS_PGN} from '../../chess';
+import {useDialogAccessibility} from '../../hooks';
 import {Button} from '../ui';
 
 export interface PgnImportModalProps {
@@ -14,27 +15,25 @@ export const PgnImportModal: React.FC<PgnImportModalProps> = ({
   onClose,
   onImport,
 }) => {
+  const titleId = useId();
   const [pgnDraft, setPgnDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
-    const timer = window.setTimeout(() => textareaRef.current?.focus(), 20);
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('keydown', handleKey);
-    };
-  }, [open, onClose]);
+  }, [open]);
+
+  useDialogAccessibility({
+    open,
+    onClose,
+    dialogRef,
+    initialFocusRef: textareaRef,
+  });
 
   if (!open) return null;
 
@@ -66,18 +65,23 @@ export const PgnImportModal: React.FC<PgnImportModalProps> = ({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Импорт партии PGN"
       className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/75 backdrop-blur-[2px] p-4"
-      onClick={(e) => {
+      onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[540px] rounded-card bg-surface border border-border-strong p-5 space-y-4">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="w-full max-w-[540px] rounded-card bg-surface border border-border-strong p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
+      >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-[16px] font-semibold text-text-primary">Импорт PGN</h2>
+            <h2 id={titleId} className="text-[16px] font-semibold text-text-primary">
+              Импорт PGN
+            </h2>
             <p className="text-[12.5px] text-text-muted mt-0.5">
               Загрузите файл .pgn или вставьте текст нотации с заголовками или без них.
             </p>
@@ -87,7 +91,7 @@ export const PgnImportModal: React.FC<PgnImportModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Закрыть окно импорта PGN"
-            className="w-7 h-7 rounded-control bg-elevated border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer focus-ring"
+            className="w-8 h-8 rounded-control bg-elevated border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer focus-ring touch-target"
           >
             <X className="w-3.5 h-3.5" strokeWidth={1.75} />
           </button>

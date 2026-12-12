@@ -78,6 +78,7 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
                     <button
                       type="button"
                       onClick={onToggleSort}
+                      aria-label={`Сортировать по рейтингу (${sortOrder === 'desc' ? 'по убыванию' : 'по возрастанию'})`}
                       className="inline-flex items-center gap-1 hover:text-text-primary transition-colors cursor-pointer uppercase focus-ring rounded-sm"
                     >
                       <span>Рейтинг</span>

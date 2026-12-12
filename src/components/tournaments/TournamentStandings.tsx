@@ -94,7 +94,7 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
                           <div
                             className={`flex items-center justify-between gap-2 px-2.5 py-2 ${
                               match.winnerId && match.winnerId === match.whiteId
-                                ? 'text-accent-text font-semibold'
+                                ? 'text-success-text font-semibold'
                                 : 'text-text-primary'
                             }`}
                           >
@@ -108,7 +108,7 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
                           <div
                             className={`flex items-center justify-between gap-2 px-2.5 py-2 ${
                               match.winnerId && match.winnerId === match.blackId
-                                ? 'text-accent-text font-semibold'
+                                ? 'text-success-text font-semibold'
                                 : match.isBye
                                   ? 'text-text-muted italic'
                                   : 'text-text-primary'
