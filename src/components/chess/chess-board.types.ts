@@ -1,0 +1,64 @@
+import {
+  BoardOrientation,
+  ChessPieceType,
+  PieceColor,
+  PromotionPieceType,
+} from '../../chess';
+
+export type ChessBoardMode = 'play' | 'analysis' | 'puzzle';
+
+export interface ChessMovePayload {
+  from: string;
+  to: string;
+  promotion?: PromotionPieceType;
+}
+
+export interface LastMoveHighlight {
+  from: string;
+  to: string;
+}
+
+export interface ChessBoardProps {
+  /** Current position in FEN format */
+  fen: string;
+  /** Board perspective ('w' = White at bottom, 'b' = Black at bottom) */
+  orientation?: BoardOrientation;
+  /** Interaction mode */
+  mode?: ChessBoardMode;
+  /** Disable user moves (e.g. when game is finished or viewing read-only) */
+  disabled?: boolean;
+  /** Highlight last move squares */
+  lastMove?: LastMoveHighlight | null;
+  /** Restrict moves to a single color if desired (optional; defaults to side to move in fen) */
+  allowedColor?: PieceColor | null;
+  /** Callback fired when a legal move (with promotion chosen if required) is made */
+  onMove?: (move: ChessMovePayload) => void;
+  /** Optional square click notification */
+  onSquareClick?: (square: string) => void;
+  /** Show algebraic coordinates along bottom rank and left file */
+  showCoordinates?: boolean;
+  /** Accessible label for the board grid */
+  ariaLabel?: string;
+  /** Optional extra classes for the outer wrapper */
+  className?: string;
+}
+
+export interface PendingPromotionState {
+  from: string;
+  to: string;
+  color: PieceColor;
+}
+
+export const PIECE_LABELS_RU: Record<ChessPieceType, string> = {
+  k: 'король',
+  q: 'ферзь',
+  r: 'ладья',
+  b: 'слон',
+  n: 'конь',
+  p: 'пешка',
+};
+
+export const COLOR_LABELS_RU: Record<PieceColor, string> = {
+  w: 'Белый',
+  b: 'Чёрный',
+};

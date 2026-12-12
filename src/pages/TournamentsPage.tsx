@@ -1,102 +1,284 @@
-import React, {useState} from 'react';
-import {Trophy} from 'lucide-react';
-import {TournamentCard} from '../components/TournamentCard';
+import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import {AlertCircle} from 'lucide-react';
+import {
+  PROFILE_STORAGE_KEY,
+  PROFILE_UPDATED_EVENT,
+  PlayerProfile,
+  TOURNAMENTS_STORAGE_KEY,
+  TOURNAMENTS_UPDATED_EVENT,
+  Tournament,
+  TournamentFilterFormat,
+  TournamentFilterStatus,
+  cancelTournament,
+  filterTournaments,
+  loadPlayerProfile,
+  loadTournaments,
+  registerParticipant,
+  saveTournaments,
+  startTournament,
+  unregisterParticipant,
+} from '../chess';
+import {
+  CreateTournamentDialog,
+  TournamentCard,
+  TournamentDetails,
+  TournamentEmptyState,
+  TournamentFilters,
+  TournamentHeader,
+} from '../components/tournaments';
 
-type TournamentTab = 'active' | 'upcoming' | 'finished';
+const LOCAL_PLAYER_ID = 'local-player';
 
-interface TournamentsPageProps {
-  participantCount: number;
-  tournamentJoined: boolean;
-  onToggleTournament: () => void;
-}
+export const TournamentsPage: React.FC = () => {
+  const [tournaments, setTournaments] = useState<Tournament[]>(() => loadTournaments());
+  const [profile, setProfile] = useState<PlayerProfile>(() => loadPlayerProfile());
+  const [statusFilter, setStatusFilter] = useState<TournamentFilterStatus>('all');
+  const [formatFilter, setFormatFilter] = useState<TournamentFilterFormat>('all');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [globalError, setGlobalError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
 
-export const TournamentsPage: React.FC<TournamentsPageProps> = ({
-  participantCount,
-  tournamentJoined,
-  onToggleTournament,
-}) => {
-  const [activeTab, setActiveTab] = useState<TournamentTab>('active');
+  useEffect(() => {
+    const syncTournaments = () => {
+      setTournaments(loadTournaments());
+    };
+    const syncProfile = () => {
+      setProfile(loadPlayerProfile());
+    };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === TOURNAMENTS_STORAGE_KEY) {
+        syncTournaments();
+      }
+      if (event.key === null || event.key === PROFILE_STORAGE_KEY) {
+        syncProfile();
+      }
+    };
+
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener(TOURNAMENTS_UPDATED_EVENT, syncTournaments);
+    window.addEventListener(PROFILE_UPDATED_EVENT, syncProfile);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener(TOURNAMENTS_UPDATED_EVENT, syncTournaments);
+      window.removeEventListener(PROFILE_UPDATED_EVENT, syncProfile);
+    };
+  }, []);
+
+  const persistTournaments = useCallback((next: Tournament[]): boolean => {
+    const ok = saveTournaments(next);
+    if (!ok) {
+      return false;
+    }
+    setTournaments(next);
+    setGlobalError(null);
+    window.dispatchEvent(new Event(TOURNAMENTS_UPDATED_EVENT));
+    return true;
+  }, []);
+
+  const statusCounts = useMemo<Record<TournamentFilterStatus, number>>(() => {
+    const byFormat =
+      formatFilter === 'all'
+        ? tournaments
+        : tournaments.filter((t) => t.format === formatFilter);
+
+    return {
+      all: byFormat.length,
+      registration: byFormat.filter((t) => t.status === 'registration').length,
+      upcoming: byFormat.filter((t) => t.status === 'upcoming').length,
+      in_progress: byFormat.filter((t) => t.status === 'in_progress').length,
+      completed: byFormat.filter((t) => t.status === 'completed').length,
+      mine: byFormat.filter(
+        (t) =>
+          t.createdBy === LOCAL_PLAYER_ID ||
+          t.participants.some((p) => p.id === LOCAL_PLAYER_ID)
+      ).length,
+    };
+  }, [tournaments, formatFilter]);
+
+  const filteredTournaments = useMemo(
+    () =>
+      filterTournaments(tournaments, statusFilter, formatFilter, LOCAL_PLAYER_ID),
+    [tournaments, statusFilter, formatFilter]
+  );
+
+  const selectedTournament = useMemo(
+    () => (selectedId ? tournaments.find((t) => t.id === selectedId) ?? null : null),
+    [selectedId, tournaments]
+  );
+
+  const handleOpenCreate = () => {
+    setGlobalError(null);
+    setCreateOpen(true);
+  };
+
+  const handleCreateTournament = (created: Tournament): boolean => {
+    const next = [created, ...tournaments];
+    const ok = persistTournaments(next);
+    if (!ok) {
+      setGlobalError(
+        'Не удалось сохранить турнир: локальное хранилище недоступно или переполнено.'
+      );
+      return false;
+    }
+    setActionError(null);
+    setActionNotice(null);
+    return true;
+  };
+
+  const handleSelectTournament = (tournamentId: string) => {
+    setActionError(null);
+    setActionNotice(null);
+    setSelectedId(tournamentId);
+  };
+
+  const handleBackToList = () => {
+    setActionError(null);
+    setActionNotice(null);
+    setSelectedId(null);
+  };
+
+  const updateSelectedTournament = (
+    updater: (current: Tournament) =>
+      | {ok: true; tournament: Tournament}
+      | {ok: false; error: string},
+    successMessage: string
+  ) => {
+    if (!selectedTournament) return;
+    setActionError(null);
+    setActionNotice(null);
+
+    const res = updater(selectedTournament);
+    if (!res.ok) {
+      setActionError(res.error);
+      return;
+    }
+
+    const next = tournaments.map((t) =>
+      t.id === res.tournament.id ? res.tournament : t
+    );
+    const saved = persistTournaments(next);
+    if (!saved) {
+      setActionError(
+        'Не удалось сохранить изменения: локальное хранилище недоступно или переполнено.'
+      );
+      return;
+    }
+
+    setActionNotice(successMessage);
+  };
+
+  const handleRegister = () => {
+    updateSelectedTournament(
+      (current) =>
+        registerParticipant(current, {
+          id: LOCAL_PLAYER_ID,
+          username: profile.username,
+          displayName: profile.displayName,
+          avatarUrl: profile.avatarUrl,
+        }),
+      'Вы зарегистрированы в этом локальном турнире.'
+    );
+  };
+
+  const handleUnregister = () => {
+    updateSelectedTournament(
+      (current) => unregisterParticipant(current, LOCAL_PLAYER_ID),
+      'Регистрация отменена.'
+    );
+  };
+
+  const handleStart = () => {
+    updateSelectedTournament(
+      (current) => startTournament(current),
+      'Турнир запущен. Сетка и пары сформированы.'
+    );
+  };
+
+  const handleCancel = () => {
+    updateSelectedTournament(
+      (current) => cancelTournament(current),
+      'Турнир отменён.'
+    );
+  };
+
+  const handleResetFilters = () => {
+    setStatusFilter('all');
+    setFormatFilter('all');
+  };
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#f3f4f6]">
-          Турниры
-        </h1>
-        <p className="mt-1 text-[13px] text-[#878e99]">
-          Еженедельные соревнования и статус регистрации.
-        </p>
-      </div>
-
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap gap-2">
-        {(
-          [
-            {id: 'active', label: 'Активные'},
-            {id: 'upcoming', label: 'Предстоящие'},
-            {id: 'finished', label: 'Завершённые'},
-          ] as Array<{id: TournamentTab; label: string}>
-        ).map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
-                isActive
-                  ? 'bg-[#18221a] border-[#2d4831] text-[#f3f4f6]'
-                  : 'bg-[#14161b] border-[#21242c] text-[#9ca3af] hover:text-[#f3f4f6]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {activeTab === 'active' ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[340px_minmax(0,1fr)] gap-4 items-stretch">
-          <TournamentCard
-            participantCount={participantCount}
-            joined={tournamentJoined}
-            onToggleJoin={onToggleTournament}
-          />
-
-          <section
-            aria-label="Сетка и расписание турнира"
-            className="rounded-[14px] bg-[#14161b] border border-[#21242c] p-6 flex flex-col justify-center items-center text-center"
-          >
-            <div className="w-11 h-11 rounded-xl bg-[#181b21] border border-[#242832] flex items-center justify-center text-[#d8b454]">
-              <Trophy className="w-5 h-5" strokeWidth={1.75} />
-            </div>
-            <h2 className="mt-3.5 text-[15px] font-semibold text-[#f3f4f6]">
-              Таблица лидеров и паринги недоступны
-            </h2>
-            <p className="mt-1.5 text-[12.5px] text-[#878e99] max-w-[360px] leading-relaxed">
-              Список туров и живая турнирная таблица будут загружаться после подключения серверного
-              сервиса турниров.
-            </p>
-          </section>
-        </div>
+    <div className="space-y-5">
+      {selectedTournament ? (
+        <TournamentDetails
+          tournament={selectedTournament}
+          currentUserId={LOCAL_PLAYER_ID}
+          actionError={actionError}
+          actionNotice={actionNotice}
+          onBack={handleBackToList}
+          onRegister={handleRegister}
+          onUnregister={handleUnregister}
+          onStart={handleStart}
+          onCancel={handleCancel}
+        />
       ) : (
-        <section
-          aria-label="Список турниров"
-          className="rounded-[14px] bg-[#14161b] border border-[#21242c] p-8 text-center"
-        >
-          <div className="w-11 h-11 rounded-xl bg-[#181b21] border border-[#242832] flex items-center justify-center text-[#7d8491] mx-auto">
-            <Trophy className="w-5 h-5" strokeWidth={1.75} />
-          </div>
-          <h2 className="mt-3.5 text-[15px] font-semibold text-[#f3f4f6]">
-            {activeTab === 'upcoming'
-              ? 'Предстоящих турниров пока нет'
-              : 'Архив завершённых турниров пуст'}
-          </h2>
-          <p className="mt-1.5 text-[12.5px] text-[#878e99]">
-            Расписание соревнований появится после подключения серверной части.
-          </p>
-        </section>
+        <>
+          <TournamentHeader onCreateClick={handleOpenCreate} />
+
+          {globalError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-subcard bg-danger/10 border border-danger/30 px-3.5 py-2.5 text-[12.5px] text-[#f08b8b]"
+            >
+              <AlertCircle
+                className="w-4 h-4 shrink-0 mt-0.5"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <span>{globalError}</span>
+            </div>
+          )}
+
+          {tournaments.length > 0 && (
+            <TournamentFilters
+              statusFilter={statusFilter}
+              onStatusFilterChange={setStatusFilter}
+              formatFilter={formatFilter}
+              onFormatFilterChange={setFormatFilter}
+              counts={statusCounts}
+            />
+          )}
+
+          {filteredTournaments.length === 0 ? (
+            <TournamentEmptyState
+              hasAnyTournaments={tournaments.length > 0}
+              onCreateClick={handleOpenCreate}
+              onResetFilters={handleResetFilters}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
+              {filteredTournaments.map((tournament) => (
+                <TournamentCard
+                  key={tournament.id}
+                  tournament={tournament}
+                  isRegistered={tournament.participants.some(
+                    (p) => p.id === LOCAL_PLAYER_ID
+                  )}
+                  onSelect={handleSelectTournament}
+                />
+              ))}
+            </div>
+          )}
+        </>
       )}
+
+      <CreateTournamentDialog
+        open={createOpen}
+        creatorId={LOCAL_PLAYER_ID}
+        onClose={() => setCreateOpen(false)}
+        onCreate={handleCreateTournament}
+      />
     </div>
   );
 };

@@ -1,0 +1,102 @@
+import React from 'react';
+import {Calendar, Pencil, ShieldCheck} from 'lucide-react';
+import {PlayerProfile} from '../../chess';
+import {Avatar, Badge, Button, Card} from '../ui';
+
+export interface ProfileHeaderProps {
+  profile: PlayerProfile;
+  onEditClick: () => void;
+}
+
+function formatRegistrationDate(iso: string): string | null {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString('ru-RU', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
+  profile,
+  onEditClick,
+}) => {
+  const formattedRegistered = profile.registeredAt
+    ? formatRegistrationDate(profile.registeredAt)
+    : null;
+
+  return (
+    <Card
+      as="section"
+      aria-label="Основная информация профиля"
+      padding="lg"
+      className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4"
+    >
+      <div className="flex items-start gap-4 min-w-0">
+        <Avatar
+          src={profile.avatarUrl}
+          name={profile.displayName}
+          size="xl"
+          className="w-[64px] h-[64px] sm:w-[72px] sm:h-[72px]"
+        />
+
+        <div className="min-w-0 space-y-1.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h2
+              data-testid="profile-display-name"
+              className="text-[20px] sm:text-[22px] font-bold tracking-tight text-text-primary leading-tight break-words"
+            >
+              {profile.displayName}
+            </h2>
+            <Badge
+              variant="default"
+              size="sm"
+              icon={<ShieldCheck className="w-3 h-3" strokeWidth={2} />}
+            >
+              Локальный профиль
+            </Badge>
+          </div>
+
+          <p
+            data-testid="profile-username"
+            className="text-[13px] font-mono text-text-muted"
+          >
+            @{profile.username}
+          </p>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-text-muted">
+            <span>Игрок Chessium</span>
+            {formattedRegistered && (
+              <span className="inline-flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                <span>На Chessium с {formattedRegistered}</span>
+              </span>
+            )}
+          </div>
+
+          {profile.bio && (
+            <p
+              data-testid="profile-bio"
+              className="pt-1 text-[13.5px] text-text-secondary leading-relaxed max-w-[60ch] whitespace-pre-line break-words"
+            >
+              {profile.bio}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="shrink-0 sm:pt-0.5">
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={onEditClick}
+          leftIcon={<Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />}
+          className="w-full sm:w-auto"
+        >
+          Редактировать профиль
+        </Button>
+      </div>
+    </Card>
+  );
+};

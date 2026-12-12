@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
 import {Crown, Users} from 'lucide-react';
-import {KnightAvatar} from '../components/Icons';
+import {PageHeader} from '../components/layout';
+import {Avatar, Badge, Card, EmptyState, Tabs} from '../components/ui';
 import {OnlinePlayer} from '../utils/dashboardLogic';
 
 type FriendsTab = 'online' | 'friends' | 'requests';
@@ -11,6 +12,12 @@ interface FriendsPageProps {
   onClearSearch: () => void;
 }
 
+const FRIENDS_TABS: Array<{id: FriendsTab; label: string}> = [
+  {id: 'online', label: 'В сети (демо)'},
+  {id: 'friends', label: 'Мои друзья'},
+  {id: 'requests', label: 'Заявки'},
+];
+
 export const FriendsPage: React.FC<FriendsPageProps> = ({
   players,
   searchQuery,
@@ -19,115 +26,70 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
   const [activeTab, setActiveTab] = useState<FriendsTab>('online');
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#f3f4f6]">
-          Игроки и друзья
-        </h1>
-        <p className="mt-1 text-[13px] text-[#878e99]">
-          Поиск игроков в сети и управление списком друзей.
-        </p>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="Игроки и друзья"
+        description="Поиск игроков в сети и управление списком друзей."
+        breadcrumbs={[{label: 'Главная', to: '/'}, {label: 'Друзья'}]}
+      />
 
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-2">
-        {(
-          [
-            {id: 'online', label: 'В сети (демо)'},
-            {id: 'friends', label: 'Мои друзья'},
-            {id: 'requests', label: 'Заявки'},
-          ] as Array<{id: FriendsTab; label: string}>
-        ).map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
-                isActive
-                  ? 'bg-[#18221a] border-[#2d4831] text-[#f3f4f6]'
-                  : 'bg-[#14161b] border-[#21242c] text-[#9ca3af] hover:text-[#f3f4f6]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <Tabs
+        items={FRIENDS_TABS}
+        value={activeTab}
+        onChange={setActiveTab}
+        ariaLabel="Разделы игроков"
+      />
 
       {activeTab === 'online' ? (
-        <section
-          aria-label="Список игроков"
-          className="rounded-[14px] bg-[#14161b] border border-[#21242c] px-4 sm:px-5 py-2"
-        >
+        <Card as="section" noPadding aria-label="Список игроков" className="px-4 sm:px-5 py-2">
           {players.length === 0 ? (
             <div className="py-8 text-center">
-              <p className="text-[13.5px] text-[#878e99]">
+              <p className="text-[13.5px] text-text-muted">
                 Игроки по запросу «{searchQuery}» не найдены
               </p>
               <button
                 type="button"
                 onClick={onClearSearch}
-                className="mt-2 text-[12.5px] font-medium text-[#55ab4b] hover:underline cursor-pointer"
+                className="mt-2 text-[12.5px] font-medium text-accent-text hover:underline cursor-pointer focus-ring rounded-sm"
               >
                 Сбросить поиск
               </button>
             </div>
           ) : (
-            <div className="divide-y divide-[#1d2027]">
+            <div className="divide-y divide-border-divider">
               {players.map((player) => (
                 <div
                   key={player.id}
                   className="py-3 flex items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    {player.avatarUrl === 'knight-emblem' ? (
-                      <KnightAvatar className="w-8 h-8" />
-                    ) : (
-                      <img
-                        src={player.avatarUrl}
-                        alt={player.name}
-                        referrerPolicy="no-referrer"
-                        className="w-8 h-8 rounded-full object-cover border border-[#2a2e38] shrink-0"
-                      />
-                    )}
+                    <Avatar src={player.avatarUrl} name={player.name} size="md" />
                     <span
-                      className="w-1.5 h-1.5 rounded-full bg-[#4e9f45] shrink-0"
+                      className="w-1.5 h-1.5 rounded-full bg-accent shrink-0"
                       aria-hidden="true"
                     />
-                    <span className="text-[13.5px] font-medium text-[#f3f4f6] truncate">
+                    <span className="text-[13.5px] font-medium text-text-primary truncate">
                       {player.name}
                     </span>
                     {player.isCrown && (
-                      <Crown className="w-3.5 h-3.5 text-[#d8b454] shrink-0" strokeWidth={1.75} />
+                      <Crown className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.75} />
                     )}
                   </div>
 
-                  <span className="text-[12px] text-[#7d8491] whitespace-nowrap">
-                    Демо-профиль
-                  </span>
+                  <Badge variant="default">Демо-профиль</Badge>
                 </div>
               ))}
             </div>
           )}
-        </section>
+        </Card>
       ) : (
-        <section
-          aria-label="Пустой список друзей"
-          className="rounded-[14px] bg-[#14161b] border border-[#21242c] p-8 text-center"
-        >
-          <div className="w-11 h-11 rounded-xl bg-[#181b21] border border-[#242832] flex items-center justify-center text-[#7d8491] mx-auto">
-            <Users className="w-5 h-5" strokeWidth={1.75} />
-          </div>
-          <h2 className="mt-3.5 text-[15px] font-semibold text-[#f3f4f6]">
-            {activeTab === 'friends' ? 'Список друзей пока пуст' : 'Входящих заявок нет'}
-          </h2>
-          <p className="mt-1.5 text-[12.5px] text-[#878e99] max-w-[350px] mx-auto">
-            Добавление друзей и синхронизация контактов станут доступны после подключения
-            аккаунтов и базы данных.
-          </p>
-        </section>
+        <Card as="section" aria-label="Пустой список друзей">
+          <EmptyState
+            icon={<Users className="w-5 h-5" strokeWidth={1.75} />}
+            title={activeTab === 'friends' ? 'Список друзей пока пуст' : 'Входящих заявок нет'}
+            description="Добавление друзей и синхронизация контактов станут доступны после подключения аккаунтов и базы данных."
+          />
+        </Card>
       )}
     </div>
   );

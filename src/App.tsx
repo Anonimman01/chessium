@@ -1,14 +1,16 @@
-import {useEffect, useMemo, useState} from 'react';
-import {Menu} from 'lucide-react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {Navigate, Route, Routes, useNavigate} from 'react-router-dom';
 import {MobileBottomNav} from './components/MobileBottomNav';
+import {MobileMoreMenu} from './components/MobileMoreMenu';
 import {Sidebar} from './components/Sidebar';
 import {TopBar} from './components/TopBar';
+import {PageContainer} from './components/layout';
 import {AnalysisPage} from './pages/AnalysisPage';
 import {FriendsPage} from './pages/FriendsPage';
 import {HomePage} from './pages/HomePage';
 import {MessagesPage} from './pages/MessagesPage';
 import {PlayPage} from './pages/PlayPage';
+import {ProfilePage} from './pages/ProfilePage';
 import {PuzzlesPage} from './pages/PuzzlesPage';
 import {RatingPage} from './pages/RatingPage';
 import {SettingsPage} from './pages/SettingsPage';
@@ -28,7 +30,14 @@ export default function App() {
   const [selectedMode, setSelectedMode] = useState<TimeControlId>('bullet');
   const [tournamentJoined, setTournamentJoined] = useState(false);
   const [participantCount, setParticipantCount] = useState(1246);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [tabletSidebarExpanded, setTabletSidebarExpanded] = useState(false);
+  const [isDesktopWidth, setIsDesktopWidth] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+
+  const shellRef = useRef<HTMLDivElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
 
   const filteredOnlinePlayers = useMemo(
     () => filterOnlinePlayers(ONLINE_PLAYERS, searchQuery),
@@ -42,121 +51,117 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMobileMenuOpen(false);
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mediaQuery = window.matchMedia('(min-width: 1024px)');
+    const handleChange = () => {
+      setIsDesktopWidth(mediaQuery.matches);
+      if (mediaQuery.matches) {
+        setTabletSidebarExpanded(false);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mobileMenuOpen]);
+    handleChange();
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
+
+  useEffect(() => {
+    const el = shellRef.current as (HTMLDivElement & {inert: boolean}) | null;
+    if (el) {
+      el.inert = mobileMoreOpen;
+    }
+  }, [mobileMoreOpen]);
+
+  const sidebarCompact = !isDesktopWidth && !tabletSidebarExpanded;
 
   return (
-    <div className="min-h-screen bg-[#0c0d10] text-[#f1f3f5] flex overflow-x-hidden">
-      {/* Desktop & Tablet Sidebar */}
-      <div className="hidden md:flex md:sticky md:top-0 md:h-screen shrink-0">
-        <Sidebar onLogoutClick={() => navigate('/settings')} />
-      </div>
-
-      {/* Mobile Sidebar Drawer */}
-      {mobileMenuOpen && (
-        <div
-          className="fixed inset-0 z-50 md:hidden flex"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Меню навигации"
-        >
-          <div
-            className="fixed inset-0 bg-black/70"
-            onClick={() => setMobileMenuOpen(false)}
-            aria-hidden="true"
+    <div className="min-h-screen bg-canvas text-text-primary flex overflow-x-hidden">
+      {/* Main App Shell (inert when Mobile More Menu is open) */}
+      <div ref={shellRef} className="flex flex-1 min-w-0">
+        {/* Desktop & Tablet Sidebar */}
+        <div className="hidden md:flex md:sticky md:top-0 md:h-screen shrink-0">
+          <Sidebar
+            compact={sidebarCompact}
+            onToggleCompact={
+              !isDesktopWidth ? () => setTabletSidebarExpanded((prev) => !prev) : undefined
+            }
+            onSearchShortcut={() => {
+              const input = document.getElementById('player-search-input') as HTMLInputElement | null;
+              input?.focus();
+            }}
+            onLogoutClick={() => navigate('/settings')}
           />
-          <div className="relative z-10 h-full">
-            <Sidebar
-              onNavigate={() => setMobileMenuOpen(false)}
-              onLogoutClick={() => navigate('/settings')}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Main Content Shell */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar with Mobile Menu Trigger */}
-        <div className="flex items-center md:block border-b border-[#1a1d24]">
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            aria-label="Открыть меню"
-            className="md:hidden ml-3 w-9 h-9 rounded-lg flex items-center justify-center text-[#9ca3af] hover:text-[#f1f3f5] hover:bg-[#171a20] shrink-0 cursor-pointer"
-          >
-            <Menu className="w-5 h-5" strokeWidth={1.75} />
-          </button>
-          <div className="flex-1 min-w-0">
-            <TopBar
-              searchQuery={searchQuery}
-              onSearchChange={setSearchQuery}
-              hasUnreadNotifications={hasUnreadNotifications}
-              onNotificationsClick={() => setHasUnreadNotifications((prev) => !prev)}
-              onProfileClick={() => navigate('/settings')}
-            />
-          </div>
         </div>
 
-        {/* Routed Viewport */}
-        <main className="flex-1 px-3.5 sm:px-6 pt-4 pb-[76px] md:pb-6">
-          <Routes>
-            <Route
-              path="/"
-              element={
-                <HomePage
-                  activeSlideIndex={activeSlideIndex}
-                  onSelectSlide={setActiveSlideIndex}
-                  selectedMode={selectedMode}
-                  onSelectMode={setSelectedMode}
-                  filteredOnlinePlayers={filteredOnlinePlayers}
-                  searchQuery={searchQuery}
-                  onClearSearch={() => setSearchQuery('')}
-                  participantCount={participantCount}
-                  tournamentJoined={tournamentJoined}
-                  onToggleTournament={handleToggleTournament}
+        {/* Main Content Area */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          <TopBar
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            hasUnreadNotifications={hasUnreadNotifications}
+            onNotificationsClick={() => setHasUnreadNotifications((prev) => !prev)}
+            onProfileClick={() => navigate('/settings')}
+            onNavigate={(path) => navigate(path)}
+          />
+
+          <main className="flex-1 px-4 sm:px-6 lg:px-8 pt-5 pb-[calc(76px+env(safe-area-inset-bottom))] md:pb-8">
+            <PageContainer>
+              <Routes>
+                <Route
+                  path="/"
+                  element={
+                    <HomePage
+                      activeSlideIndex={activeSlideIndex}
+                      onSelectSlide={setActiveSlideIndex}
+                      selectedMode={selectedMode}
+                      onSelectMode={setSelectedMode}
+                      filteredOnlinePlayers={filteredOnlinePlayers}
+                      searchQuery={searchQuery}
+                      onClearSearch={() => setSearchQuery('')}
+                      participantCount={participantCount}
+                      tournamentJoined={tournamentJoined}
+                      onToggleTournament={handleToggleTournament}
+                    />
+                  }
                 />
-              }
-            />
-            <Route path="/play" element={<PlayPage />} />
-            <Route path="/puzzles" element={<PuzzlesPage />} />
-            <Route
-              path="/tournaments"
-              element={
-                <TournamentsPage
-                  participantCount={participantCount}
-                  tournamentJoined={tournamentJoined}
-                  onToggleTournament={handleToggleTournament}
+                <Route path="/play" element={<PlayPage />} />
+                <Route path="/puzzles" element={<PuzzlesPage />} />
+                <Route path="/tournaments" element={<TournamentsPage />} />
+                <Route path="/rating" element={<RatingPage />} />
+                <Route path="/analysis" element={<AnalysisPage />} />
+                <Route
+                  path="/friends"
+                  element={
+                    <FriendsPage
+                      players={filteredOnlinePlayers}
+                      searchQuery={searchQuery}
+                      onClearSearch={() => setSearchQuery('')}
+                    />
+                  }
                 />
-              }
-            />
-            <Route path="/rating" element={<RatingPage />} />
-            <Route path="/analysis" element={<AnalysisPage />} />
-            <Route
-              path="/friends"
-              element={
-                <FriendsPage
-                  players={filteredOnlinePlayers}
-                  searchQuery={searchQuery}
-                  onClearSearch={() => setSearchQuery('')}
-                />
-              }
-            />
-            <Route path="/messages" element={<MessagesPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </main>
+                <Route path="/messages" element={<MessagesPage />} />
+                <Route path="/profile" element={<ProfilePage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </PageContainer>
+          </main>
+        </div>
+
+        {/* Dedicated Mobile Bottom Navigation */}
+        <MobileBottomNav
+          isMoreOpen={mobileMoreOpen}
+          onOpenMore={() => setMobileMoreOpen(true)}
+          moreButtonRef={moreButtonRef}
+        />
       </div>
 
-      {/* Dedicated Mobile Bottom Navigation */}
-      <MobileBottomNav onOpenMenu={() => setMobileMenuOpen(true)} />
+      {/* Accessible Mobile More Menu */}
+      <MobileMoreMenu
+        open={mobileMoreOpen}
+        onClose={() => setMobileMoreOpen(false)}
+        onLogoutClick={() => navigate('/settings')}
+        returnFocusRef={moreButtonRef}
+      />
     </div>
   );
 }

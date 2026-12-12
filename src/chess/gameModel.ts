@@ -3,6 +3,7 @@ import {
   ChessGameState,
   ChessPlayerInfo,
   GameMode,
+  GameResultReason,
   GameStatus,
   MoveRecord,
   PieceColor,
@@ -104,9 +105,11 @@ export function createInitialGameState(options: CreateGameOptions): ChessGameSta
     black: {...options.black, color: 'b'},
     fen: chess.fen(),
     pgn: chess.pgn(),
+    initialFen: chess.fen(),
     turn: chess.turn(),
     status: 'waiting',
     winner: null,
+    isPaused: false,
     moves: [],
     clock: {
       whiteMs: initialMs,
@@ -131,17 +134,39 @@ export type ApplyMoveResult =
 function deriveStatusAndWinner(
   chess: Chess,
   moverColor: PieceColor
-): {status: GameStatus; winner: PieceColor | 'draw' | null} {
+): {status: GameStatus; winner: PieceColor | 'draw' | null; resultReason?: GameResultReason} {
   if (chess.isCheckmate()) {
-    return {status: 'checkmate', winner: moverColor};
+    return {status: 'checkmate', winner: moverColor, resultReason: 'checkmate'};
   }
   if (chess.isStalemate()) {
-    return {status: 'stalemate', winner: 'draw'};
+    return {status: 'stalemate', winner: 'draw', resultReason: 'stalemate'};
+  }
+  if (chess.isInsufficientMaterial()) {
+    return {status: 'draw', winner: 'draw', resultReason: 'insufficient_material'};
+  }
+  if (chess.isThreefoldRepetition()) {
+    return {status: 'draw', winner: 'draw', resultReason: 'threefold_repetition'};
+  }
+  if (chess.isDrawByFiftyMoves()) {
+    return {status: 'draw', winner: 'draw', resultReason: 'fifty_move_rule'};
   }
   if (chess.isDraw()) {
-    return {status: 'draw', winner: 'draw'};
+    return {status: 'draw', winner: 'draw', resultReason: 'fifty_move_rule'};
   }
   return {status: 'in_progress', winner: null};
+}
+
+function hydrateChessInstance(state: ChessGameState): Chess {
+  if (state.moves.length > 0 && state.pgn.trim().length > 0) {
+    try {
+      const withHistory = new Chess();
+      withHistory.loadPgn(state.pgn);
+      return withHistory;
+    } catch {
+      // Fallback to FEN if PGN string is unavailable
+    }
+  }
+  return new Chess(state.fen);
 }
 
 export function applyChessMove(state: ChessGameState, input: MoveInput): ApplyMoveResult {
@@ -155,7 +180,11 @@ export function applyChessMove(state: ChessGameState, input: MoveInput): ApplyMo
     return {ok: false, error: 'Партия уже завершена'};
   }
 
-  const chess = new Chess(state.fen);
+  if (state.isPaused) {
+    return {ok: false, error: 'Партия поставлена на паузу'};
+  }
+
+  const chess = hydrateChessInstance(state);
   let executed;
   try {
     executed = chess.move({
@@ -186,7 +215,7 @@ export function applyChessMove(state: ChessGameState, input: MoveInput): ApplyMo
     isCheckmate: chess.isCheckmate(),
   };
 
-  const {status, winner} = deriveStatusAndWinner(chess, executed.color);
+  const {status, winner, resultReason} = deriveStatusAndWinner(chess, executed.color);
   const nextActiveColor = status === 'in_progress' ? chess.turn() : null;
 
   return {
@@ -199,6 +228,8 @@ export function applyChessMove(state: ChessGameState, input: MoveInput): ApplyMo
       turn: chess.turn(),
       status,
       winner,
+      resultReason,
+      isPaused: false,
       moves: [...state.moves, record],
       clock: {
         ...state.clock,

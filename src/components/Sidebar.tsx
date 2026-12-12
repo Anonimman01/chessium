@@ -1,145 +1,242 @@
-import React from 'react';
+import React, {useEffect, useState} from 'react';
 import {
-  ArrowRight,
-  BarChart3,
-  Crown,
-  Home,
+  ChevronDown,
+  ChevronUp,
   LogOut,
-  MessageSquare,
-  Play,
-  Puzzle,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
-  Settings,
-  Trophy,
-  Users,
 } from 'lucide-react';
 import {Link, NavLink} from 'react-router-dom';
-import {NAV_PATH_MAP, NavKey} from '../utils/dashboardLogic';
+import {PROFILE_STORAGE_KEY, PROFILE_UPDATED_EVENT, loadPlayerProfile} from '../chess';
 import {ChessiumLogoIcon} from './Icons';
+import {SidebarCustomIcon} from './SidebarIcons';
+import {NavItemConfig} from './layout';
+import {Avatar} from './ui';
 
 interface SidebarProps {
+  compact?: boolean;
+  onToggleCompact?: () => void;
   onNavigate?: () => void;
   onLogoutClick?: () => void;
+  onSearchShortcut?: () => void;
 }
 
-const PRIMARY_NAV: Array<{
-  key: Exclude<NavKey, 'settings' | 'logout'>;
-  path: string;
-  label: string;
-  Icon: React.ComponentType<{className?: string; strokeWidth?: number}>;
-}> = [
-  {key: 'home', path: NAV_PATH_MAP.home, label: 'Главная', Icon: Home},
-  {key: 'play', path: NAV_PATH_MAP.play, label: 'Играть', Icon: Play},
-  {key: 'puzzles', path: NAV_PATH_MAP.puzzles, label: 'Задачи', Icon: Puzzle},
-  {key: 'tournaments', path: NAV_PATH_MAP.tournaments, label: 'Турниры', Icon: Trophy},
-  {key: 'rating', path: NAV_PATH_MAP.rating, label: 'Рейтинг', Icon: BarChart3},
-  {key: 'analysis', path: NAV_PATH_MAP.analysis, label: 'Анализ', Icon: Search},
-  {key: 'friends', path: NAV_PATH_MAP.friends, label: 'Друзья', Icon: Users},
-  {key: 'messages', path: NAV_PATH_MAP.messages, label: 'Сообщения', Icon: MessageSquare},
+const TOP_NAV_ITEMS: NavItemConfig[] = [
+  {id: 'home', path: '/', label: 'Главная', icon: 'home', exact: true},
+  {id: 'play', path: '/play', label: 'Играть', icon: 'play'},
+  {id: 'puzzles', path: '/puzzles', label: 'Задачи', icon: 'puzzles'},
+  {id: 'tournaments', path: '/tournaments', label: 'Турниры', icon: 'tournaments'},
+  {id: 'analysis', path: '/analysis', label: 'Анализ', icon: 'analysis'},
 ];
 
-export const Sidebar: React.FC<SidebarProps> = ({onNavigate, onLogoutClick}) => {
+const MORE_NAV_ITEMS: NavItemConfig[] = [
+  {id: 'rating', path: '/rating', label: 'Рейтинг', icon: 'rating'},
+  {id: 'friends', path: '/friends', label: 'Друзья', icon: 'friends'},
+  {id: 'messages', path: '/messages', label: 'Сообщения', icon: 'messages'},
+  {id: 'settings', path: '/settings', label: 'Настройки', icon: 'settings'},
+];
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  compact = false,
+  onToggleCompact,
+  onNavigate,
+  onLogoutClick,
+  onSearchShortcut,
+}) => {
+  const [moreExpanded, setMoreExpanded] = useState(true);
+  const [profile, setProfile] = useState(() => loadPlayerProfile());
+
+  useEffect(() => {
+    const sync = () => setProfile(loadPlayerProfile());
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === PROFILE_STORAGE_KEY || e.key === null) sync();
+    };
+    window.addEventListener(PROFILE_UPDATED_EVENT, sync);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(PROFILE_UPDATED_EVENT, sync);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
+
+  const renderNavItem = ({id, path, label, icon, exact}: NavItemConfig) => (
+    <NavLink
+      key={id}
+      to={path}
+      end={exact}
+      onClick={onNavigate}
+      title={compact ? label : undefined}
+      className={({isActive}) =>
+        `h-[40px] rounded-control flex items-center transition-colors whitespace-nowrap focus-ring ${
+          compact ? 'justify-center px-0' : 'px-3 gap-3'
+        } text-[14px] font-semibold tracking-[-0.01em] ${
+          isActive
+            ? 'bg-white/[0.08] text-white'
+            : 'text-[#d4d8df] hover:text-white hover:bg-white/[0.05]'
+        }`
+      }
+    >
+      <SidebarCustomIcon name={icon} className="w-[22px] h-[22px] shrink-0" />
+      <span className={compact ? 'sr-only' : 'truncate'}>{label}</span>
+    </NavLink>
+  );
+
   return (
     <aside
       aria-label="Боковая навигация"
-      className="w-[208px] lg:w-[234px] shrink-0 bg-[#101216] border-r border-[#1e2128] flex flex-col justify-between min-h-screen h-full overflow-y-auto select-none"
+      className={`${
+        compact ? 'w-[72px]' : 'w-[198px] xl:w-[212px]'
+      } shrink-0 bg-[#14161a] border-r border-border-subtle flex flex-col justify-between min-h-screen h-full overflow-y-auto select-none transition-[width] duration-150`}
     >
+      {/* Top Section: Brand + Primary Navigation */}
       <div>
-        {/* Brand Header */}
-        <div className="h-[60px] px-5 flex items-center border-b border-[#1a1d24]">
+        {/* Brand Lockup */}
+        <div
+          className={`h-[60px] flex items-center bg-white/[0.02] border-b border-border-divider ${
+            compact ? 'justify-center px-2' : 'justify-between px-4'
+          }`}
+        >
           <Link
             to="/"
             onClick={onNavigate}
-            className="flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4e9f45] rounded-lg"
+            aria-label="Chessium — На главную"
+            title="Chessium"
+            className="flex items-center gap-2.5 focus-ring rounded-control min-w-0"
           >
-            <ChessiumLogoIcon className="w-[26px] h-[26px] shrink-0" />
-            <span className="text-[18px] font-semibold tracking-[-0.02em] text-[#f3f4f6] whitespace-nowrap">
-              Chessium
-            </span>
+            <ChessiumLogoIcon className="w-[28px] h-[28px] shrink-0" />
+            {!compact && (
+              <span className="text-[19px] font-bold tracking-[-0.025em] text-white whitespace-nowrap">
+                Chessium
+              </span>
+            )}
           </Link>
-        </div>
 
-        {/* Primary Menu */}
-        <nav aria-label="Основное меню" className="px-3 pt-3 space-y-0.5">
-          {PRIMARY_NAV.map(({key, path, label, Icon}) => (
-            <NavLink
-              key={key}
-              to={path}
-              end={path === '/'}
-              onClick={onNavigate}
-              className={({isActive}) =>
-                `w-full h-[36px] px-3 rounded-lg flex items-center gap-3 text-[13.5px] font-medium transition-colors whitespace-nowrap ${
-                  isActive
-                    ? 'bg-[#18221a] text-[#f3f4f6] border border-[#273d2b]'
-                    : 'text-[#9ca3af] hover:text-[#f3f4f6] hover:bg-[#171a20] border border-transparent'
-                }`
-              }
+          {onToggleCompact && !compact && (
+            <button
+              type="button"
+              onClick={onToggleCompact}
+              aria-label="Свернуть боковую панель"
+              aria-expanded={true}
+              title="Свернуть боковую панель"
+              className="lg:hidden w-8 h-8 rounded-control flex items-center justify-center text-text-muted hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0 focus-ring"
             >
-              {({isActive}) => (
-                <>
-                  <Icon
-                    className={`w-[16px] h-[16px] shrink-0 ${
-                      isActive ? 'text-[#5cb352]' : 'text-[#7d8491]'
-                    }`}
-                    strokeWidth={1.75}
-                  />
-                  <span>{label}</span>
-                </>
-              )}
-            </NavLink>
-          ))}
-        </nav>
-
-        {/* Secondary Utility Menu */}
-        <div className="px-3 mt-4 pt-3 border-t border-[#1a1d24] space-y-0.5">
-          <NavLink
-            to={NAV_PATH_MAP.settings}
-            onClick={onNavigate}
-            className={({isActive}) =>
-              `w-full h-[36px] px-3 rounded-lg flex items-center gap-3 text-[13.5px] font-medium transition-colors whitespace-nowrap ${
-                isActive
-                  ? 'bg-[#181b21] text-[#f3f4f6] border border-[#2a2e38]'
-                  : 'text-[#9ca3af] hover:text-[#f3f4f6] hover:bg-[#171a20] border border-transparent'
-              }`
-            }
-          >
-            <Settings className="w-[16px] h-[16px] shrink-0 text-[#7d8491]" strokeWidth={1.75} />
-            <span>Настройки</span>
-          </NavLink>
-
-          <button
-            type="button"
-            onClick={() => {
-              onLogoutClick?.();
-              onNavigate?.();
-            }}
-            className="w-full h-[36px] px-3 rounded-lg flex items-center gap-3 text-[13.5px] font-medium transition-colors cursor-pointer whitespace-nowrap text-[#9ca3af] hover:text-[#f3f4f6] hover:bg-[#171a20] border border-transparent"
-          >
-            <LogOut className="w-[16px] h-[16px] shrink-0 text-[#7d8491]" strokeWidth={1.75} />
-            <span>Выход</span>
-          </button>
+              <PanelLeftClose className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+          )}
         </div>
-      </div>
 
-      {/* Compact Premium Box */}
-      <div className="px-3 pb-4 pt-3">
-        <div className="rounded-[14px] bg-[#14161b] border border-[#21242c] p-3.5 text-center">
-          <div className="flex items-center justify-center gap-1.5 text-[#d8b454]">
-            <Crown className="w-4 h-4" strokeWidth={1.75} />
-            <span className="text-[13.5px] font-semibold">Премиум</span>
+        {/* Tablet Compact Expand Button */}
+        {onToggleCompact && compact && (
+          <div className="px-2 pt-2.5 flex justify-center">
+            <button
+              type="button"
+              onClick={onToggleCompact}
+              aria-label="Развернуть боковую панель"
+              aria-expanded={false}
+              title="Развернуть боковую панель"
+              className="lg:hidden w-10 h-9 rounded-control flex items-center justify-center text-text-muted hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer focus-ring"
+            >
+              <PanelLeftOpen className="w-4 h-4" strokeWidth={1.75} />
+            </button>
           </div>
-          <p className="mt-1 text-[11.5px] leading-[1.35] text-[#878e99]">
-            Расширенный анализ и турниры
-          </p>
+        )}
+
+        {/* Main Navigation Stack */}
+        <nav
+          aria-label="Основное меню"
+          className={`${compact ? 'px-2 pt-2.5' : 'px-2.5 pt-2.5'} space-y-0.5`}
+        >
+          {TOP_NAV_ITEMS.map(renderNavItem)}
+
+          {/* Collapsible Secondary Toggle (expanded by default) */}
+          {!compact && (
+            <button
+              type="button"
+              onClick={() => setMoreExpanded((prev) => !prev)}
+              aria-expanded={moreExpanded}
+              className="w-full h-[38px] px-3 rounded-control flex items-center gap-3 text-[13.5px] font-medium text-text-muted hover:text-text-primary hover:bg-white/[0.04] transition-colors cursor-pointer whitespace-nowrap focus-ring"
+            >
+              {moreExpanded ? (
+                <ChevronUp className="w-4 h-4 shrink-0" strokeWidth={2} />
+              ) : (
+                <ChevronDown className="w-4 h-4 shrink-0" strokeWidth={2} />
+              )}
+              <span>{moreExpanded ? 'Меньше' : 'Ещё'}</span>
+            </button>
+          )}
+
+          {(moreExpanded || compact) && (
+            <div className="space-y-0.5">{MORE_NAV_ITEMS.map(renderNavItem)}</div>
+          )}
+
+          {/* Clean Unboxed Premium Link */}
           <Link
             to="/settings"
             onClick={onNavigate}
-            className="mt-2.5 w-full h-[34px] rounded-lg bg-[#4e9f45] hover:bg-[#58af4e] text-white text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+            title={compact ? 'Премиум подписка' : undefined}
+            aria-label={compact ? 'Премиум подписка' : undefined}
+            className={`mt-1 h-[42px] rounded-control flex items-center transition-colors whitespace-nowrap focus-ring ${
+              compact ? 'justify-center px-0' : 'px-3 gap-3'
+            } text-[13.5px] font-semibold text-[#60c2ee] hover:text-[#82d4f5] hover:bg-white/[0.05]`}
           >
-            <span>Улучшить</span>
-            <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} />
+            <SidebarCustomIcon name="premium" className="w-[22px] h-[22px] shrink-0" />
+            <span className={compact ? 'sr-only' : 'truncate'}>Пробный Премиум</span>
           </Link>
-        </div>
+        </nav>
+      </div>
+
+      {/* Bottom Utility Zone */}
+      <div className={`${compact ? 'px-2 pb-3 pt-2' : 'px-2.5 pb-3 pt-2'} space-y-1 border-t border-border-divider`}>
+        {onSearchShortcut && (
+          <button
+            type="button"
+            onClick={() => {
+              onSearchShortcut();
+              onNavigate?.();
+            }}
+            title={compact ? 'Поиск' : undefined}
+            aria-label={compact ? 'Поиск' : undefined}
+            className={`w-full h-[36px] rounded-control flex items-center text-[13.5px] font-medium text-text-muted hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer whitespace-nowrap focus-ring ${
+              compact ? 'justify-center px-0' : 'px-3 gap-3'
+            }`}
+          >
+            <Search className="w-[18px] h-[18px] shrink-0" strokeWidth={1.75} />
+            <span className={compact ? 'sr-only' : 'truncate'}>Поиск</span>
+          </button>
+        )}
+
+        <Link
+          to="/profile"
+          onClick={onNavigate}
+          title={compact ? profile.displayName : undefined}
+          className={`h-[38px] rounded-control flex items-center text-[13.5px] font-semibold text-[#e5e7eb] hover:text-white hover:bg-white/[0.05] transition-colors whitespace-nowrap focus-ring ${
+            compact ? 'justify-center px-0' : 'px-3 gap-2.5'
+          }`}
+        >
+          <Avatar
+            src={profile.avatarUrl}
+            name={profile.displayName}
+            size="xs"
+            isOnline
+          />
+          <span className={compact ? 'sr-only' : 'truncate'}>{profile.displayName}</span>
+        </Link>
+
+        <button
+          type="button"
+          onClick={() => {
+            onLogoutClick?.();
+            onNavigate?.();
+          }}
+          title={compact ? 'Выход' : undefined}
+          className={`w-full h-[36px] rounded-control flex items-center text-[13px] font-medium text-text-muted hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer whitespace-nowrap focus-ring ${
+            compact ? 'justify-center px-0' : 'px-3 gap-3'
+          }`}
+        >
+          <LogOut className="w-[17px] h-[17px] shrink-0" strokeWidth={1.75} />
+          <span className={compact ? 'sr-only' : 'truncate'}>Выход</span>
+        </button>
       </div>
     </aside>
   );

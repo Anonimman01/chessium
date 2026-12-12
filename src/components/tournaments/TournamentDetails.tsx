@@ -1,0 +1,293 @@
+import React, {useState} from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Ban,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  HardDrive,
+  Play,
+  UserMinus,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import {
+  TOURNAMENT_STATUS_META,
+  Tournament,
+  getTournamentFormatMeta,
+} from '../../chess';
+import {Badge, Button, Card} from '../ui';
+import {TournamentParticipants} from './TournamentParticipants';
+import {TournamentStandings} from './TournamentStandings';
+
+export interface TournamentDetailsProps {
+  tournament: Tournament;
+  currentUserId: string;
+  actionError: string | null;
+  actionNotice: string | null;
+  onBack: () => void;
+  onRegister: () => void;
+  onUnregister: () => void;
+  onStart: () => void;
+  onCancel: () => void;
+}
+
+function formatDateTime(iso: string | null): string {
+  if (!iso) return '—';
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return '—';
+  return new Intl.DateTimeFormat('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(ts));
+}
+
+export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
+  tournament,
+  currentUserId,
+  actionError,
+  actionNotice,
+  onBack,
+  onRegister,
+  onUnregister,
+  onStart,
+  onCancel,
+}) => {
+  const [confirmCancel, setConfirmCancel] = useState(false);
+
+  const statusMeta = TOURNAMENT_STATUS_META[tournament.status];
+  const formatMeta = getTournamentFormatMeta(tournament.format);
+  const isRegistered = tournament.participants.some((p) => p.id === currentUserId);
+  const isFull = tournament.participants.length >= tournament.maxParticipants;
+  const isClosed =
+    tournament.status === 'completed' || tournament.status === 'cancelled';
+
+  const canRegister =
+    tournament.status === 'registration' &&
+    tournament.allowRegistration &&
+    !isRegistered &&
+    !isFull;
+
+  const canUnregister =
+    isRegistered &&
+    (tournament.status === 'registration' || tournament.status === 'upcoming');
+
+  const canStart =
+    tournament.status === 'registration' || tournament.status === 'upcoming';
+
+  const canCancel = !isClosed;
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <Button
+          variant="ghost"
+          size="sm"
+          leftIcon={<ArrowLeft className="w-4 h-4" strokeWidth={1.75} />}
+          onClick={onBack}
+        >
+          К списку турниров
+        </Button>
+      </div>
+
+      <Card padding="lg" className="space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+          <div className="min-w-0 space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant={statusMeta.badgeVariant}>{statusMeta.label}</Badge>
+              <Badge variant="default">{formatMeta.label}</Badge>
+              <Badge
+                variant="default"
+                icon={<HardDrive className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />}
+              >
+                Локальный
+              </Badge>
+            </div>
+
+            <h1 className="text-h2 text-text-primary break-words">{tournament.name}</h1>
+
+            {tournament.description ? (
+              <p className="text-[13.5px] text-text-secondary leading-relaxed max-w-[70ch] break-words">
+                {tournament.description}
+              </p>
+            ) : (
+              <p className="text-[13px] text-text-muted italic">Описание не указано</p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {canRegister && (
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<UserPlus className="w-4 h-4" strokeWidth={1.75} />}
+                onClick={onRegister}
+              >
+                Зарегистрироваться
+              </Button>
+            )}
+
+            {canUnregister && (
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<UserMinus className="w-4 h-4" strokeWidth={1.75} />}
+                onClick={onUnregister}
+              >
+                Отменить регистрацию
+              </Button>
+            )}
+
+            {canStart && (
+              <Button
+                variant="subtle"
+                size="sm"
+                leftIcon={<Play className="w-4 h-4" strokeWidth={1.75} />}
+                onClick={onStart}
+              >
+                Начать турнир
+              </Button>
+            )}
+
+            {canCancel && !confirmCancel && (
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<Ban className="w-4 h-4" strokeWidth={1.75} />}
+                onClick={() => setConfirmCancel(true)}
+              >
+                Отменить турнир
+              </Button>
+            )}
+
+            {canCancel && confirmCancel && (
+              <div className="inline-flex items-center gap-1.5 rounded-control bg-danger/10 border border-danger/30 px-2.5 py-1">
+                <span className="text-[12px] text-[#f08b8b] whitespace-nowrap">
+                  Отменить турнир?
+                </span>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => {
+                    setConfirmCancel(false);
+                    onCancel();
+                  }}
+                >
+                  Да
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setConfirmCancel(false)}
+                >
+                  Нет
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {actionError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-subcard bg-danger/10 border border-danger/30 px-3.5 py-2.5 text-[12.5px] text-[#f08b8b] leading-relaxed"
+          >
+            <AlertCircle
+              className="w-4 h-4 shrink-0 mt-0.5"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span>{actionError}</span>
+          </div>
+        )}
+
+        {actionNotice && (
+          <div
+            role="status"
+            className="flex items-start gap-2 rounded-subcard bg-accent-surface border border-border-accent px-3.5 py-2.5 text-[12.5px] text-accent-text leading-relaxed"
+          >
+            <CheckCircle2
+              className="w-4 h-4 shrink-0 mt-0.5"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span>{actionNotice}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-border-subtle">
+          <div className="rounded-subcard bg-sidebar border border-border-subtle p-3 space-y-1">
+            <span className="inline-flex items-center gap-1.5 text-[11.5px] text-text-muted">
+              <Clock className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+              Контроль
+            </span>
+            <p className="text-[14px] font-semibold font-mono tabular-nums text-text-primary">
+              {tournament.timeControl.displayTime}{' '}
+              <span className="font-sans font-normal text-[12px] text-text-muted">
+                {tournament.timeControl.label}
+              </span>
+            </p>
+          </div>
+
+          <div className="rounded-subcard bg-sidebar border border-border-subtle p-3 space-y-1">
+            <span className="inline-flex items-center gap-1.5 text-[11.5px] text-text-muted">
+              <Users className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+              Участники
+            </span>
+            <p className="text-[14px] font-semibold font-mono tabular-nums text-text-primary">
+              {tournament.participants.length} / {tournament.maxParticipants}
+            </p>
+          </div>
+
+          <div className="rounded-subcard bg-sidebar border border-border-subtle p-3 space-y-1">
+            <span className="text-[11.5px] text-text-muted block">Ваше участие</span>
+            <p
+              className={`text-[13px] font-medium ${
+                isRegistered ? 'text-accent-text' : 'text-text-secondary'
+              }`}
+            >
+              {isRegistered
+                ? 'Вы зарегистрированы'
+                : tournament.status === 'upcoming' || !tournament.allowRegistration
+                  ? 'Регистрация закрыта'
+                  : 'Не зарегистрированы'}
+            </p>
+          </div>
+
+          <div className="rounded-subcard bg-sidebar border border-border-subtle p-3 space-y-1">
+            <span className="inline-flex items-center gap-1.5 text-[11.5px] text-text-muted">
+              <Calendar className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+              {tournament.startedAt ? 'Начало' : 'Создан'}
+            </span>
+            <p className="text-[12.5px] font-medium text-text-primary tabular-nums">
+              {formatDateTime(tournament.startedAt ?? tournament.createdAt)}
+            </p>
+          </div>
+        </div>
+
+        <p className="text-[12px] text-text-muted leading-relaxed">
+          Локальный турнир — данные сохраняются только в этом браузере. Онлайн-партии
+          внутри турниров станут доступны после подключения сервера; сейчас очки не влияют
+          на рейтинг Elo.
+        </p>
+      </Card>
+
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <div className="xl:col-span-5 min-w-0">
+          <TournamentParticipants
+            participants={tournament.participants}
+            maxParticipants={tournament.maxParticipants}
+            currentUserId={currentUserId}
+          />
+        </div>
+        <div className="xl:col-span-7 min-w-0">
+          <TournamentStandings tournament={tournament} currentUserId={currentUserId} />
+        </div>
+      </div>
+    </div>
+  );
+};

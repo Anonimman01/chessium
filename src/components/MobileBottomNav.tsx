@@ -1,49 +1,82 @@
 import React from 'react';
-import {Home, Menu, Play, Puzzle, Search} from 'lucide-react';
-import {NavLink} from 'react-router-dom';
+import {LayoutGrid} from 'lucide-react';
+import {NavLink, useLocation} from 'react-router-dom';
+import {MOBILE_PRIMARY_NAV_ITEMS, NavIcon, isMoreMenuRoute} from './layout';
 
 interface MobileBottomNavProps {
-  onOpenMenu: () => void;
+  isMoreOpen: boolean;
+  onOpenMore: () => void;
+  moreButtonRef?: React.RefObject<HTMLButtonElement | null>;
 }
 
-const MOBILE_ITEMS = [
-  {to: '/', label: 'Главная', Icon: Home, end: true},
-  {to: '/play', label: 'Играть', Icon: Play, end: false},
-  {to: '/puzzles', label: 'Задачи', Icon: Puzzle, end: false},
-  {to: '/analysis', label: 'Анализ', Icon: Search, end: false},
-];
+export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
+  isMoreOpen,
+  onOpenMore,
+  moreButtonRef,
+}) => {
+  const {pathname} = useLocation();
+  const isMoreRouteActive = isMoreMenuRoute(pathname);
+  const moreHighlighted = isMoreOpen || isMoreRouteActive;
 
-export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({onOpenMenu}) => {
   return (
     <nav
       aria-label="Мобильная навигация"
-      className="md:hidden fixed bottom-0 inset-x-0 z-40 h-[56px] bg-[#101216]/95 backdrop-blur border-t border-[#1e2128] grid grid-cols-5 items-center px-1"
+      className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-sidebar/95 backdrop-blur border-t border-border-subtle pb-[env(safe-area-inset-bottom)]"
     >
-      {MOBILE_ITEMS.map(({to, label, Icon, end}) => (
-        <NavLink
-          key={to}
-          to={to}
-          end={end}
-          className={({isActive}) =>
-            `h-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors ${
-              isActive ? 'text-[#5cb352]' : 'text-[#878e99] hover:text-[#e5e7eb]'
-            }`
-          }
-        >
-          <Icon className="w-[18px] h-[18px]" strokeWidth={1.75} />
-          <span>{label}</span>
-        </NavLink>
-      ))}
+      <div className="h-[58px] grid grid-cols-5 items-center px-1 gap-0.5">
+        {MOBILE_PRIMARY_NAV_ITEMS.map(({id, path, label, icon, exact}) => (
+          <NavLink
+            key={id}
+            to={path}
+            end={exact}
+            className={({isActive}) =>
+              `relative min-h-[44px] h-full px-1 rounded-control flex flex-col items-center justify-center gap-1 text-[11px] leading-none font-medium transition-colors focus-ring ${
+                isActive ? 'text-accent-text' : 'text-text-muted hover:text-text-primary'
+              }`
+            }
+          >
+            {({isActive}) => (
+              <>
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 inset-x-3 h-[2px] rounded-full bg-accent"
+                  />
+                )}
+                <NavIcon
+                  name={icon}
+                  className={`w-[18px] h-[18px] shrink-0 ${
+                    isActive ? 'text-accent-text' : 'text-current'
+                  }`}
+                />
+                <span className="truncate max-w-full">{label}</span>
+              </>
+            )}
+          </NavLink>
+        ))}
 
-      <button
-        type="button"
-        onClick={onOpenMenu}
-        aria-label="Все разделы"
-        className="h-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium text-[#878e99] hover:text-[#e5e7eb] transition-colors cursor-pointer"
-      >
-        <Menu className="w-[18px] h-[18px]" strokeWidth={1.75} />
-        <span>Ещё</span>
-      </button>
+        <button
+          ref={moreButtonRef}
+          type="button"
+          onClick={onOpenMore}
+          aria-expanded={isMoreOpen}
+          aria-controls="mobile-more-menu"
+          aria-haspopup="dialog"
+          aria-label="Ещё: дополнительные разделы"
+          className={`relative min-h-[44px] h-full px-1 rounded-control flex flex-col items-center justify-center gap-1 text-[11px] leading-none font-medium transition-colors cursor-pointer focus-ring ${
+            moreHighlighted ? 'text-accent-text' : 'text-text-muted hover:text-text-primary'
+          }`}
+        >
+          {moreHighlighted && (
+            <span
+              aria-hidden="true"
+              className="absolute top-0 inset-x-3 h-[2px] rounded-full bg-accent"
+            />
+          )}
+          <LayoutGrid className="w-[18px] h-[18px] shrink-0" strokeWidth={1.75} />
+          <span className="truncate max-w-full">Ещё</span>
+        </button>
+      </div>
     </nav>
   );
 };

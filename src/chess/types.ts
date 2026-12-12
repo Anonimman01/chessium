@@ -6,7 +6,7 @@ export type PromotionPieceType = 'q' | 'r' | 'b' | 'n';
 
 export type GameMode = 'rated' | 'casual' | 'bot' | 'local' | 'tournament';
 
-export type TimeControlCategory = 'bullet' | 'blitz' | 'rapid' | 'classical';
+export type TimeControlCategory = 'bullet' | 'blitz' | 'rapid' | 'classical' | 'custom';
 
 export interface TimeControlConfig {
   id: string;
@@ -34,6 +34,17 @@ export type GameStatus =
   | 'draw'
   | 'resigned'
   | 'timeout';
+
+export type GameResultReason =
+  | 'checkmate'
+  | 'stalemate'
+  | 'insufficient_material'
+  | 'threefold_repetition'
+  | 'fifty_move_rule'
+  | 'timeout'
+  | 'timeout_insufficient_material'
+  | 'resignation'
+  | 'agreement';
 
 export interface MoveRecord {
   ply: number;
@@ -65,9 +76,12 @@ export interface ChessGameState {
   black: ChessPlayerInfo;
   fen: string;
   pgn: string;
+  initialFen?: string;
   turn: PieceColor;
   status: GameStatus;
   winner: PieceColor | 'draw' | null;
+  resultReason?: GameResultReason;
+  isPaused?: boolean;
   moves: MoveRecord[];
   clock: ClockState;
   createdAt: string;

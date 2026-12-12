@@ -1,85 +1,170 @@
-import React, {useState} from 'react';
-import {BarChart3} from 'lucide-react';
-import {RatingCard} from '../components/RatingCard';
-import {TimeControlCategory} from '../chess';
+import React, {useEffect, useMemo, useState} from 'react';
+import {Info} from 'lucide-react';
+import {
+  RATING_PERIOD_OPTIONS,
+  RATING_POOLS,
+  RATING_STORAGE_KEY,
+  RatingPeriodFilter,
+  RatingPool,
+  RatingStoreState,
+  buildLeaderboardRows,
+  buildLocalLeaderboardEntries,
+  computePoolStatsSummary,
+  filterHistoryByPoolAndPeriod,
+  getRatingPoolLabel,
+  loadRatingStore,
+} from '../chess';
+import {PageHeader} from '../components/layout';
+import {
+  LeaderboardTable,
+  RatingHistoryChart,
+  RatingProfileCard,
+  RatingStatsCard,
+} from '../components/rating';
+import {Tabs} from '../components/ui';
 
-const RATING_CATEGORIES: Array<{id: TimeControlCategory; label: string; note: string}> = [
-  {id: 'rapid', label: 'Rapid', note: 'Демонстрационный профиль (1287)'},
-  {id: 'blitz', label: 'Blitz', note: 'Статистика пока не собрана'},
-  {id: 'bullet', label: 'Bullet', note: 'Статистика пока не собрана'},
-  {id: 'classical', label: 'Classical', note: 'Статистика пока не собрана'},
-];
+const LOCAL_CURRENT_USER = {
+  id: 'local-player',
+  username: 'ChessPlayer',
+  avatarUrl: '/assets/chessium/avatar-player.png',
+};
+
+const PAGE_SIZE = 10;
 
 export const RatingPage: React.FC = () => {
-  const [selectedCategory, setSelectedCategory] = useState<TimeControlCategory>('rapid');
+  const [store, setStore] = useState<RatingStoreState>(() => loadRatingStore());
+  const [selectedPool, setSelectedPool] = useState<RatingPool>('rapid');
+  const [selectedPeriod, setSelectedPeriod] = useState<RatingPeriodFilter>('all');
+  const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
+  const [page, setPage] = useState<number>(1);
 
-  const activeCategory =
-    RATING_CATEGORIES.find((c) => c.id === selectedCategory) ?? RATING_CATEGORIES[0];
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === RATING_STORAGE_KEY || e.key === null) {
+        setStore(loadRatingStore());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
+
+  const poolLabel = getRatingPoolLabel(selectedPool);
+  const activeProfile = store.profiles[selectedPool];
+
+  const filteredHistory = useMemo(
+    () => filterHistoryByPoolAndPeriod(store.history, selectedPool, selectedPeriod),
+    [store.history, selectedPool, selectedPeriod]
+  );
+
+  const stats = useMemo(
+    () => computePoolStatsSummary(activeProfile, filteredHistory),
+    [activeProfile, filteredHistory]
+  );
+
+  const leaderboardEntries = useMemo(
+    () => buildLocalLeaderboardEntries(store, selectedPool, LOCAL_CURRENT_USER),
+    [store, selectedPool]
+  );
+
+  const leaderboardPage = useMemo(() => {
+    const base = buildLeaderboardRows(
+      leaderboardEntries,
+      LOCAL_CURRENT_USER.id,
+      page,
+      PAGE_SIZE
+    );
+    if (sortOrder === 'asc' && base.rows.length > 1) {
+      return {...base, rows: [...base.rows].reverse()};
+    }
+    return base;
+  }, [leaderboardEntries, page, sortOrder]);
+
+  const handlePoolChange = (nextPool: RatingPool) => {
+    setSelectedPool(nextPool);
+    setPage(1);
+  };
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#f3f4f6]">Рейтинг</h1>
-        <p className="mt-1 text-[13px] text-[#878e99]">
-          Статистика по категориям контроля времени и глобальная таблица лидеров.
+    <div className="space-y-5">
+      <PageHeader
+        title="Рейтинг"
+        description="Локальный профиль Elo по категориям контроля времени, история изменений и таблица результатов."
+        breadcrumbs={[{label: 'Главная', to: '/'}, {label: 'Рейтинг'}]}
+      />
+
+      <div
+        role="status"
+        className="flex items-start gap-2.5 rounded-subcard bg-sidebar border border-border-subtle px-3.5 py-2.5 text-[12.5px] text-text-muted leading-relaxed"
+      >
+        <Info className="w-4 h-4 text-info shrink-0 mt-0.5" strokeWidth={1.75} />
+        <p>
+          Рейтинговая система работает в локальном режиме MVP. Глобальный рейтинг
+          и онлайн-аккаунты ещё не подключены — локальные партии из раздела «Играть»
+          не начисляют Elo автоматически, так как в них нет подтверждённых аккаунтов
+          и рейтингов соперников.
         </p>
       </div>
 
-      {/* Category Tabs */}
-      <div className="flex flex-wrap gap-2">
-        {RATING_CATEGORIES.map((category) => {
-          const isActive = selectedCategory === category.id;
-          return (
-            <button
-              key={category.id}
-              type="button"
-              onClick={() => setSelectedCategory(category.id)}
-              className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
-                isActive
-                  ? 'bg-[#18221a] border-[#2d4831] text-[#f3f4f6]'
-                  : 'bg-[#14161b] border-[#21242c] text-[#9ca3af] hover:text-[#f3f4f6]'
-              }`}
-            >
-              {category.label}
-            </button>
-          );
-        })}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <Tabs
+          items={RATING_POOLS.map(({id, label}) => ({
+            id,
+            label,
+            count: store.profiles[id]?.gamesPlayed || undefined,
+          }))}
+          value={selectedPool}
+          onChange={handlePoolChange}
+          ariaLabel="Категории рейтинга"
+        />
+
+        <Tabs
+          items={RATING_PERIOD_OPTIONS}
+          value={selectedPeriod}
+          onChange={setSelectedPeriod}
+          ariaLabel="Период статистики"
+          variant="segmented"
+        />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[400px_minmax(0,1fr)] gap-4 items-stretch">
-        {selectedCategory === 'rapid' ? (
-          <RatingCard onAllRatingsClick={() => {}} />
-        ) : (
-          <section
-            aria-label={`Рейтинг ${activeCategory.label}`}
-            className="rounded-[14px] bg-[#14161b] border border-[#21242c] p-6 flex flex-col justify-center items-center text-center min-h-[220px]"
-          >
-            <div className="w-11 h-11 rounded-xl bg-[#181b21] border border-[#242832] flex items-center justify-center text-[#7d8491]">
-              <BarChart3 className="w-5 h-5" strokeWidth={1.75} />
-            </div>
-            <div className="mt-3 text-[15px] font-semibold text-[#f3f4f6]">
-              {activeCategory.label}
-            </div>
-            <p className="mt-1 text-[12.5px] text-[#878e99]">{activeCategory.note}</p>
-          </section>
-        )}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)] gap-4 items-stretch">
+        <RatingProfileCard
+          username={LOCAL_CURRENT_USER.username}
+          avatarUrl={LOCAL_CURRENT_USER.avatarUrl}
+          pool={selectedPool}
+          period={selectedPeriod}
+          hasRating={stats.hasRating}
+          currentRating={stats.currentRating}
+          peakRating={stats.peakRating}
+          periodDelta={stats.periodDelta}
+          gamesPlayed={stats.gamesPlayed}
+        />
 
-        <section
-          aria-label="Глобальный рейтинг игроков"
-          className="rounded-[14px] bg-[#14161b] border border-[#21242c] p-6 flex flex-col justify-center items-center text-center min-h-[220px]"
-        >
-          <div className="w-11 h-11 rounded-xl bg-[#181b21] border border-[#242832] flex items-center justify-center text-[#7d8491]">
-            <BarChart3 className="w-5 h-5" strokeWidth={1.75} />
-          </div>
-          <h2 className="mt-3.5 text-[15px] font-semibold text-[#f3f4f6]">
-            Глобальная таблица лидеров пока пуста
-          </h2>
-          <p className="mt-1.5 text-[12.5px] text-[#878e99] max-w-[360px] leading-relaxed">
-            Рейтинговые списки всех игроков и история пересчётов Elo/Glicko-2 появятся после
-            подключения базы данных и сервера партий.
-          </p>
-        </section>
+        <RatingStatsCard
+          wins={stats.wins}
+          losses={stats.losses}
+          draws={stats.draws}
+          gamesPlayed={stats.gamesPlayed}
+          winRate={stats.winRate}
+          currentWinStreak={stats.currentWinStreak}
+          bestWinStreak={stats.bestWinStreak}
+        />
       </div>
+
+      <RatingHistoryChart entries={filteredHistory} poolLabel={poolLabel} />
+
+      <LeaderboardTable
+        poolLabel={poolLabel}
+        rows={leaderboardPage.rows}
+        totalCount={leaderboardPage.totalCount}
+        currentPage={leaderboardPage.currentPage}
+        totalPages={leaderboardPage.totalPages}
+        onPageChange={setPage}
+        sortOrder={sortOrder}
+        onToggleSort={() =>
+          setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))
+        }
+        subtitle="Локальный рейтинг этого устройства (не глобальный)"
+      />
     </div>
   );
 };

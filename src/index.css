@@ -1,32 +1,176 @@
 @import "tailwindcss";
 
+@theme {
+  /* Backgrounds */
+  --color-canvas: #0c0d10;
+  --color-sidebar: #101216;
+  --color-surface: #14161b;
+  --color-elevated: #191c22;
+  --color-accent-surface: #18221a;
+  --color-accent-surface-hover: #1e2b20;
+
+  /* Borders */
+  --color-border-subtle: #21242c;
+  --color-border-divider: #1d2027;
+  --color-border-strong: #2c313c;
+  --color-border-accent: #2d4831;
+
+  /* Text */
+  --color-text-primary: #f3f4f6;
+  --color-text-secondary: #9ca3af;
+  --color-text-muted: #7d8592;
+
+  /* Brand & Accents */
+  --color-accent: #4e9f45;
+  --color-accent-hover: #58af4e;
+  --color-accent-text: #6cc462;
+  --color-gold: #d8b454;
+  --color-gold-hover: #e2be5f;
+
+  /* Semantic Status */
+  --color-success: #4e9f45;
+  --color-warning: #d8b454;
+  --color-danger: #d45757;
+  --color-info: #568bcb;
+
+  /* Radii */
+  --radius-control: 8px;
+  --radius-subcard: 10px;
+  --radius-card: 14px;
+  --radius-surface: 16px;
+
+  /* Font Families */
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 @layer base {
   :root {
     --bg-canvas: #0c0d10;
     --bg-sidebar: #101216;
     --bg-surface: #14161b;
     --bg-surface-elevated: #191c22;
+    --bg-accent-surface: #18221a;
+
     --border-subtle: #21242c;
-    --border-strong: #2d313c;
+    --border-divider: #1d2027;
+    --border-strong: #2c313c;
+    --border-accent: #2d4831;
+
+    --text-primary: #f3f4f6;
+    --text-secondary: #9ca3af;
+    --text-muted: #7d8592;
+
     --accent-green: #4e9f45;
     --accent-green-hover: #58af4e;
+    --accent-green-text: #6cc462;
     --accent-gold: #d8b454;
+
+    --status-success: #4e9f45;
+    --status-warning: #d8b454;
+    --status-danger: #d45757;
+    --status-info: #568bcb;
+
+    --radius-control: 8px;
+    --radius-subcard: 10px;
+    --radius-card: 14px;
+    --radius-surface: 16px;
   }
 
   html,
   body {
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: var(--font-sans);
     background-color: var(--bg-canvas);
-    color: #f1f3f5;
+    color: var(--text-primary);
+    line-height: 1.5;
   }
 
   code,
   pre,
   .font-mono {
-    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
   }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .text-display {
+    font-size: clamp(1.75rem, 2.5vw, 2.25rem);
+    line-height: 1.15;
+    letter-spacing: -0.025em;
+    font-weight: 600;
+  }
+
+  .text-h1 {
+    font-size: 1.75rem;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    font-weight: 600;
+  }
+
+  .text-h2 {
+    font-size: 1.375rem;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    font-weight: 600;
+  }
+
+  .text-h3 {
+    font-size: 1.125rem;
+    line-height: 1.3;
+    letter-spacing: -0.015em;
+    font-weight: 600;
+  }
+
+  .text-body {
+    font-size: 0.875rem;
+    line-height: 1.5;
+    font-weight: 400;
+  }
+
+  .text-small {
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    font-weight: 400;
+  }
+
+  .text-caption {
+    font-size: 0.75rem;
+    line-height: 1.35;
+    font-weight: 500;
+  }
+
+  .focus-ring {
+    outline: none;
+  }
+
+  .focus-ring:focus-visible {
+    outline: 2px solid var(--accent-green);
+    outline-offset: 2px;
+  }
+
+  .touch-target {
+    position: relative;
+  }
+
+  @media (max-width: 639px) {
+    .touch-target::after {
+      content: "";
+      position: absolute;
+      inset: -4px;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

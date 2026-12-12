@@ -1,0 +1,176 @@
+import React from 'react';
+import {ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Trophy} from 'lucide-react';
+import {LeaderboardRow} from '../../chess';
+import {Avatar, Badge, Button, Card, EmptyState} from '../ui';
+
+export interface LeaderboardTableProps {
+  poolLabel: string;
+  rows: readonly LeaderboardRow[];
+  totalCount: number;
+  currentPage: number;
+  totalPages: number;
+  onPageChange: (page: number) => void;
+  sortOrder: 'desc' | 'asc';
+  onToggleSort: () => void;
+  isLoading?: boolean;
+  subtitle?: string;
+}
+
+export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
+  poolLabel,
+  rows,
+  totalCount,
+  currentPage,
+  totalPages,
+  onPageChange,
+  sortOrder,
+  onToggleSort,
+  isLoading = false,
+  subtitle = 'Локальные данные текущего устройства',
+}) => {
+  return (
+    <Card
+      as="section"
+      aria-label={`Таблица лидеров ${poolLabel}`}
+      noPadding
+      className="overflow-hidden"
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 sm:px-[18px] py-3.5 border-b border-border-subtle">
+        <div className="flex items-center gap-2 min-w-0">
+          <Trophy className="w-4 h-4 text-gold shrink-0" strokeWidth={1.75} />
+          <h2 className="text-[15px] font-semibold text-text-primary truncate">
+            Таблица лидеров — {poolLabel}
+          </h2>
+          {totalCount > 0 && (
+            <Badge variant="default" size="sm">
+              {totalCount}
+            </Badge>
+          )}
+        </div>
+
+        <span className="text-[12px] text-text-muted">{subtitle}</span>
+      </div>
+
+      {isLoading ? (
+        <div className="p-4 sm:p-[18px] space-y-2.5" aria-busy="true" aria-label="Загрузка таблицы лидеров">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-11 rounded-subcard bg-elevated/70 animate-pulse"
+            />
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <EmptyState
+          icon={<Trophy className="w-5 h-5" strokeWidth={1.75} />}
+          title="Таблица лидеров пуста"
+          description="Пока нет игроков в рейтинге. Сыграйте рейтинговые партии, чтобы появиться в таблице."
+        />
+      ) : (
+        <>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[540px] text-left border-collapse">
+              <thead>
+                <tr className="border-b border-border-subtle bg-sidebar text-[11.5px] font-medium text-text-muted uppercase tracking-wider">
+                  <th className="py-2.5 px-4 w-[76px]">Место</th>
+                  <th className="py-2.5 px-3">Игрок</th>
+                  <th className="py-2.5 px-3 text-right">
+                    <button
+                      type="button"
+                      onClick={onToggleSort}
+                      className="inline-flex items-center gap-1 hover:text-text-primary transition-colors cursor-pointer uppercase focus-ring rounded-sm"
+                    >
+                      <span>Рейтинг</span>
+                      {sortOrder === 'desc' ? (
+                        <ArrowDown className="w-3.5 h-3.5" strokeWidth={2} />
+                      ) : (
+                        <ArrowUp className="w-3.5 h-3.5" strokeWidth={2} />
+                      )}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 text-right">Партии</th>
+                  <th className="py-2.5 px-3 text-right">Победы</th>
+                  <th className="py-2.5 px-4 text-right">% побед</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-subtle text-[13.5px]">
+                {rows.map((row) => (
+                  <tr
+                    key={row.playerId}
+                    data-current-user={row.isCurrentUser ? 'true' : undefined}
+                    className={`transition-colors ${
+                      row.isCurrentUser
+                        ? 'bg-accent-surface/55'
+                        : 'hover:bg-elevated/50'
+                    }`}
+                  >
+                    <td className="py-3 px-4 font-mono tabular-nums text-text-secondary">
+                      #{row.rank}
+                    </td>
+                    <td className="py-3 px-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Avatar
+                          src={row.avatarUrl}
+                          name={row.username}
+                          size="sm"
+                        />
+                        <span className="font-medium text-text-primary truncate">
+                          {row.username}
+                        </span>
+                        {row.isCurrentUser && (
+                          <Badge variant="success" size="sm">
+                            Вы
+                          </Badge>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums text-text-primary">
+                      {row.rating}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums text-text-secondary">
+                      {row.gamesPlayed}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums text-text-secondary">
+                      {row.wins}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-text-primary">
+                      {row.winRate}%
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between gap-2 px-4 sm:px-[18px] py-3 border-t border-border-subtle bg-sidebar">
+              <span className="text-[12px] text-text-muted tabular-nums">
+                Страница {currentPage} из {totalPages}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={currentPage <= 1}
+                  onClick={() => onPageChange(currentPage - 1)}
+                  leftIcon={<ChevronLeft className="w-3.5 h-3.5" />}
+                >
+                  Назад
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => onPageChange(currentPage + 1)}
+                  rightIcon={<ChevronRight className="w-3.5 h-3.5" />}
+                >
+                  Вперёд
+                </Button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </Card>
+  );
+};
