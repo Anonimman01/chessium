@@ -51,6 +51,12 @@ import {
   saveCloudPuzzleDraft,
   saveCloudPuzzleStatsCache,
 } from '../lib/supabase/puzzleService';
+import {
+  CHESSIUM_RATINGS_UPDATED_EVENT,
+  fetchCloudRatingState,
+  flushPendingRatedGames,
+  loadCloudRatingCache,
+} from '../lib/supabase/ratingService';
 
 export const ProfilePage: React.FC = () => {
   const {
@@ -149,10 +155,41 @@ export const ProfilePage: React.FC = () => {
   }, [loadCloudPuzzleStatsIfAuthenticated]);
 
   useEffect(() => {
+    const client = supabase;
+    if (isAuthenticated && cloudProfileRow && isConfigured && client) {
+      let cancelled = false;
+      const userId = cloudProfileRow.id;
+      const cached = loadCloudRatingCache(userId);
+      if (cached) {
+        setRatingStore(cached);
+      }
+
+      const loadCloudRatings = async () => {
+        await flushPendingRatedGames(client, userId);
+        const res = await fetchCloudRatingState(client, userId);
+        if (!cancelled && res.ok) {
+          setRatingStore(res.state);
+        }
+      };
+      void loadCloudRatings();
+
+      const handleUpdated = () => {
+        const nextCached = loadCloudRatingCache(userId);
+        if (nextCached) {
+          setRatingStore(nextCached);
+        }
+      };
+      window.addEventListener(CHESSIUM_RATINGS_UPDATED_EVENT, handleUpdated);
+      return () => {
+        cancelled = true;
+        window.removeEventListener(CHESSIUM_RATINGS_UPDATED_EVENT, handleUpdated);
+      };
+    }
+
     setRatingStore(
       ratingScopeKey ? loadRatingStore(undefined, ratingScopeKey) : createEmptyRatingStore()
     );
-  }, [ratingScopeKey]);
+  }, [isAuthenticated, cloudProfileRow, isConfigured, ratingScopeKey]);
 
   useEffect(() => {
     const expectedRatingKey = ratingScopeKey
@@ -166,6 +203,7 @@ export const ProfilePage: React.FC = () => {
       if (
         ratingScopeKey &&
         expectedRatingKey &&
+        !(isAuthenticated && isConfigured) &&
         (e.key === expectedRatingKey || e.key === null)
       ) {
         setRatingStore(loadRatingStore(undefined, ratingScopeKey));

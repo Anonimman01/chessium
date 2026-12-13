@@ -43,7 +43,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const profile = usePlayerProfile();
-  const {authStatus, user, isConfigured, signOut} = useAuth();
+  const {authStatus, user, signOut} = useAuth();
   const isAuthenticated = authStatus === 'authenticated';
 
   const menuContainerRef = useRef<HTMLDivElement>(null);
@@ -325,121 +325,108 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </div>
 
-        {/* Quick Sign-In when unauthenticated and configured */}
-        {!isAuthenticated && isConfigured && (
-          <Link
-            to="/login"
-            className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-control text-[12.5px] font-medium text-accent-text bg-accent-surface hover:bg-accent-surface-hover border border-border-accent transition-colors shrink-0 focus-ring"
-          >
-            <LogIn className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-            <span>Войти</span>
-          </Link>
-        )}
-
-        {/* Account Trigger & Menu */}
-        <div ref={menuContainerRef} className="relative shrink-0">
-          <button
-            ref={menuTriggerRef}
-            type="button"
-            onClick={() => {
-              setNotificationsOpen(false);
-              setAccountMenuOpen((prev) => !prev);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown' && !accountMenuOpen) {
-                e.preventDefault();
+        {/* Account Trigger & Menu (Authenticated) or Green Sign-In / Register CTA (Guest) */}
+        {isAuthenticated ? (
+          <div ref={menuContainerRef} className="relative shrink-0">
+            <button
+              ref={menuTriggerRef}
+              type="button"
+              onClick={() => {
                 setNotificationsOpen(false);
-                setAccountMenuOpen(true);
-                window.setTimeout(() => menuItemsRef.current[0]?.focus(), 0);
-              }
-            }}
-            aria-label={`Меню аккаунта ${profile.displayName}`}
-            aria-expanded={accountMenuOpen}
-            aria-controls="topbar-account-menu"
-            aria-haspopup="menu"
-            className="h-9 flex items-center gap-2 rounded-control py-1 px-1.5 sm:px-2 hover:bg-elevated transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-ring touch-target"
-          >
-            <Avatar
-              src={profile.avatarUrl}
-              name={profile.displayName}
-              size="sm"
-              isOnline={isAuthenticated}
-            />
-            <span className="hidden sm:inline text-[13px] font-medium text-text-primary max-w-[140px] truncate">
-              {profile.displayName}
-            </span>
-            <ChevronDown
-              className={`hidden sm:block w-3.5 h-3.5 text-text-muted transition-transform duration-150 ${
-                accountMenuOpen ? 'rotate-180' : ''
-              }`}
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-          </button>
-
-          {accountMenuOpen && (
-            <div
-              id="topbar-account-menu"
-              role="menu"
-              aria-label="Аккаунт"
-              onKeyDown={handleMenuKeyDown}
-              className="absolute right-0 mt-1.5 w-[224px] rounded-card bg-surface border border-border-subtle shadow-xl py-1.5 z-50"
+                setAccountMenuOpen((prev) => !prev);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown' && !accountMenuOpen) {
+                  e.preventDefault();
+                  setNotificationsOpen(false);
+                  setAccountMenuOpen(true);
+                  window.setTimeout(() => menuItemsRef.current[0]?.focus(), 0);
+                }
+              }}
+              aria-label={`Меню аккаунта ${profile.displayName}`}
+              aria-expanded={accountMenuOpen}
+              aria-controls="topbar-account-menu"
+              aria-haspopup="menu"
+              className="h-9 flex items-center gap-2 rounded-control py-1 px-1.5 sm:px-2 hover:bg-elevated transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-ring touch-target"
             >
-              <div className="px-3 py-2 border-b border-border-divider space-y-0.5">
-                <div className="text-[13px] font-semibold text-text-primary truncate">
-                  {profile.displayName}
-                </div>
-                <div className="text-[11.5px] text-text-muted font-mono truncate">
-                  @{profile.username}
-                </div>
-                <div className="text-[11px] text-text-muted truncate">
-                  {isAuthenticated
-                    ? user?.email ?? 'Аккаунт Chessium'
-                    : 'Гостевой профиль'}
-                </div>
-              </div>
+              <Avatar
+                src={profile.avatarUrl}
+                name={profile.displayName}
+                size="sm"
+                isOnline={true}
+              />
+              <span className="hidden sm:inline text-[13px] font-medium text-text-primary max-w-[140px] truncate">
+                {profile.displayName}
+              </span>
+              <ChevronDown
+                className={`hidden sm:block w-3.5 h-3.5 text-text-muted transition-transform duration-150 ${
+                  accountMenuOpen ? 'rotate-180' : ''
+                }`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            </button>
 
-              <div className="py-1">
-                <button
-                  ref={(el) => {
-                    menuItemsRef.current[0] = el;
-                  }}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => handleNavigate('/profile')}
-                  className="w-full px-3 py-2 text-left text-[13px] text-text-secondary hover:text-text-primary hover:bg-elevated flex items-center gap-2.5 transition-colors cursor-pointer focus-ring"
-                >
-                  <User className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Мой профиль</span>
-                </button>
-                <button
-                  ref={(el) => {
-                    menuItemsRef.current[1] = el;
-                  }}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => handleNavigate('/settings')}
-                  className="w-full px-3 py-2 text-left text-[13px] text-text-secondary hover:text-text-primary hover:bg-elevated flex items-center gap-2.5 transition-colors cursor-pointer focus-ring"
-                >
-                  <Settings className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Настройки</span>
-                </button>
-                <button
-                  ref={(el) => {
-                    menuItemsRef.current[2] = el;
-                  }}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => handleNavigate('/rating')}
-                  className="w-full px-3 py-2 text-left text-[13px] text-text-secondary hover:text-text-primary hover:bg-elevated flex items-center gap-2.5 transition-colors cursor-pointer focus-ring"
-                >
-                  <BarChart3 className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Мой рейтинг</span>
-                </button>
-              </div>
+            {accountMenuOpen && (
+              <div
+                id="topbar-account-menu"
+                role="menu"
+                aria-label="Аккаунт"
+                onKeyDown={handleMenuKeyDown}
+                className="absolute right-0 mt-1.5 w-[224px] rounded-card bg-surface border border-border-subtle shadow-xl py-1.5 z-50"
+              >
+                <div className="px-3 py-2 border-b border-border-divider space-y-0.5">
+                  <div className="text-[13px] font-semibold text-text-primary truncate">
+                    {profile.displayName}
+                  </div>
+                  <div className="text-[11.5px] text-text-muted font-mono truncate">
+                    @{profile.username}
+                  </div>
+                  <div className="text-[11px] text-text-muted truncate">
+                    {user?.email ?? 'Аккаунт Chessium'}
+                  </div>
+                </div>
 
-              <div className="pt-1 border-t border-border-divider">
-                {isAuthenticated ? (
+                <div className="py-1">
+                  <button
+                    ref={(el) => {
+                      menuItemsRef.current[0] = el;
+                    }}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleNavigate('/profile')}
+                    className="w-full px-3 py-2 text-left text-[13px] text-text-secondary hover:text-text-primary hover:bg-elevated flex items-center gap-2.5 transition-colors cursor-pointer focus-ring"
+                  >
+                    <User className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Мой профиль</span>
+                  </button>
+                  <button
+                    ref={(el) => {
+                      menuItemsRef.current[1] = el;
+                    }}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleNavigate('/settings')}
+                    className="w-full px-3 py-2 text-left text-[13px] text-text-secondary hover:text-text-primary hover:bg-elevated flex items-center gap-2.5 transition-colors cursor-pointer focus-ring"
+                  >
+                    <Settings className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Настройки</span>
+                  </button>
+                  <button
+                    ref={(el) => {
+                      menuItemsRef.current[2] = el;
+                    }}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleNavigate('/rating')}
+                    className="w-full px-3 py-2 text-left text-[13px] text-text-secondary hover:text-text-primary hover:bg-elevated flex items-center gap-2.5 transition-colors cursor-pointer focus-ring"
+                  >
+                    <BarChart3 className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Мой рейтинг</span>
+                  </button>
+                </div>
+
+                <div className="pt-1 border-t border-border-divider">
                   <button
                     ref={(el) => {
                       menuItemsRef.current[3] = el;
@@ -455,24 +442,19 @@ export const TopBar: React.FC<TopBarProps> = ({
                     <LogOut className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                     <span>Выйти</span>
                   </button>
-                ) : (
-                  <button
-                    ref={(el) => {
-                      menuItemsRef.current[3] = el;
-                    }}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => handleNavigate('/login')}
-                    className="w-full px-3 py-2 text-left text-[13px] text-accent-text hover:bg-elevated flex items-center gap-2.5 transition-colors cursor-pointer focus-ring"
-                  >
-                    <LogIn className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                    <span>Войти в аккаунт</span>
-                  </button>
-                )}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        ) : authStatus !== 'loading' ? (
+          <Link
+            to="/register"
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-control text-[13px] font-semibold bg-accent hover:bg-accent-hover text-[#0C0D10] transition-colors shrink-0 whitespace-nowrap focus-ring"
+          >
+            <LogIn className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+            <span>Войти в аккаунт</span>
+          </Link>
+        ) : null}
       </div>
     </header>
   );

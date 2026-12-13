@@ -172,19 +172,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           )}
 
-          {/* Clean Unboxed Premium Link */}
-          <Link
-            to="/settings"
-            onClick={onNavigate}
-            title={compact ? 'Премиум подписка' : undefined}
-            aria-label={compact ? 'Премиум подписка' : undefined}
-            className={`mt-1 h-[42px] rounded-control flex items-center transition-colors whitespace-nowrap focus-ring ${
-              compact ? 'justify-center px-0' : 'px-3 gap-3'
-            } text-[13.5px] font-semibold text-[#60c2ee] hover:text-[#82d4f5] hover:bg-white/[0.05]`}
-          >
-            <SidebarCustomIcon name="premium" className="w-[22px] h-[22px] shrink-0" />
-            <span className={compact ? 'sr-only' : 'truncate'}>Пробный Премиум</span>
-          </Link>
         </nav>
       </div>
 
@@ -208,52 +195,63 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         )}
 
-        <NavLink
-          to="/profile"
-          onClick={onNavigate}
-          title={compact ? profile.displayName : undefined}
-          aria-label={compact ? `Профиль: ${profile.displayName}` : undefined}
-          className={({isActive}) =>
-            `h-[38px] rounded-control flex items-center text-[13.5px] font-semibold transition-colors whitespace-nowrap focus-ring ${
-              compact ? 'justify-center px-0' : 'px-3 gap-2.5'
-            } ${
-              isActive
-                ? 'bg-white/[0.08] text-white'
-                : 'text-[#e5e7eb] hover:text-white hover:bg-white/[0.05]'
-            }`
-          }
-        >
-          <Avatar
-            src={profile.avatarUrl}
-            name={profile.displayName}
-            size="xs"
-            isOnline={isAuthenticated}
-            decorative
-          />
-          <span className={compact ? 'sr-only' : 'truncate'}>{profile.displayName}</span>
-        </NavLink>
+        {isAuthenticated ? (
+          <>
+            <NavLink
+              to="/profile"
+              onClick={onNavigate}
+              title={compact ? profile.displayName : undefined}
+              aria-label={compact ? `Профиль: ${profile.displayName}` : undefined}
+              className={({isActive}) =>
+                `h-[38px] rounded-control flex items-center text-[13.5px] font-semibold transition-colors whitespace-nowrap focus-ring ${
+                  compact ? 'justify-center px-0' : 'px-3 gap-2.5'
+                } ${
+                  isActive
+                    ? 'bg-white/[0.08] text-white'
+                    : 'text-[#e5e7eb] hover:text-white hover:bg-white/[0.05]'
+                }`
+              }
+            >
+              <Avatar
+                src={profile.avatarUrl}
+                name={profile.displayName}
+                size="xs"
+                isOnline={true}
+                decorative
+              />
+              <span className={compact ? 'sr-only' : 'truncate'}>{profile.displayName}</span>
+            </NavLink>
 
-        <button
-          type="button"
-          onClick={() => {
-            onLogoutClick?.();
-            onNavigate?.();
-          }}
-          title={compact ? (isAuthenticated ? 'Выйти' : 'Войти') : undefined}
-          aria-label={compact ? (isAuthenticated ? 'Выйти' : 'Войти') : undefined}
-          className={`w-full h-[36px] rounded-control flex items-center text-[13px] font-medium text-text-muted hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer whitespace-nowrap focus-ring ${
-            compact ? 'justify-center px-0' : 'px-3 gap-3'
-          }`}
-        >
-          {isAuthenticated ? (
-            <LogOut className="w-[17px] h-[17px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
-          ) : (
-            <LogIn className="w-[17px] h-[17px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
-          )}
-          <span className={compact ? 'sr-only' : 'truncate'}>
-            {isAuthenticated ? 'Выйти' : 'Войти'}
-          </span>
-        </button>
+            <button
+              type="button"
+              onClick={() => {
+                onLogoutClick?.();
+                onNavigate?.();
+              }}
+              title={compact ? 'Выйти' : undefined}
+              aria-label={compact ? 'Выйти' : undefined}
+              className={`w-full h-[36px] rounded-control flex items-center text-[13px] font-medium text-text-muted hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer whitespace-nowrap focus-ring ${
+                compact ? 'justify-center px-0' : 'px-3 gap-3'
+              }`}
+            >
+              <LogOut className="w-[17px] h-[17px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
+              <span className={compact ? 'sr-only' : 'truncate'}>Выйти</span>
+            </button>
+          </>
+        ) : authStatus !== 'loading' ? (
+          <Link
+            to="/register"
+            onClick={onNavigate}
+            title={compact ? 'Войти в аккаунт' : undefined}
+            aria-label={compact ? 'Войти в аккаунт' : undefined}
+            className={`w-full h-[38px] rounded-control flex items-center text-[13px] font-semibold bg-accent hover:bg-accent-hover text-[#0C0D10] transition-colors whitespace-nowrap focus-ring ${
+              compact ? 'justify-center px-0' : 'justify-center px-3 gap-2'
+            }`}
+          >
+            <LogIn className="w-[17px] h-[17px] shrink-0" strokeWidth={2} aria-hidden="true" />
+            <span className={compact ? 'sr-only' : 'truncate'}>Войти в аккаунт</span>
+          </Link>
+        ) : null}
       </div>
     </aside>
   );

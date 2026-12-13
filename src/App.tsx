@@ -143,7 +143,7 @@ export default function App() {
               if (authStatus === 'authenticated') {
                 void signOut();
               } else {
-                navigate('/login');
+                navigate('/register');
               }
             }}
           />
@@ -226,7 +226,7 @@ export default function App() {
           if (authStatus === 'authenticated') {
             void signOut();
           } else {
-            navigate('/login');
+            navigate('/register');
           }
         }}
         returnFocusRef={moreButtonRef}

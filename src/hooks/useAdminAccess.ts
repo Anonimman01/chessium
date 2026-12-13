@@ -12,11 +12,9 @@ export function useAdminAccess(): AdminAccessState {
   const isAuthenticated = authStatus === 'authenticated';
   const isLoading = isConfigured && authStatus === 'loading';
 
-  // In connected Supabase environments only profiles.role === 'admin' grants CRM/tournament admin access.
-  // When Supabase is unconfigured (offline preview mode), local demo mode allows testing CRM workflows.
-  const isAdmin = isConfigured
-    ? isAuthenticated && profile?.role === 'admin'
-    : true;
+  // Strictly grant CRM/tournament admin access only to authenticated Supabase admins.
+  const isAdmin =
+    isConfigured && isAuthenticated && profile?.role === 'admin';
 
   return {
     isAdmin,

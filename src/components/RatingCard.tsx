@@ -11,6 +11,13 @@ import {
   loadRatingStore,
 } from '../chess';
 import {useAuth} from '../contexts/AuthContext';
+import {supabase} from '../lib/supabase/client';
+import {
+  CHESSIUM_RATINGS_UPDATED_EVENT,
+  fetchCloudRatingState,
+  flushPendingRatedGames,
+  loadCloudRatingCache,
+} from '../lib/supabase/ratingService';
 import {Avatar, Card} from './ui';
 
 interface RatingCardProps {
@@ -19,7 +26,7 @@ interface RatingCardProps {
 
 export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
   const gradientId = useId();
-  const {authStatus, user} = useAuth();
+  const {authStatus, user, isConfigured} = useAuth();
   const isAuthenticated = authStatus === 'authenticated' && Boolean(user);
   const ratingScopeKey = useMemo(() => {
     if (authStatus === 'loading' || authStatus === 'error') return null;
@@ -27,18 +34,53 @@ export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
     return 'guest';
   }, [authStatus, isAuthenticated, user]);
 
-  const [store, setStore] = useState<RatingStoreState>(() =>
-    ratingScopeKey ? loadRatingStore(undefined, ratingScopeKey) : createEmptyRatingStore()
-  );
+  const [store, setStore] = useState<RatingStoreState>(() => {
+    if (isAuthenticated && user && isConfigured) {
+      return loadCloudRatingCache(user.id) ?? createEmptyRatingStore();
+    }
+    return ratingScopeKey
+      ? loadRatingStore(undefined, ratingScopeKey)
+      : createEmptyRatingStore();
+  });
 
   useEffect(() => {
+    const client = supabase;
+    if (isAuthenticated && user && isConfigured && client) {
+      let cancelled = false;
+      const cached = loadCloudRatingCache(user.id);
+      if (cached) {
+        setStore(cached);
+      }
+
+      const loadCloud = async () => {
+        await flushPendingRatedGames(client, user.id);
+        const res = await fetchCloudRatingState(client, user.id);
+        if (!cancelled && res.ok) {
+          setStore(res.state);
+        }
+      };
+      void loadCloud();
+
+      const handleUpdated = () => {
+        const nextCached = loadCloudRatingCache(user.id);
+        if (nextCached) {
+          setStore(nextCached);
+        }
+      };
+      window.addEventListener(CHESSIUM_RATINGS_UPDATED_EVENT, handleUpdated);
+      return () => {
+        cancelled = true;
+        window.removeEventListener(CHESSIUM_RATINGS_UPDATED_EVENT, handleUpdated);
+      };
+    }
+
     setStore(
       ratingScopeKey ? loadRatingStore(undefined, ratingScopeKey) : createEmptyRatingStore()
     );
-  }, [ratingScopeKey]);
+  }, [isAuthenticated, user, isConfigured, ratingScopeKey]);
 
   useEffect(() => {
-    if (!ratingScopeKey) return;
+    if (!ratingScopeKey || (isAuthenticated && isConfigured)) return;
     const expectedKey = getRatingStorageKey(ratingScopeKey);
     const sync = () => setStore(loadRatingStore(undefined, ratingScopeKey));
     const handleStorage = (event: StorageEvent) => {
@@ -48,7 +90,7 @@ export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [ratingScopeKey]);
+  }, [ratingScopeKey, isAuthenticated, isConfigured]);
 
   const overview = useMemo(() => buildProfileRatingOverview(store), [store]);
   const allStats = useMemo(() => buildProfileStatsSummary(store, 'all'), [store]);

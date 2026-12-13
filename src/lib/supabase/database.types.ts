@@ -312,6 +312,96 @@ export interface Database {
         };
         Relationships: [];
       };
+      player_ratings: {
+        Row: {
+          user_id: string;
+          pool: 'bullet' | 'blitz' | 'rapid' | 'classical';
+          current_rating: number;
+          initial_rating: number;
+          peak_rating: number;
+          wins: number;
+          draws: number;
+          losses: number;
+          games_played: number;
+          current_win_streak: number;
+          best_win_streak: number;
+          last_updated_at: string | null;
+        };
+        Insert: {
+          user_id: string;
+          pool: 'bullet' | 'blitz' | 'rapid' | 'classical';
+          current_rating?: number;
+          initial_rating?: number;
+          peak_rating?: number;
+          wins?: number;
+          draws?: number;
+          losses?: number;
+          games_played?: number;
+          current_win_streak?: number;
+          best_win_streak?: number;
+          last_updated_at?: string | null;
+        };
+        Update: {
+          user_id?: string;
+          pool?: 'bullet' | 'blitz' | 'rapid' | 'classical';
+          current_rating?: number;
+          initial_rating?: number;
+          peak_rating?: number;
+          wins?: number;
+          draws?: number;
+          losses?: number;
+          games_played?: number;
+          current_win_streak?: number;
+          best_win_streak?: number;
+          last_updated_at?: string | null;
+        };
+        Relationships: [];
+      };
+      rating_history: {
+        Row: {
+          id: string;
+          user_id: string;
+          game_id: string;
+          pool: 'bullet' | 'blitz' | 'rapid' | 'classical';
+          played_at: string;
+          rating_before: number;
+          rating_after: number;
+          delta: number;
+          result: 'win' | 'draw' | 'loss';
+          opponent_id: string;
+          opponent_username: string;
+          opponent_rating: number;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          game_id: string;
+          pool: 'bullet' | 'blitz' | 'rapid' | 'classical';
+          played_at?: string;
+          rating_before: number;
+          rating_after: number;
+          delta: number;
+          result: 'win' | 'draw' | 'loss';
+          opponent_id: string;
+          opponent_username: string;
+          opponent_rating: number;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          game_id?: string;
+          pool?: 'bullet' | 'blitz' | 'rapid' | 'classical';
+          played_at?: string;
+          rating_before?: number;
+          rating_after?: number;
+          delta?: number;
+          result?: 'win' | 'draw' | 'loss';
+          opponent_id?: string;
+          opponent_username?: string;
+          opponent_rating?: number;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -378,6 +468,40 @@ export interface Database {
         Args: Record<PropertyKey, never>;
         Returns: Database['public']['Tables']['puzzle_stats']['Row'];
       };
+      record_online_rated_game: {
+        Args: {
+          p_game_id: string;
+          p_pool: 'bullet' | 'blitz' | 'rapid' | 'classical';
+          p_result: 'win' | 'draw' | 'loss';
+          p_opponent_id: string;
+          p_opponent_username: string;
+          p_opponent_rating?: number;
+          p_moves_count?: number;
+          p_played_at?: string;
+        };
+        Returns: Json;
+      };
+      get_global_leaderboard: {
+        Args: {
+          p_pool: 'bullet' | 'blitz' | 'rapid' | 'classical';
+          p_limit?: number;
+          p_offset?: number;
+        };
+        Returns: Array<{
+          player_id: string;
+          username: string;
+          display_name: string;
+          avatar_url: string | null;
+          pool: 'bullet' | 'blitz' | 'rapid' | 'classical';
+          current_rating: number;
+          peak_rating: number;
+          wins: number;
+          draws: number;
+          losses: number;
+          games_played: number;
+          total_count: number;
+        }>;
+      };
     };
     Enums: {
       [_ in never]: never;
@@ -398,3 +522,5 @@ export type SavedAnalysisRow = Database['public']['Tables']['saved_analyses']['R
 export type SavedAnalysisInsert = Database['public']['Tables']['saved_analyses']['Insert'];
 export type PuzzleAttemptRow = Database['public']['Tables']['puzzle_attempts']['Row'];
 export type PuzzleStatsRow = Database['public']['Tables']['puzzle_stats']['Row'];
+export type PlayerRatingRow = Database['public']['Tables']['player_ratings']['Row'];
+export type RatingHistoryRow = Database['public']['Tables']['rating_history']['Row'];

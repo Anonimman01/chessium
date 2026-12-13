@@ -1,12 +1,19 @@
 import React, {useId, useRef} from 'react';
-import {Microscope, Plus, Scale, Trophy, X} from 'lucide-react';
-import {ChessGameState, formatGameResultText, formatScoreBadge} from '../../chess';
+import {Loader2, Microscope, Plus, Scale, TrendingUp, Trophy, X} from 'lucide-react';
+import {
+  ChessGameState,
+  formatGameResultText,
+  formatScoreBadge,
+  getRatingPoolLabel,
+} from '../../chess';
 import {useDialogAccessibility} from '../../hooks';
+import type {OnlineMatchRatingOutcome} from '../../hooks/useOnlineChessGame';
 import {Badge, Button} from '../ui';
 
 export interface GameResultModalProps {
   open: boolean;
   game: ChessGameState;
+  ratingOutcome?: OnlineMatchRatingOutcome;
   onNewGame: () => void;
   onRematch?: () => void;
   rematchWaiting?: boolean;
@@ -18,6 +25,7 @@ export interface GameResultModalProps {
 export const GameResultModal: React.FC<GameResultModalProps> = ({
   open,
   game,
+  ratingOutcome,
   onNewGame,
   onRematch,
   rematchWaiting = false,
@@ -99,6 +107,50 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
             {score}
           </Badge>
         </div>
+
+        {ratingOutcome && ratingOutcome.status === 'pending' && (
+          <div className="rounded-subcard bg-sidebar border border-border-subtle px-3.5 py-2.5 flex items-center gap-2 text-[12.5px] text-text-secondary">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-accent-text shrink-0" />
+            <span>Обновление онлайн-рейтинга {getRatingPoolLabel(ratingOutcome.pool)}...</span>
+          </div>
+        )}
+
+        {ratingOutcome && ratingOutcome.status === 'recorded' && (
+          <div className="rounded-subcard bg-sidebar border border-border-subtle px-3.5 py-2.5 flex items-center justify-between gap-2 text-[13px]">
+            <span className="inline-flex items-center gap-1.5 text-text-secondary">
+              <TrendingUp className="w-4 h-4 text-accent-text shrink-0" aria-hidden="true" />
+              <span>Рейтинг {getRatingPoolLabel(ratingOutcome.pool)}</span>
+            </span>
+            <span className="font-mono font-semibold tabular-nums text-text-primary">
+              {ratingOutcome.ratingBefore} → {ratingOutcome.ratingAfter}{' '}
+              <span
+                className={
+                  ratingOutcome.delta > 0
+                    ? 'text-success-text'
+                    : ratingOutcome.delta < 0
+                      ? 'text-[#f08b8b]'
+                      : 'text-text-muted'
+                }
+              >
+                ({ratingOutcome.delta > 0 ? `+${ratingOutcome.delta}` : ratingOutcome.delta})
+              </span>
+            </span>
+          </div>
+        )}
+
+        {ratingOutcome && ratingOutcome.status === 'unrated' && (
+          <div className="rounded-subcard bg-sidebar border border-border-subtle px-3.5 py-2 text-[12px] text-text-muted">
+            {ratingOutcome.message}
+          </div>
+        )}
+
+        {ratingOutcome && ratingOutcome.status === 'error' && (
+          <div className="rounded-subcard bg-danger/10 border border-danger/30 px-3.5 py-2 text-[12px] text-[#f08b8b]">
+            {ratingOutcome.queued
+              ? 'Рейтинг поставлен в очередь и синхронизируется автоматически.'
+              : ratingOutcome.message}
+          </div>
+        )}
 
         {rematchOpponentRequested && !rematchWaiting && (
           <div className="rounded-subcard bg-accent-surface border border-border-accent px-3 py-2 text-[12.5px] font-medium text-accent-text">

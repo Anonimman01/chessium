@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {Info} from 'lucide-react';
 import {
+  LeaderboardRow,
   RATING_PERIOD_OPTIONS,
   RATING_POOLS,
   RatingPeriodFilter,
@@ -25,11 +26,19 @@ import {
 import {Tabs} from '../components/ui';
 import {useAuth} from '../contexts/AuthContext';
 import {usePlayerProfile} from '../hooks';
+import {supabase} from '../lib/supabase/client';
+import {
+  CHESSIUM_RATINGS_UPDATED_EVENT,
+  fetchCloudRatingState,
+  fetchGlobalLeaderboard,
+  flushPendingRatedGames,
+  loadCloudRatingCache,
+} from '../lib/supabase/ratingService';
 
 const PAGE_SIZE = 10;
 
 export const RatingPage: React.FC = () => {
-  const {authStatus, user} = useAuth();
+  const {authStatus, user, isConfigured} = useAuth();
   const isAuthenticated = authStatus === 'authenticated' && Boolean(user);
   const ratingScopeKey = useMemo(() => {
     if (authStatus === 'loading' || authStatus === 'error') return null;
@@ -38,23 +47,74 @@ export const RatingPage: React.FC = () => {
   }, [authStatus, isAuthenticated, user]);
   const currentPlayerId = user?.id ?? 'guest';
 
-  const [store, setStore] = useState<RatingStoreState>(() =>
-    ratingScopeKey ? loadRatingStore(undefined, ratingScopeKey) : createEmptyRatingStore()
-  );
+  const [store, setStore] = useState<RatingStoreState>(() => {
+    if (isAuthenticated && user && isConfigured) {
+      return loadCloudRatingCache(user.id) ?? createEmptyRatingStore();
+    }
+    return ratingScopeKey
+      ? loadRatingStore(undefined, ratingScopeKey)
+      : createEmptyRatingStore();
+  });
+
   const profile = usePlayerProfile();
   const [selectedPool, setSelectedPool] = useState<RatingPool>('rapid');
   const [selectedPeriod, setSelectedPeriod] = useState<RatingPeriodFilter>('all');
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
   const [page, setPage] = useState<number>(1);
 
+  const [cloudLeaderboard, setCloudLeaderboard] = useState<{
+    rows: LeaderboardRow[];
+    totalCount: number;
+    totalPages: number;
+    currentPage: number;
+  }>({
+    rows: [],
+    totalCount: 0,
+    totalPages: 1,
+    currentPage: 1,
+  });
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+
+  // Load personal ratings (cloud for authenticated users, localStorage fallback otherwise)
   useEffect(() => {
+    const client = supabase;
+    if (isAuthenticated && user && isConfigured && client) {
+      let cancelled = false;
+      const cached = loadCloudRatingCache(user.id);
+      if (cached) {
+        setStore(cached);
+      }
+
+      const loadCloud = async () => {
+        await flushPendingRatedGames(client, user.id);
+        const res = await fetchCloudRatingState(client, user.id);
+        if (!cancelled && res.ok) {
+          setStore(res.state);
+        }
+      };
+
+      void loadCloud();
+
+      const handleUpdated = () => {
+        const nextCached = loadCloudRatingCache(user.id);
+        if (nextCached) {
+          setStore(nextCached);
+        }
+      };
+      window.addEventListener(CHESSIUM_RATINGS_UPDATED_EVENT, handleUpdated);
+      return () => {
+        cancelled = true;
+        window.removeEventListener(CHESSIUM_RATINGS_UPDATED_EVENT, handleUpdated);
+      };
+    }
+
     setStore(
       ratingScopeKey ? loadRatingStore(undefined, ratingScopeKey) : createEmptyRatingStore()
     );
-  }, [ratingScopeKey]);
+  }, [isAuthenticated, user, isConfigured, ratingScopeKey]);
 
   useEffect(() => {
-    if (!ratingScopeKey) return;
+    if (!ratingScopeKey || (isAuthenticated && isConfigured)) return;
     const expectedKey = getRatingStorageKey(ratingScopeKey);
     const handleStorage = (e: StorageEvent) => {
       if (e.key === expectedKey || e.key === null) {
@@ -63,7 +123,57 @@ export const RatingPage: React.FC = () => {
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [ratingScopeKey]);
+  }, [ratingScopeKey, isAuthenticated, isConfigured]);
+
+  // Load global club leaderboard from Supabase
+  useEffect(() => {
+    const client = supabase;
+    if (!isConfigured || !client) {
+      return;
+    }
+
+    let cancelled = false;
+    setLeaderboardLoading(true);
+
+    const loadLeaderboard = async () => {
+      const res = await fetchGlobalLeaderboard(
+        client,
+        selectedPool,
+        page,
+        PAGE_SIZE,
+        isAuthenticated && user ? user.id : null
+      );
+      if (cancelled) return;
+      setLeaderboardLoading(false);
+      if (res.ok) {
+        setCloudLeaderboard({
+          rows: res.rows,
+          totalCount: res.totalCount,
+          totalPages: res.totalPages,
+          currentPage: res.currentPage,
+        });
+      } else {
+        setCloudLeaderboard({
+          rows: [],
+          totalCount: 0,
+          totalPages: 1,
+          currentPage: 1,
+        });
+      }
+    };
+
+    void loadLeaderboard();
+
+    const handleUpdated = () => {
+      void loadLeaderboard();
+    };
+    window.addEventListener(CHESSIUM_RATINGS_UPDATED_EVENT, handleUpdated);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener(CHESSIUM_RATINGS_UPDATED_EVENT, handleUpdated);
+    };
+  }, [isConfigured, selectedPool, page, isAuthenticated, user]);
 
   const poolLabel = getRatingPoolLabel(selectedPool);
   const activeProfile = store.profiles[selectedPool];
@@ -87,14 +197,25 @@ export const RatingPage: React.FC = () => {
     [currentPlayerId, profile.displayName, profile.username, profile.avatarUrl]
   );
 
-  const leaderboardEntries = useMemo(
+  const localLeaderboardEntries = useMemo(
     () => buildLocalLeaderboardEntries(store, selectedPool, currentUser),
     [store, selectedPool, currentUser]
   );
 
   const leaderboardPage = useMemo(() => {
+    if (isConfigured && supabase) {
+      const rows =
+        sortOrder === 'asc' && cloudLeaderboard.rows.length > 1
+          ? [...cloudLeaderboard.rows].reverse()
+          : cloudLeaderboard.rows;
+      return {
+        ...cloudLeaderboard,
+        rows,
+      };
+    }
+
     const base = buildLeaderboardRows(
-      leaderboardEntries,
+      localLeaderboardEntries,
       currentUser.id,
       page,
       PAGE_SIZE
@@ -103,7 +224,7 @@ export const RatingPage: React.FC = () => {
       return {...base, rows: [...base.rows].reverse()};
     }
     return base;
-  }, [leaderboardEntries, currentUser.id, page, sortOrder]);
+  }, [isConfigured, cloudLeaderboard, localLeaderboardEntries, currentUser.id, page, sortOrder]);
 
   const handlePoolChange = (nextPool: RatingPool) => {
     setSelectedPool(nextPool);
@@ -119,21 +240,34 @@ export const RatingPage: React.FC = () => {
     <div className="space-y-5">
       <PageHeader
         title="Рейтинг"
-        description="Профиль Elo по категориям контроля времени, история изменений и таблица результатов."
+        description="Онлайн-рейтинг Elo по категориям контроля времени, история изменений и глобальная таблица клуба Chessium."
         breadcrumbs={[{label: 'Главная', to: '/'}, {label: 'Рейтинг'}]}
       />
 
-      <div
-        role="status"
-        className="flex items-start gap-2.5 rounded-subcard bg-sidebar border border-border-subtle px-3.5 py-2.5 text-[12.5px] text-text-muted leading-relaxed"
-      >
-        <Info className="w-4 h-4 text-info shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
-        <p>
-          Рейтинговая система подготовлена к онлайн-матчмейкингу. Глобальный рейтинг
-          и автоматическое начисление Elo появятся после подключения игрового сервера
-          для рейтинговых онлайн-партий.
-        </p>
-      </div>
+      {!isConfigured && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-subcard bg-sidebar border border-border-subtle px-3.5 py-2.5 text-[12.5px] text-text-muted leading-relaxed"
+        >
+          <Info className="w-4 h-4 text-info shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
+          <p>
+            Облачная база не подключена — отображается локальный профиль этого браузера.
+          </p>
+        </div>
+      )}
+
+      {isConfigured && !isAuthenticated && authStatus !== 'loading' && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-subcard bg-sidebar border border-border-subtle px-3.5 py-2.5 text-[12.5px] text-text-muted leading-relaxed"
+        >
+          <Info className="w-4 h-4 text-info shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
+          <p>
+            Войдите в аккаунт Chessium, чтобы ваш онлайн-рейтинг Elo автоматически
+            начислялся после партий и отображался в глобальной таблице лидеров.
+          </p>
+        </div>
+      )}
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <Tabs
@@ -192,12 +326,12 @@ export const RatingPage: React.FC = () => {
         sortOrder={sortOrder}
         onToggleSort={() => {
           setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
-          setPage(1);
         }}
+        isLoading={isConfigured && leaderboardLoading}
         subtitle={
-          isAuthenticated
-            ? 'Персональный рейтинг аккаунта на этом устройстве'
-            : 'Гостевой рейтинг этого устройства (не глобальный)'
+          isConfigured
+            ? 'Глобальный рейтинг клуба Chessium'
+            : 'Локальные данные текущего устройства'
         }
       />
     </div>

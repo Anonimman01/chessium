@@ -19,6 +19,7 @@ import {
 import {useNavigate, useSearchParams} from 'react-router-dom';
 import {
   CUSTOM_TIME_LIMITS,
+  RatingPool,
   STANDARD_INITIAL_FEN,
   TIME_CONTROL_PRESETS,
   TimeControlCategory,
@@ -29,8 +30,10 @@ import {
   formatGameResultText,
   formatScoreBadge,
   getPresetByCategory,
+  getRatingPoolLabel,
   saveLastAnalysisSession,
 } from '../chess';
+import {resolveRatingPoolFromTimeControl} from '../lib/supabase/ratingService';
 import {ChessBoard} from '../components/chess';
 import {
   DrawHandshakeIcon,
@@ -85,8 +88,6 @@ export const PlayPage: React.FC = () => {
   const profile = usePlayerProfile();
   const isAuthenticated = authStatus === 'authenticated';
 
-  const online = useOnlineChessGame(urlRoomCode);
-
   const [previewOrientation, setPreviewOrientation] = useState<'w' | 'b'>('w');
   const [preferredColor, setPreferredColor] = useState<PreferredColor>('random');
   const [selectedPresetId, setSelectedPresetId] = useState(initialPreset.id);
@@ -99,6 +100,22 @@ export const PlayPage: React.FC = () => {
   const [copiedLink, setCopiedLink] = useState(false);
   const [confirmResign, setConfirmResign] = useState(false);
   const [resultModalOpen, setResultModalOpen] = useState(false);
+
+  const selectedPreset =
+    TIME_CONTROL_PRESETS.find((preset) => preset.id === selectedPresetId) ??
+    TIME_CONTROL_PRESETS[2];
+
+  const selectedRatingPool: RatingPool = useMemo(() => {
+    if (useCustom) {
+      const custom = createCustomTimeControl(customMinutes, customIncrement);
+      if (custom.ok) {
+        return resolveRatingPoolFromTimeControl(custom.config);
+      }
+    }
+    return resolveRatingPoolFromTimeControl(selectedPreset);
+  }, [useCustom, customMinutes, customIncrement, selectedPreset]);
+
+  const online = useOnlineChessGame(urlRoomCode, selectedRatingPool);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
   const lastFinishedKeyRef = useRef<string | null>(null);
@@ -160,10 +177,6 @@ export const PlayPage: React.FC = () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [dropdownOpen]);
-
-  const selectedPreset =
-    TIME_CONTROL_PRESETS.find((preset) => preset.id === selectedPresetId) ??
-    TIME_CONTROL_PRESETS[2];
 
   const activeTimeDisplay = useMemo(() => {
     if (useCustom) {
@@ -905,6 +918,39 @@ export const PlayPage: React.FC = () => {
                       </Badge>
                     </div>
 
+                    {online.ratingOutcome.status === 'recorded' && (
+                      <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2 flex items-center justify-between gap-2 text-[12px]">
+                        <span className="text-text-muted">
+                          Elo ({getRatingPoolLabel(online.ratingOutcome.pool)})
+                        </span>
+                        <span className="font-mono font-semibold tabular-nums text-text-primary">
+                          {online.ratingOutcome.ratingBefore} →{' '}
+                          {online.ratingOutcome.ratingAfter}{' '}
+                          <span
+                            className={
+                              online.ratingOutcome.delta > 0
+                                ? 'text-success-text'
+                                : online.ratingOutcome.delta < 0
+                                  ? 'text-[#f08b8b]'
+                                  : 'text-text-muted'
+                            }
+                          >
+                            (
+                            {online.ratingOutcome.delta > 0
+                              ? `+${online.ratingOutcome.delta}`
+                              : online.ratingOutcome.delta}
+                            )
+                          </span>
+                        </span>
+                      </div>
+                    )}
+
+                    {online.ratingOutcome.status === 'unrated' && (
+                      <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-1.5 text-[11.5px] text-text-muted">
+                        {online.ratingOutcome.message}
+                      </div>
+                    )}
+
                     {opponentRematchSent && !myRematchSent && (
                       <div className="text-[12px] font-medium text-accent-text text-center">
                         Соперник ждёт вас на реванш!
@@ -1008,6 +1054,7 @@ export const PlayPage: React.FC = () => {
         <GameResultModal
           open={resultModalOpen}
           game={activeGame}
+          ratingOutcome={online.ratingOutcome}
           onNewGame={handleLeaveToLobby}
           onRematch={online.opponentConnected ? online.requestRematch : undefined}
           rematchWaiting={myRematchSent}

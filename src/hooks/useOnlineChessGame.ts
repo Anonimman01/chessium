@@ -2,15 +2,29 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   BoardOrientation,
   ChessGameState,
+  DEFAULT_RATING_CONFIG,
   PieceColor,
+  RatingPool,
+  RatingStoreState,
   STANDARD_INITIAL_FEN,
   computeLiveClock,
+  createEmptyRatingStore,
   isTerminalStatus,
   loadRatingStore,
   loadSettings,
 } from '../chess';
 import {ChessMovePayload, LastMoveHighlight} from '../components/chess';
 import {useAuth} from '../contexts/AuthContext';
+import {supabase} from '../lib/supabase/client';
+import {
+  CHESSIUM_RATINGS_UPDATED_EVENT,
+  fetchCloudRatingState,
+  flushPendingRatedGames,
+  isValidUuid,
+  loadCloudRatingCache,
+  recordOnlineRatedGame,
+  resolveRatingPoolFromTimeControl,
+} from '../lib/supabase/ratingService';
 import {playChessSound} from '../utils/chessAudio';
 import {useChessiumSettings} from './useChessiumSettings';
 import {PreferredColor} from './useLocalChessGame';
@@ -40,6 +54,23 @@ export interface RoomTimeControlRequest {
   customMinutes?: number;
   customIncrement?: number;
 }
+
+export type OnlineMatchRatingOutcome =
+  | {status: 'idle'}
+  | {status: 'pending'; pool: RatingPool}
+  | {
+      status: 'recorded';
+      pool: RatingPool;
+      ratingBefore: number;
+      ratingAfter: number;
+      delta: number;
+    }
+  | {
+      status: 'unrated';
+      reason: 'guest_self' | 'guest_opponent' | 'too_short' | 'not_configured';
+      message: string;
+    }
+  | {status: 'error'; message: string; queued: boolean};
 
 interface StoredRoomSession {
   roomId: string;
@@ -133,8 +164,11 @@ export function resolveGameServerWsUrl(): string {
   return `${protocol}//${window.location.host}/ws`;
 }
 
-export function useOnlineChessGame(initialRoomCode: string | null) {
-  const {authStatus, user} = useAuth();
+export function useOnlineChessGame(
+  initialRoomCode: string | null,
+  preferredPool: RatingPool = 'blitz'
+) {
+  const {authStatus, user, isConfigured} = useAuth();
   const profile = usePlayerProfile();
   const {settings, updateSetting} = useChessiumSettings();
 
@@ -173,6 +207,12 @@ export function useOnlineChessGame(initialRoomCode: string | null) {
   const [orientation, setOrientation] = useState<BoardOrientation>('w');
   const [viewPly, setViewPlyState] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [cloudRatingStore, setCloudRatingStore] = useState<RatingStoreState>(() =>
+    createEmptyRatingStore()
+  );
+  const [ratingOutcome, setRatingOutcome] = useState<OnlineMatchRatingOutcome>({
+    status: 'idle',
+  });
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
@@ -184,6 +224,7 @@ export function useOnlineChessGame(initialRoomCode: string | null) {
   const gameRef = useRef<ChessGameState | null>(null);
   const roomIdRef = useRef<string | null>(null);
   const soundEnabledRef = useRef(soundEnabled);
+  const recordedGameKeysRef = useRef<Set<string>>(new Set());
   const pendingRoomCodeRef = useRef<string | null>(
     initialRoomCode ? initialRoomCode.trim().toUpperCase() : null
   );
@@ -192,26 +233,84 @@ export function useOnlineChessGame(initialRoomCode: string | null) {
   roomIdRef.current = roomId;
   soundEnabledRef.current = soundEnabled;
 
+  // Load and sync authenticated user's cloud rating store
+  useEffect(() => {
+    const client = supabase;
+    if (authStatus !== 'authenticated' || !user || !isConfigured || !client) {
+      setCloudRatingStore(createEmptyRatingStore());
+      return;
+    }
+
+    let cancelled = false;
+    const cached = loadCloudRatingCache(user.id);
+    if (cached) {
+      setCloudRatingStore(cached);
+    }
+
+    const syncCloudRatings = async () => {
+      await flushPendingRatedGames(client, user.id);
+      const res = await fetchCloudRatingState(client, user.id);
+      if (!cancelled && res.ok) {
+        setCloudRatingStore(res.state);
+      }
+    };
+
+    void syncCloudRatings();
+
+    const handleUpdated = () => {
+      const nextCached = loadCloudRatingCache(user.id);
+      if (nextCached) {
+        setCloudRatingStore(nextCached);
+      }
+    };
+    window.addEventListener(CHESSIUM_RATINGS_UPDATED_EVENT, handleUpdated);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener(CHESSIUM_RATINGS_UPDATED_EVENT, handleUpdated);
+    };
+  }, [authStatus, user, isConfigured]);
+
+  const activePool: RatingPool = game
+    ? resolveRatingPoolFromTimeControl(game.timeControl)
+    : preferredPool;
+
   const clientIdentity = useMemo(() => {
-    const scopeKey =
-      authStatus === 'authenticated' && user ? `user:${user.id}` : 'guest';
-    const ratingStore = loadRatingStore(undefined, scopeKey);
-    const blitzProfile = ratingStore.profiles.blitz;
-    const rating =
-      blitzProfile && blitzProfile.gamesPlayed > 0
-        ? blitzProfile.currentRating
-        : null;
+    const isAuthUser = authStatus === 'authenticated' && Boolean(user);
+    let rating: number | null = null;
+
+    if (isAuthUser && isConfigured) {
+      const cloudPoolProfile = cloudRatingStore.profiles[activePool];
+      rating =
+        cloudPoolProfile && cloudPoolProfile.gamesPlayed > 0
+          ? cloudPoolProfile.currentRating
+          : DEFAULT_RATING_CONFIG.initialRating;
+    } else {
+      const scopeKey = isAuthUser && user ? `user:${user.id}` : 'guest';
+      const localStore = loadRatingStore(undefined, scopeKey);
+      const localProfile = localStore.profiles[activePool];
+      rating =
+        localProfile && localProfile.gamesPlayed > 0
+          ? localProfile.currentRating
+          : null;
+    }
 
     return {
-      id:
-        authStatus === 'authenticated' && user
-          ? user.id
-          : getOrCreateTabClientId(),
+      id: isAuthUser && user ? user.id : getOrCreateTabClientId(),
       username: profile.displayName || profile.username || 'Игрок',
       rating,
       avatarUrl: profile.avatarUrl,
     };
-  }, [authStatus, user, profile.displayName, profile.username, profile.avatarUrl]);
+  }, [
+    authStatus,
+    user,
+    isConfigured,
+    cloudRatingStore,
+    activePool,
+    profile.displayName,
+    profile.username,
+    profile.avatarUrl,
+  ]);
 
   const identityRef = useRef(clientIdentity);
   identityRef.current = clientIdentity;
@@ -699,6 +798,106 @@ export function useOnlineChessGame(initialRoomCode: string | null) {
     return move ? {from: move.from, to: move.to} : null;
   }, [game, activePly]);
 
+  // Automatically record official online Elo when a finished game meets eligibility criteria
+  useEffect(() => {
+    if (
+      matchPhase !== 'finished' ||
+      !game ||
+      !isTerminalStatus(game.status) ||
+      game.winner === null
+    ) {
+      setRatingOutcome((prev) => (prev.status === 'idle' ? prev : {status: 'idle'}));
+      return;
+    }
+
+    const pool = resolveRatingPoolFromTimeControl(game.timeControl);
+
+    if (!isConfigured || !supabase) {
+      setRatingOutcome({
+        status: 'unrated',
+        reason: 'not_configured',
+        message: 'Облачный рейтинг недоступен в локальном режиме.',
+      });
+      return;
+    }
+
+    if (authStatus !== 'authenticated' || !user) {
+      setRatingOutcome({
+        status: 'unrated',
+        reason: 'guest_self',
+        message: 'Войдите в аккаунт, чтобы получать и сохранять онлайн-рейтинг Elo.',
+      });
+      return;
+    }
+
+    if (!myColor) return;
+
+    if (game.moves.length < 2) {
+      setRatingOutcome({
+        status: 'unrated',
+        reason: 'too_short',
+        message: 'Менее 2 полуходов — рейтинг за эту партию не изменён.',
+      });
+      return;
+    }
+
+    const opponent = myColor === 'w' ? game.black : game.white;
+    if (!isValidUuid(opponent.id) || opponent.id === user.id) {
+      setRatingOutcome({
+        status: 'unrated',
+        reason: 'guest_opponent',
+        message:
+          'Товарищеская партия: соперник без аккаунта (Elo не меняется).',
+      });
+      return;
+    }
+
+    const uniqueGameId = `${game.id}:${game.createdAt}`;
+    if (recordedGameKeysRef.current.has(uniqueGameId)) {
+      return;
+    }
+    recordedGameKeysRef.current.add(uniqueGameId);
+
+    const result =
+      game.winner === 'draw' ? 'draw' : game.winner === myColor ? 'win' : 'loss';
+    const client = supabase;
+    let cancelled = false;
+
+    setRatingOutcome({status: 'pending', pool});
+
+    void recordOnlineRatedGame(client, user.id, {
+      gameId: uniqueGameId,
+      pool,
+      result,
+      opponentId: opponent.id,
+      opponentUsername: opponent.username,
+      opponentRating: opponent.rating ?? DEFAULT_RATING_CONFIG.initialRating,
+      movesCount: game.moves.length,
+      playedAt: new Date().toISOString(),
+    }).then((res) => {
+      if (cancelled) return;
+      if (res.ok) {
+        setRatingOutcome({
+          status: 'recorded',
+          pool,
+          ratingBefore: res.entry.ratingBefore,
+          ratingAfter: res.entry.ratingAfter,
+          delta: res.entry.delta,
+        });
+      } else {
+        setRatingOutcome({
+          status: 'error',
+          message: res.error,
+          queued: res.queued,
+        });
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [matchPhase, game, myColor, authStatus, user, isConfigured]);
+
   const isGameOver = game ? isTerminalStatus(game.status) : false;
 
   const inviteUrl = useMemo(() => {
@@ -726,6 +925,7 @@ export function useOnlineChessGame(initialRoomCode: string | null) {
     displayedFen,
     displayedLastMove,
     isGameOver,
+    ratingOutcome,
     errorMessage,
     clearError: () => setErrorMessage(null),
     soundEnabled,

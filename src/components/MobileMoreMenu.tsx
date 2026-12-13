@@ -59,12 +59,14 @@ export const MobileMoreMenu: React.FC<MobileMoreMenuProps> = ({
         {/* Sheet Header */}
         <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-border-divider">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Avatar
-              src={profile.avatarUrl}
-              name={profile.displayName || profile.username}
-              size="sm"
-              isOnline={isAuthenticated}
-            />
+            {isAuthenticated && (
+              <Avatar
+                src={profile.avatarUrl}
+                name={profile.displayName || profile.username}
+                size="sm"
+                isOnline={true}
+              />
+            )}
             <div className="min-w-0">
               <h2
                 id="mobile-more-title"
@@ -73,8 +75,9 @@ export const MobileMoreMenu: React.FC<MobileMoreMenuProps> = ({
                 Все разделы
               </h2>
               <p className="text-[11.5px] text-text-muted truncate">
-                {profile.displayName} · @{profile.username}
-                {isAuthenticated ? ' · Аккаунт' : ' · Локально'}
+                {isAuthenticated
+                  ? `${profile.displayName} · @${profile.username} · Аккаунт`
+                  : 'Гость · Войдите или создайте аккаунт'}
               </p>
             </div>
           </div>
@@ -164,36 +167,45 @@ export const MobileMoreMenu: React.FC<MobileMoreMenuProps> = ({
         </nav>
 
         {/* Secondary Account Action */}
-        <div className="mt-3 pt-2.5 border-t border-border-divider space-y-1">
-          <NavLink
-            to="/profile"
-            onClick={onClose}
-            className={({isActive}) =>
-              `min-h-[44px] px-3 rounded-subcard flex items-center justify-between gap-3 text-[14px] font-medium transition-colors border focus-ring ${
-                isActive
-                  ? 'bg-accent-surface text-text-primary border-border-accent'
-                  : 'bg-transparent text-text-secondary hover:text-text-primary hover:bg-elevated border-transparent'
-              }`
-            }
-          >
-            <span className="truncate">Мой профиль</span>
-            <ChevronRight className="w-4 h-4 text-text-muted/60 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-          </NavLink>
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onLogoutClick?.();
-            }}
-            className="w-full min-h-[44px] px-3 rounded-subcard flex items-center gap-3 text-[14px] font-medium text-text-secondary hover:text-text-primary hover:bg-elevated transition-colors cursor-pointer focus-ring"
-          >
-            {isAuthenticated ? (
-              <LogOut className="w-[18px] h-[18px] text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
-            ) : (
-              <LogIn className="w-[18px] h-[18px] text-accent-text shrink-0" strokeWidth={1.75} aria-hidden="true" />
-            )}
-            <span>{isAuthenticated ? 'Выйти из аккаунта' : 'Войти в аккаунт'}</span>
-          </button>
+        <div className="mt-3 pt-2.5 border-t border-border-divider space-y-1.5">
+          {isAuthenticated ? (
+            <>
+              <NavLink
+                to="/profile"
+                onClick={onClose}
+                className={({isActive}) =>
+                  `min-h-[44px] px-3 rounded-subcard flex items-center justify-between gap-3 text-[14px] font-medium transition-colors border focus-ring ${
+                    isActive
+                      ? 'bg-accent-surface text-text-primary border-border-accent'
+                      : 'bg-transparent text-text-secondary hover:text-text-primary hover:bg-elevated border-transparent'
+                  }`
+                }
+              >
+                <span className="truncate">Мой профиль</span>
+                <ChevronRight className="w-4 h-4 text-text-muted/60 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+              </NavLink>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onLogoutClick?.();
+                }}
+                className="w-full min-h-[44px] px-3 rounded-subcard flex items-center gap-3 text-[14px] font-medium text-text-secondary hover:text-text-primary hover:bg-elevated transition-colors cursor-pointer focus-ring"
+              >
+                <LogOut className="w-[18px] h-[18px] text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                <span>Выйти из аккаунта</span>
+              </button>
+            </>
+          ) : (
+            <NavLink
+              to="/register"
+              onClick={onClose}
+              className="w-full min-h-[44px] px-3 rounded-subcard flex items-center justify-center gap-2 text-[14px] font-semibold bg-accent hover:bg-accent-hover text-[#0C0D10] transition-colors focus-ring"
+            >
+              <LogIn className="w-[18px] h-[18px] shrink-0" strokeWidth={2} aria-hidden="true" />
+              <span>Войти в аккаунт</span>
+            </NavLink>
+          )}
         </div>
       </div>
     </div>
