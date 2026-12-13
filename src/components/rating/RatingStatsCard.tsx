@@ -1,5 +1,13 @@
 import React from 'react';
-import {Activity, Flame, Trophy} from 'lucide-react';
+import {
+  BarChart3,
+  Crown,
+  Flame,
+  Scale,
+  Star,
+  TrendingUp,
+  XCircle,
+} from 'lucide-react';
 import {Card} from '../ui';
 
 export interface RatingStatsCardProps {
@@ -10,6 +18,7 @@ export interface RatingStatsCardProps {
   winRate: number;
   currentWinStreak: number;
   bestWinStreak: number;
+  peakRating: number | null;
 }
 
 export const RatingStatsCard: React.FC<RatingStatsCardProps> = ({
@@ -20,6 +29,7 @@ export const RatingStatsCard: React.FC<RatingStatsCardProps> = ({
   winRate,
   currentWinStreak,
   bestWinStreak,
+  peakRating,
 }) => {
   const hasGames = gamesPlayed > 0;
   const winPct = hasGames ? (wins / gamesPlayed) * 100 : 0;
@@ -30,83 +40,92 @@ export const RatingStatsCard: React.FC<RatingStatsCardProps> = ({
     <Card
       as="section"
       aria-label="Статистика рейтинговых партий"
-      padding="md"
+      padding="lg"
       className="flex flex-col justify-between gap-4"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Activity className="w-4 h-4 text-text-muted" strokeWidth={1.75} aria-hidden="true" />
-          <h2 className="text-[15px] font-semibold text-text-primary">
-            Статистика партий
-          </h2>
+          <BarChart3 className="w-4 h-4 text-accent" strokeWidth={1.9} aria-hidden="true" />
+          <h2 className="text-[15.5px] font-semibold text-text-primary">Статистика</h2>
         </div>
         <span className="text-[12px] text-text-muted tabular-nums">
           Всего: <span className="text-text-secondary font-medium">{gamesPlayed}</span>
         </span>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-        <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5">
-          <p className="text-[11.5px] text-text-muted">Победы</p>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-3.5 py-3">
+          <p className="text-[12px] text-text-muted flex items-center gap-1.5">
+            <Crown className="w-3.5 h-3.5 text-accent shrink-0" strokeWidth={1.9} aria-hidden="true" />
+            <span>Победы</span>
+          </p>
           <p
             data-testid="stats-wins"
-            className={`mt-1 text-[20px] font-semibold font-mono tabular-nums leading-tight ${
-              wins > 0 ? 'text-success-text' : 'text-text-primary'
-            }`}
+            className="mt-2 text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary"
           >
             {wins}
           </p>
         </div>
 
-        <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5">
-          <p className="text-[11.5px] text-text-muted">Поражения</p>
+        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-3.5 py-3">
+          <p className="text-[12px] text-text-muted flex items-center gap-1.5">
+            <XCircle className="w-3.5 h-3.5 text-danger shrink-0" strokeWidth={1.9} aria-hidden="true" />
+            <span>Поражения</span>
+          </p>
           <p
             data-testid="stats-losses"
-            className={`mt-1 text-[20px] font-semibold font-mono tabular-nums leading-tight ${
-              losses > 0 ? 'text-[#f08b8b]' : 'text-text-primary'
-            }`}
+            className="mt-2 text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary"
           >
             {losses}
           </p>
         </div>
 
-        <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5">
-          <p className="text-[11.5px] text-text-muted">Ничьи</p>
+        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-3.5 py-3">
+          <p className="text-[12px] text-text-muted flex items-center gap-1.5">
+            <Scale className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.9} aria-hidden="true" />
+            <span>Ничьи</span>
+          </p>
           <p
             data-testid="stats-draws"
-            className="mt-1 text-[20px] font-semibold font-mono tabular-nums leading-tight text-text-primary"
+            className="mt-2 text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary"
           >
             {draws}
           </p>
         </div>
 
-        <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5">
-          <p className="text-[11.5px] text-text-muted">% побед</p>
+        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-3.5 py-3">
+          <p className="text-[12px] text-text-muted flex items-center gap-1.5">
+            <TrendingUp className="w-3.5 h-3.5 text-accent shrink-0" strokeWidth={1.9} aria-hidden="true" />
+            <span>% побед</span>
+          </p>
           <p
             data-testid="stats-winrate"
-            className="mt-1 text-[20px] font-semibold font-mono tabular-nums leading-tight text-text-primary"
+            className="mt-2 text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary"
           >
             {hasGames ? `${winRate}%` : '—'}
           </p>
         </div>
 
-        <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5">
-          <p className="text-[11.5px] text-text-muted flex items-center gap-1">
-            <Flame className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.75} aria-hidden="true" />
+        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-3.5 py-3">
+          <p className="text-[12px] text-text-muted flex items-center gap-1.5">
+            <Flame className="w-3.5 h-3.5 text-text-secondary shrink-0" strokeWidth={1.9} aria-hidden="true" />
             <span>Серия побед</span>
           </p>
-          <p className="mt-1 text-[20px] font-semibold font-mono tabular-nums leading-tight text-text-primary">
-            {currentWinStreak}
+          <p
+            title={`Текущая серия: ${currentWinStreak}, лучшая: ${bestWinStreak}`}
+            className="mt-2 text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary"
+          >
+            {bestWinStreak}
           </p>
         </div>
 
-        <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5">
-          <p className="text-[11.5px] text-text-muted flex items-center gap-1">
-            <Trophy className="w-3.5 h-3.5 text-gold" strokeWidth={1.75} aria-hidden="true" />
-            <span>Лучшая серия</span>
+        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-3.5 py-3">
+          <p className="text-[12px] text-text-muted flex items-center gap-1.5">
+            <Star className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.9} aria-hidden="true" />
+            <span>Лучший рейтинг</span>
           </p>
-          <p className="mt-1 text-[20px] font-semibold font-mono tabular-nums leading-tight text-text-primary">
-            {bestWinStreak}
+          <p className="mt-2 text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary">
+            {peakRating !== null ? peakRating : '—'}
           </p>
         </div>
       </div>
@@ -146,18 +165,9 @@ export const RatingStatsCard: React.FC<RatingStatsCardProps> = ({
 
         {hasGames ? (
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-text-muted tabular-nums">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
-              Победы {Math.round(winPct)}%
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-text-muted/60" aria-hidden="true" />
-              Ничьи {Math.round(drawPct)}%
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-danger" aria-hidden="true" />
-              Поражения {Math.round(lossPct)}%
-            </span>
+            <span>Победы {Math.round(winPct)}%</span>
+            <span>Ничьи {Math.round(drawPct)}%</span>
+            <span>Поражения {Math.round(lossPct)}%</span>
           </div>
         ) : (
           <p className="text-[12px] text-text-muted">

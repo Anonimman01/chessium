@@ -48,6 +48,10 @@ export const HomePage: React.FC<HomePageProps> = ({
       navigate(`/analysis?saved=${encodeURIComponent(target.savedId)}`);
       return;
     }
+    if (target.kind === 'rated') {
+      navigate(`/rating?pool=${encodeURIComponent(target.pool)}`);
+      return;
+    }
     navigate('/analysis');
   };
 

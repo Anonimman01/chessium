@@ -4,11 +4,11 @@ import {
   CheckCircle2,
   LogIn,
   RefreshCw,
+  UserPlus,
+  UserRoundX,
 } from 'lucide-react';
 import {Link} from 'react-router-dom';
 import {
-  PROFILE_STORAGE_KEY,
-  PROFILE_UPDATED_EVENT,
   PUZZLE_STATS_STORAGE_KEY,
   PlayerProfile,
   ProfileStatsScope,
@@ -22,10 +22,8 @@ import {
   getRatingStorageKey,
   getRecentRatedGames,
   loadGuestPuzzleDraft,
-  loadPlayerProfile,
   loadPuzzleStats,
   loadRatingStore,
-  savePlayerProfile,
 } from '../chess';
 import {PageHeader} from '../components/layout';
 import {
@@ -37,7 +35,7 @@ import {
   ProfileRecentGames,
   ProfileStatsSection,
 } from '../components/profile';
-import {Button, Card} from '../components/ui';
+import {Button, Card, EmptyState, getButtonClasses} from '../components/ui';
 import {useAuth} from '../contexts/AuthContext';
 import {mapProfileRowToPlayerProfile} from '../lib/supabase/authValidation';
 import {supabase} from '../lib/supabase/client';
@@ -53,6 +51,7 @@ import {
 } from '../lib/supabase/puzzleService';
 import {
   CHESSIUM_RATINGS_UPDATED_EVENT,
+  CLOUD_RATINGS_CACHE_KEY,
   fetchCloudRatingState,
   flushPendingRatedGames,
   loadCloudRatingCache,
@@ -62,29 +61,35 @@ export const ProfilePage: React.FC = () => {
   const {
     authStatus,
     authError,
+    user,
     profile: cloudProfileRow,
     isConfigured,
     refreshProfile,
     updateProfile,
   } = useAuth();
 
+  const cloudUserId = cloudProfileRow?.id ?? user?.id ?? null;
   const isAuthenticated = authStatus === 'authenticated' && Boolean(cloudProfileRow);
+  const isCloudUserReady =
+    authStatus === 'authenticated' && Boolean(cloudUserId) && isConfigured;
   const puzzleScopeKey = getPuzzleScopeKey(
     authStatus,
     cloudProfileRow?.id ?? null
   );
   const ratingScopeKey = useMemo(() => {
     if (authStatus === 'loading' || authStatus === 'error') return null;
-    if (isAuthenticated && cloudProfileRow) return `user:${cloudProfileRow.id}`;
+    if (isAuthenticated && cloudUserId) return `user:${cloudUserId}`;
     return 'guest';
-  }, [authStatus, isAuthenticated, cloudProfileRow]);
+  }, [authStatus, isAuthenticated, cloudUserId]);
 
-  const [localProfile, setLocalProfile] = useState<PlayerProfile>(() =>
-    loadPlayerProfile()
-  );
-  const [ratingStore, setRatingStore] = useState<RatingStoreState>(() =>
-    ratingScopeKey ? loadRatingStore(undefined, ratingScopeKey) : createEmptyRatingStore()
-  );
+  const [ratingStore, setRatingStore] = useState<RatingStoreState>(() => {
+    if (isCloudUserReady && cloudUserId) {
+      return loadCloudRatingCache(cloudUserId) ?? createEmptyRatingStore();
+    }
+    return ratingScopeKey
+      ? loadRatingStore(undefined, ratingScopeKey)
+      : createEmptyRatingStore();
+  });
   const [puzzleStats, setPuzzleStats] = useState<PuzzleStats>(() => {
     if (authStatus === 'unauthenticated') {
       return applyPuzzleAttemptDraftToStats(
@@ -103,8 +108,8 @@ export const ProfilePage: React.FC = () => {
     if (isAuthenticated && cloudProfileRow) {
       return mapProfileRowToPlayerProfile(cloudProfileRow);
     }
-    return localProfile;
-  }, [isAuthenticated, cloudProfileRow, localProfile]);
+    return null;
+  }, [isAuthenticated, cloudProfileRow]);
 
   const loadCloudPuzzleStatsIfAuthenticated = useCallback(async () => {
     if (authStatus === 'loading' || authStatus === 'error') {
@@ -156,17 +161,16 @@ export const ProfilePage: React.FC = () => {
 
   useEffect(() => {
     const client = supabase;
-    if (isAuthenticated && cloudProfileRow && isConfigured && client) {
+    if (isCloudUserReady && cloudUserId && client) {
       let cancelled = false;
-      const userId = cloudProfileRow.id;
-      const cached = loadCloudRatingCache(userId);
+      const cached = loadCloudRatingCache(cloudUserId);
       if (cached) {
         setRatingStore(cached);
       }
 
       const loadCloudRatings = async () => {
-        await flushPendingRatedGames(client, userId);
-        const res = await fetchCloudRatingState(client, userId);
+        await flushPendingRatedGames(client, cloudUserId);
+        const res = await fetchCloudRatingState(client, cloudUserId);
         if (!cancelled && res.ok) {
           setRatingStore(res.state);
         }
@@ -174,7 +178,7 @@ export const ProfilePage: React.FC = () => {
       void loadCloudRatings();
 
       const handleUpdated = () => {
-        const nextCached = loadCloudRatingCache(userId);
+        const nextCached = loadCloudRatingCache(cloudUserId);
         if (nextCached) {
           setRatingStore(nextCached);
         }
@@ -189,7 +193,7 @@ export const ProfilePage: React.FC = () => {
     setRatingStore(
       ratingScopeKey ? loadRatingStore(undefined, ratingScopeKey) : createEmptyRatingStore()
     );
-  }, [isAuthenticated, cloudProfileRow, isConfigured, ratingScopeKey]);
+  }, [isCloudUserReady, cloudUserId, ratingScopeKey]);
 
   useEffect(() => {
     const expectedRatingKey = ratingScopeKey
@@ -197,13 +201,16 @@ export const ProfilePage: React.FC = () => {
       : null;
 
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === PROFILE_STORAGE_KEY || e.key === null) {
-        setLocalProfile(loadPlayerProfile());
-      }
-      if (
+      if (isCloudUserReady && cloudUserId) {
+        if (e.key === CLOUD_RATINGS_CACHE_KEY || e.key === null) {
+          const nextCached = loadCloudRatingCache(cloudUserId);
+          if (nextCached) {
+            setRatingStore(nextCached);
+          }
+        }
+      } else if (
         ratingScopeKey &&
         expectedRatingKey &&
-        !(isAuthenticated && isConfigured) &&
         (e.key === expectedRatingKey || e.key === null)
       ) {
         setRatingStore(loadRatingStore(undefined, ratingScopeKey));
@@ -223,7 +230,7 @@ export const ProfilePage: React.FC = () => {
 
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [puzzleScopeKey, ratingScopeKey]);
+  }, [puzzleScopeKey, ratingScopeKey, isCloudUserReady, cloudUserId]);
 
   useEffect(() => {
     if (!saveNotice) return;
@@ -235,6 +242,19 @@ export const ProfilePage: React.FC = () => {
     () => buildProfileRatingOverview(ratingStore),
     [ratingStore]
   );
+
+  const primaryRating = useMemo(() => {
+    const rated = ratingOverview.filter((item) => item.hasRating);
+    if (rated.length === 0) return null;
+    const latestHistory = [...ratingStore.history].sort(
+      (a, b) => Date.parse(b.playedAt) - Date.parse(a.playedAt)
+    )[0];
+    if (latestHistory) {
+      const match = rated.find((item) => item.pool === latestHistory.pool);
+      if (match) return match;
+    }
+    return [...rated].sort((a, b) => b.gamesPlayed - a.gamesPlayed)[0] ?? null;
+  }, [ratingOverview, ratingStore.history]);
 
   const statsSummary = useMemo(
     () => buildProfileStatsSummary(ratingStore, statsScope),
@@ -249,31 +269,24 @@ export const ProfilePage: React.FC = () => {
   const handleSaveProfile = async (
     updated: PlayerProfile
   ): Promise<EditProfileSaveResult> => {
-    if (isAuthenticated) {
-      const res = await updateProfile({
-        displayName: updated.displayName,
-        username: updated.username,
-        bio: updated.bio,
-        avatarUrl: updated.avatarUrl,
-      });
-      if (!res.ok) {
-        return {
-          ok: false,
-          error: res.error,
-          fieldErrors: res.fieldErrors,
-        };
-      }
-      setSaveNotice('Профиль аккаунта сохранён');
-      return {ok: true};
+    if (!isAuthenticated) {
+      return {ok: false, error: 'Необходимо войти в аккаунт.'};
     }
 
-    const ok = savePlayerProfile(updated);
-    if (!ok) {
-      return {ok: false};
+    const res = await updateProfile({
+      displayName: updated.displayName,
+      username: updated.username,
+      bio: updated.bio,
+      avatarUrl: updated.avatarUrl,
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: res.error,
+        fieldErrors: res.fieldErrors,
+      };
     }
-    setLocalProfile(updated);
-    setSaveNotice('Профиль сохранён локально');
-    window.dispatchEvent(new Event(PROFILE_UPDATED_EVENT));
+    setSaveNotice('Профиль аккаунта сохранён');
     return {ok: true};
   };
 
@@ -284,7 +297,7 @@ export const ProfilePage: React.FC = () => {
         description={
           isAuthenticated
             ? 'Профиль аккаунта Chessium, рейтинги по категориям и статистика задач.'
-            : 'Гостевой профиль браузера, рейтинги по категориям и локальная статистика задач.'
+            : 'Войдите или зарегистрируйтесь, чтобы создать профиль игрока Chessium.'
         }
         breadcrumbs={[{label: 'Главная', to: '/'}, {label: 'Профиль'}]}
       />
@@ -324,66 +337,77 @@ export const ProfilePage: React.FC = () => {
         </div>
       )}
 
-      {authStatus === 'unauthenticated' && isConfigured && (
-        <Card
-          as="section"
-          padding="sm"
-          className="flex flex-wrap items-center justify-between gap-3"
-        >
-          <p className="text-[12.5px] text-text-secondary">
-            Сейчас открыт гостевой профиль браузера. Войдите или зарегистрируйтесь, чтобы использовать облачный профиль аккаунта.
-          </p>
-          <div className="flex items-center gap-2 shrink-0">
-            <Link
-              to="/login"
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-control bg-accent hover:bg-accent-hover text-[#0C0D10] text-[12.5px] font-semibold transition-colors focus-ring"
-            >
-              <LogIn className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
-              <span>Войти</span>
-            </Link>
-            <Link
-              to="/register"
-              className="inline-flex items-center h-8 px-3 rounded-control bg-elevated hover:bg-[#222630] text-text-primary border border-border-strong text-[12.5px] font-semibold transition-colors focus-ring"
-            >
-              Регистрация
-            </Link>
-          </div>
-        </Card>
-      )}
-
       {authStatus === 'loading' ? (
         <Card padding="lg" className="text-[13px] text-text-muted">
           Загрузка профиля аккаунта...
         </Card>
+      ) : activeProfile && isAuthenticated ? (
+        <>
+          <ProfileHeader
+            profile={activeProfile}
+            isAuthenticated={isAuthenticated}
+            primaryRating={primaryRating}
+            onEditClick={() => setEditOpen(true)}
+          />
+
+          <ProfileRatingSection ratings={ratingOverview} />
+
+          <ProfileStatsSection
+            scope={statsScope}
+            onScopeChange={setStatsScope}
+            stats={statsSummary}
+            puzzleStats={puzzleStats}
+          />
+
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.9fr)] gap-4 items-start">
+            <ProfileRecentGames games={recentGames} />
+            <ProfileAchievements />
+          </div>
+
+          <EditProfileDialog
+            open={editOpen}
+            profile={activeProfile}
+            mode="cloud"
+            onClose={() => setEditOpen(false)}
+            onSave={handleSaveProfile}
+          />
+        </>
       ) : (
-        <ProfileHeader
-          profile={activeProfile}
-          isAuthenticated={isAuthenticated}
-          onEditClick={() => setEditOpen(true)}
-        />
+        <Card padding="lg">
+          <EmptyState
+            icon={<UserRoundX className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
+            title="У вас пока нет профиля"
+            description="Посетители без аккаунта играют как гости. Войдите или создайте аккаунт, чтобы открыть собственный профиль, получать рейтинг Elo и сохранять историю партий."
+            action={
+              isConfigured ? (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Link
+                    to="/login"
+                    className={getButtonClasses({variant: 'primary', size: 'sm'})}
+                  >
+                    <LogIn className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                    <span>Войти</span>
+                  </Link>
+                  <Link
+                    to="/register"
+                    className={getButtonClasses({variant: 'secondary', size: 'sm'})}
+                  >
+                    <UserPlus className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Регистрация</span>
+                  </Link>
+                </div>
+              ) : (
+                <Link
+                  to="/play"
+                  className={getButtonClasses({variant: 'secondary', size: 'sm'})}
+                >
+                  Перейти к игре
+                </Link>
+              )
+            }
+          />
+        </Card>
       )}
-
-      <ProfileRatingSection ratings={ratingOverview} />
-
-      <ProfileStatsSection
-        scope={statsScope}
-        onScopeChange={setStatsScope}
-        stats={statsSummary}
-        puzzleStats={puzzleStats}
-      />
-
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.9fr)] gap-4 items-start">
-        <ProfileRecentGames games={recentGames} />
-        <ProfileAchievements />
-      </div>
-
-      <EditProfileDialog
-        open={editOpen}
-        profile={activeProfile}
-        mode={isAuthenticated ? 'cloud' : 'local'}
-        onClose={() => setEditOpen(false)}
-        onSave={handleSaveProfile}
-      />
     </div>
   );
 };

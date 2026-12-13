@@ -1,11 +1,12 @@
 import React from 'react';
-import {Calendar, Pencil, ShieldCheck} from 'lucide-react';
-import {PlayerProfile} from '../../chess';
+import {Calendar, Pencil, ShieldCheck, Trophy} from 'lucide-react';
+import {PlayerProfile, ProfileRatingPoolOverview} from '../../chess';
 import {Avatar, Badge, Button, Card} from '../ui';
 
 export interface ProfileHeaderProps {
   profile: PlayerProfile;
   isAuthenticated?: boolean;
+  primaryRating?: ProfileRatingPoolOverview | null;
   onEditClick: () => void;
 }
 
@@ -22,6 +23,7 @@ function formatRegistrationDate(iso: string): string | null {
 export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   profile,
   isAuthenticated = false,
+  primaryRating = null,
   onEditClick,
 }) => {
   const formattedRegistered = profile.registeredAt
@@ -59,6 +61,17 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
             >
               {isAuthenticated ? 'Аккаунт Chessium' : 'Локальный профиль'}
             </Badge>
+            {primaryRating && primaryRating.hasRating && primaryRating.currentRating !== null && (
+              <Badge
+                variant="warning"
+                size="sm"
+                icon={<Trophy className="w-3 h-3" strokeWidth={2} aria-hidden="true" />}
+              >
+                <span className="font-mono tabular-nums">
+                  {primaryRating.currentRating} Elo · {primaryRating.label}
+                </span>
+              </Badge>
+            )}
           </div>
 
           <p

@@ -282,10 +282,13 @@ export const PlayPage: React.FC = () => {
     }
   }, [online.connectionStatus, online.lobbyStats.onlinePlayers]);
 
+  const selfPreviewName = profile
+    ? profile.displayName || profile.username
+    : 'Гость';
   const previewTopName =
-    previewOrientation === 'w' ? 'Соперник (онлайн)' : profile.displayName;
+    previewOrientation === 'w' ? 'Соперник (онлайн)' : selfPreviewName;
   const previewBottomName =
-    previewOrientation === 'w' ? profile.displayName : 'Соперник (онлайн)';
+    previewOrientation === 'w' ? selfPreviewName : 'Соперник (онлайн)';
 
   const myColor = online.myColor;
   const opponentRequestedDraw =
@@ -334,7 +337,7 @@ export const PlayPage: React.FC = () => {
               <div className="h-[48px] px-3 rounded-[10px] bg-surface border border-border-subtle flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Avatar
-                    src={previewOrientation === 'w' ? 'knight-emblem' : profile.avatarUrl}
+                    src={previewOrientation === 'w' ? 'knight-emblem' : profile?.avatarUrl}
                     name={previewTopName}
                     size="sm"
                     decorative
@@ -394,7 +397,7 @@ export const PlayPage: React.FC = () => {
               <div className="h-[48px] px-3 rounded-[10px] bg-surface border border-border-subtle flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Avatar
-                    src={previewOrientation === 'w' ? profile.avatarUrl : 'knight-emblem'}
+                    src={previewOrientation === 'w' ? profile?.avatarUrl : 'knight-emblem'}
                     name={previewBottomName}
                     size="sm"
                     isOnline={previewOrientation === 'w' && isAuthenticated}

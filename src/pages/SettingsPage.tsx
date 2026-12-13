@@ -1,17 +1,89 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {
-  ArrowRight,
-  Crown,
+  Bell,
+  Contrast,
+  Grid2x2,
   LogIn,
   LogOut,
+  Mail,
+  Moon,
+  MoonStar,
+  Pencil,
   Settings,
   UserPlus,
+  UserRoundX,
 } from 'lucide-react';
-import {Link, useNavigate} from 'react-router-dom';
+import {useNavigate} from 'react-router-dom';
+import {BoardTheme} from '../chess';
+import {
+  BoardSizeOption,
+  ChessiumUiPreferences,
+  InterfaceThemeVariant,
+  applyInterfaceTheme,
+  loadUiPreferences,
+  saveUiPreferences,
+} from '../chess/uiPreferences';
 import {PageHeader} from '../components/layout';
-import {Avatar, Button, Card} from '../components/ui';
+import {Avatar, Badge, Button, Card, Select} from '../components/ui';
 import {useAuth} from '../contexts/AuthContext';
 import {useChessiumSettings, usePlayerProfile} from '../hooks';
+
+interface ToggleSwitchRowProps {
+  id: string;
+  label: string;
+  description?: string;
+  checked: boolean;
+  onToggle: () => void;
+}
+
+const ToggleSwitchRow: React.FC<ToggleSwitchRowProps> = ({
+  id,
+  label,
+  description,
+  checked,
+  onToggle,
+}) => (
+  <div className="py-3 flex items-center justify-between gap-4">
+    <div className="min-w-0">
+      <label htmlFor={id} className="block text-[13.5px] font-medium text-text-primary cursor-pointer">
+        {label}
+      </label>
+      {description && <p className="text-[12px] text-text-muted mt-0.5">{description}</p>}
+    </div>
+    <button
+      id={id}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={onToggle}
+      className="inline-flex items-center justify-center min-w-[44px] min-h-[28px] py-[2px] -my-[2px] rounded-full cursor-pointer shrink-0 focus-ring touch-target"
+    >
+      <span
+        aria-hidden="true"
+        className={`w-[42px] h-[22px] rounded-full p-0.5 transition-colors duration-150 block ${
+          checked ? 'bg-accent' : 'bg-[#2a2e38]'
+        }`}
+      >
+        <span
+          className={`block w-[18px] h-[18px] rounded-full transition-transform duration-150 ${
+            checked ? 'translate-x-[20px] bg-[#0C0D10]' : 'translate-x-0 bg-[#f1f3f5]'
+          }`}
+        />
+      </span>
+    </button>
+  </div>
+);
+
+const APPEARANCE_MODES: Array<{
+  id: InterfaceThemeVariant;
+  label: string;
+  selectLabel: string;
+  Icon: React.FC<{className?: string; strokeWidth?: number}>;
+}> = [
+  {id: 'dark', label: 'Тёмная', selectLabel: 'Тёмная', Icon: Moon},
+  {id: 'midnight', label: 'Глубокая', selectLabel: 'Глубокая угольная', Icon: MoonStar},
+  {id: 'contrast', label: 'Контраст', selectLabel: 'Контрастная графитовая', Icon: Contrast},
+];
 
 export const SettingsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -20,9 +92,25 @@ export const SettingsPage: React.FC = () => {
   const {authStatus, user, isConfigured, signOut} = useAuth();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
-  const {boardTheme, soundEnabled, confirmMove, showLegalMoves} = settings;
+  const [uiPrefs, setUiPrefs] = useState<ChessiumUiPreferences>(() => loadUiPreferences());
 
+  const {boardTheme, soundEnabled, confirmMove, showLegalMoves} = settings;
   const isAuthenticated = authStatus === 'authenticated';
+
+  useEffect(() => {
+    applyInterfaceTheme(uiPrefs.interfaceTheme);
+  }, [uiPrefs.interfaceTheme]);
+
+  const updateUiPref = <K extends keyof ChessiumUiPreferences>(
+    key: K,
+    value: ChessiumUiPreferences[K]
+  ) => {
+    setUiPrefs((prev) => {
+      const next = {...prev, [key]: value};
+      saveUiPreferences(next);
+      return next;
+    });
+  };
 
   const handleSignOut = async () => {
     setSignOutError(null);
@@ -38,163 +126,93 @@ export const SettingsPage: React.FC = () => {
     <div className="space-y-5">
       <PageHeader
         title="Настройки"
-        description="Локальные предпочтения интерфейса, шахматной доски и параметры аккаунта."
+        description="Настройте свой аккаунт и предпочтения"
+        icon={
+          <span className="w-9 h-9 rounded-subcard bg-accent-surface border border-border-accent flex items-center justify-center text-accent">
+            <Settings className="w-5 h-5" strokeWidth={1.9} />
+          </span>
+        }
         breadcrumbs={[{label: 'Главная', to: '/'}, {label: 'Настройки'}]}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.85fr)] gap-4 items-start">
-        {/* Board & Interface Preferences */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+        {/* Card 1: Аккаунт */}
         <Card
           as="section"
           padding="lg"
-          aria-label="Предпочтения игры"
-          className="space-y-5"
-        >
-          <div className="flex items-center gap-2">
-            <Settings className="w-4 h-4 text-text-muted" strokeWidth={1.75} aria-hidden="true" />
-            <h2 className="text-[15px] font-semibold text-text-primary">Доска и управление</h2>
-          </div>
-
-          <div>
-            <div className="text-[12.5px] font-medium text-text-secondary mb-2">Оформление доски</div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                aria-pressed={boardTheme === 'dark-graphite'}
-                onClick={() => updateSetting('boardTheme', 'dark-graphite')}
-                className={`p-3 rounded-subcard border text-left transition-colors cursor-pointer focus-ring ${
-                  boardTheme === 'dark-graphite'
-                    ? 'bg-accent-surface border-border-accent text-text-primary'
-                    : 'bg-elevated border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-strong'
-                }`}
-              >
-                <div className="text-[13px] font-semibold">Тёмная графитовая</div>
-                <div className="text-[12px] text-text-muted mt-0.5">
-                  Соответствует основной палитре Chessium
-                </div>
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={boardTheme === 'emerald-classic'}
-                onClick={() => updateSetting('boardTheme', 'emerald-classic')}
-                className={`p-3 rounded-subcard border text-left transition-colors cursor-pointer focus-ring ${
-                  boardTheme === 'emerald-classic'
-                    ? 'bg-accent-surface border-border-accent text-text-primary'
-                    : 'bg-elevated border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-strong'
-                }`}
-              >
-                <div className="text-[13px] font-semibold">Классическая зелёная</div>
-                <div className="text-[12px] text-text-muted mt-0.5">
-                  Высококонтрастные турнирные клетки
-                </div>
-              </button>
-            </div>
-          </div>
-
-          <div className="divide-y divide-border-divider border-t border-border-divider">
-            {[
-              {
-                id: 'sound',
-                label: 'Звуки ходов и часов',
-                description: 'Звуковое сопровождение во время партии',
-                value: soundEnabled,
-                onToggle: () => updateSetting('soundEnabled', !soundEnabled),
-              },
-              {
-                id: 'legal',
-                label: 'Подсветка возможных ходов',
-                description: 'Показывать допустимые поля при выборе фигуры',
-                value: showLegalMoves,
-                onToggle: () => updateSetting('showLegalMoves', !showLegalMoves),
-              },
-              {
-                id: 'confirm',
-                label: 'Подтверждение хода',
-                description: 'Дополнительный клик перед отправкой хода',
-                value: confirmMove,
-                onToggle: () => updateSetting('confirmMove', !confirmMove),
-              },
-            ].map((item) => (
-              <div key={item.id} className="py-3.5 flex items-center justify-between gap-4">
-                <div>
-                  <div className="text-[13.5px] font-medium text-text-primary">{item.label}</div>
-                  <div className="text-[12px] text-text-muted">{item.description}</div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={item.value}
-                  aria-label={item.label}
-                  onClick={item.onToggle}
-                  className="inline-flex items-center justify-center min-w-[40px] min-h-[26px] py-[2px] -my-[2px] rounded-full cursor-pointer shrink-0 focus-ring touch-target"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`w-10 h-[22px] rounded-full p-0.5 transition-colors block ${
-                      item.value ? 'bg-accent' : 'bg-[#2a2e38]'
-                    }`}
-                  >
-                    <span
-                      className={`block w-[18px] h-[18px] rounded-full transition-transform ${
-                        item.value ? 'translate-x-[18px] bg-[#0C0D10]' : 'translate-x-0 bg-white'
-                      }`}
-                    />
-                  </span>
-                </button>
-              </div>
-            ))}
-          </div>
-        </Card>
-
-        {/* Account & Session Summary */}
-        <Card
-          as="section"
-          padding="lg"
-          aria-label="Аккаунт и сессия"
-          className="flex flex-col justify-between space-y-4"
+          aria-label="Аккаунт"
+          className="flex flex-col justify-between gap-4"
         >
           <div className="space-y-4">
-            <div className="flex items-center gap-2">
-              <Crown className="w-4 h-4 text-gold" strokeWidth={1.75} aria-hidden="true" />
-              <h2 className="text-[15px] font-semibold text-gold">Аккаунт Chessium</h2>
-            </div>
+            <h2 className="text-[16px] font-semibold text-text-primary">Аккаунт</h2>
 
-            <div className="flex items-center justify-between gap-3 p-3 rounded-subcard bg-elevated border border-border-subtle">
-              <div className="flex items-center gap-3 min-w-0">
-                <Avatar
-                  src={profile.avatarUrl}
-                  name={profile.displayName || profile.username}
-                  size="md"
-                  isOnline={isAuthenticated}
-                />
-                <div className="min-w-0">
-                  <div className="text-[13.5px] font-semibold text-text-primary truncate">
-                    {profile.displayName}
-                  </div>
-                  <div className="text-[12px] text-text-muted truncate">
-                    @{profile.username} ·{' '}
-                    {authStatus === 'loading'
-                      ? 'Проверка сессии...'
-                      : isAuthenticated
-                      ? 'Аккаунт подключён'
-                      : 'Гостевой профиль'}
-                  </div>
-                  {isAuthenticated && user?.email && (
-                    <div className="text-[11.5px] text-text-muted truncate">
-                      {user.email}
+            {isAuthenticated && profile ? (
+              <div className="rounded-subcard bg-sidebar border border-border-subtle p-4 space-y-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <Avatar
+                      src={profile.avatarUrl}
+                      name={profile.displayName || profile.username}
+                      size="xl"
+                      isOnline={true}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-[15px] font-semibold text-text-primary truncate">
+                        {profile.displayName}
+                      </div>
+                      <div className="text-[13px] text-text-muted truncate">
+                        @{profile.username}
+                      </div>
                     </div>
-                  )}
+                  </div>
+
+                  <Badge variant="success" size="md">
+                    Онлайн
+                  </Badge>
                 </div>
+
+                <div className="flex items-center gap-2 text-[13px] text-text-secondary pt-1 border-t border-border-divider">
+                  <Mail className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="truncate">
+                    {user?.email ?? 'Аккаунт Chessium'}
+                  </span>
+                </div>
+
+                <Button
+                  variant="secondary"
+                  size="md"
+                  fullWidth
+                  onClick={() => navigate('/profile')}
+                  leftIcon={<Pencil className="w-3.5 h-3.5 text-text-secondary" strokeWidth={1.75} />}
+                >
+                  Редактировать профиль
+                </Button>
               </div>
-              <Link
-                to="/profile"
-                className="touch-target min-h-[24px] py-0.5 -my-0.5 px-1 -mx-1 inline-flex items-center gap-1 text-[12px] font-medium text-accent-text hover:underline shrink-0 rounded-sm focus-ring"
-              >
-                <span>Профиль</span>
-                <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-              </Link>
-            </div>
+            ) : (
+              <div className="rounded-subcard bg-sidebar border border-border-subtle p-4 space-y-2.5">
+                <div className="flex items-center gap-3">
+                  <span
+                    aria-hidden="true"
+                    className="w-11 h-11 rounded-full bg-elevated border border-border-subtle flex items-center justify-center text-text-muted shrink-0"
+                  >
+                    <UserRoundX className="w-5 h-5" strokeWidth={1.75} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[15px] font-semibold text-text-primary">
+                      Профиль не создан
+                    </div>
+                    <div className="text-[12.5px] text-text-muted">
+                      {authStatus === 'loading'
+                        ? 'Проверка статуса аккаунта...'
+                        : 'Вы зашли как гость без профиля'}
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[12.5px] text-text-muted leading-relaxed pt-1 border-t border-border-divider">
+                  Войдите или зарегистрируйтесь, чтобы создать профиль, сохранять рейтинг Elo и синхронизировать настройки.
+                </p>
+              </div>
+            )}
 
             {signOutError && (
               <p
@@ -204,13 +222,16 @@ export const SettingsPage: React.FC = () => {
                 {signOutError}
               </p>
             )}
+          </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-divider">
             {authStatus === 'loading' ? (
-              <div className="text-[12.5px] text-text-muted">
-                Загрузка состояния авторизации...
-              </div>
+              <span className="text-[12.5px] text-text-muted">Загрузка статуса аккаунта...</span>
             ) : isAuthenticated ? (
-              <div className="flex flex-wrap items-center gap-2">
+              <>
+                <span className="text-[12px] text-text-muted">
+                  Настройки синхронизируются с аккаунтом
+                </span>
                 <Button
                   variant="danger"
                   size="sm"
@@ -218,38 +239,189 @@ export const SettingsPage: React.FC = () => {
                   onClick={handleSignOut}
                   leftIcon={<LogOut className="w-3.5 h-3.5" strokeWidth={1.75} />}
                 >
-                  Выйти из аккаунта
+                  Выйти
+                </Button>
+              </>
+            ) : isConfigured ? (
+              <div className="flex flex-wrap items-center gap-2 w-full">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => navigate('/login')}
+                  leftIcon={<LogIn className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                >
+                  Войти
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => navigate('/register')}
+                  leftIcon={<UserPlus className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                >
+                  Регистрация
                 </Button>
               </div>
-            ) : isConfigured ? (
-              <div className="space-y-3">
-                <p className="text-[12.5px] text-text-secondary leading-relaxed">
-                  Войдите или создайте аккаунт Chessium для сохранения профиля в базе данных. Задачи, анализ и подбор дебютов доступны и без входа.
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => navigate('/login')}
-                    leftIcon={<LogIn className="w-3.5 h-3.5" strokeWidth={1.75} />}
-                  >
-                    Войти
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => navigate('/register')}
-                    leftIcon={<UserPlus className="w-3.5 h-3.5" strokeWidth={1.75} />}
-                  >
-                    Регистрация
-                  </Button>
-                </div>
-              </div>
             ) : (
-              <p className="text-[12.5px] text-text-secondary leading-relaxed">
-                Серверная авторизация не настроена в этом окружении. Приложение работает в локальном режиме.
-              </p>
+              <span className="text-[12px] text-text-muted">
+                Настройки сохраняются локально в этом браузере
+              </span>
             )}
+          </div>
+        </Card>
+
+        {/* Card 2: Внешний вид */}
+        <Card
+          as="section"
+          padding="lg"
+          aria-label="Внешний вид"
+          className="flex flex-col justify-between gap-4"
+        >
+          <div className="space-y-4">
+            <h2 className="text-[16px] font-semibold text-text-primary">Внешний вид</h2>
+
+            <div className="grid grid-cols-3 gap-2.5" role="radiogroup" aria-label="Режим темы">
+              {APPEARANCE_MODES.map(({id, label, Icon}) => {
+                const active = uiPrefs.interfaceTheme === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => updateUiPref('interfaceTheme', id)}
+                    className={`h-[56px] rounded-subcard border flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer focus-ring ${
+                      active
+                        ? 'bg-accent-surface border-border-accent text-accent-text'
+                        : 'bg-sidebar border-border-subtle text-text-muted hover:text-text-primary hover:border-border-strong'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" strokeWidth={1.85} aria-hidden="true" />
+                    <span className="text-[11.5px] font-medium whitespace-nowrap">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <Select
+              label="Тема интерфейса"
+              size="lg"
+              value={uiPrefs.interfaceTheme}
+              onChange={(e) =>
+                updateUiPref('interfaceTheme', e.target.value as InterfaceThemeVariant)
+              }
+              className="bg-sidebar"
+            >
+              {APPEARANCE_MODES.map((mode) => (
+                <option key={mode.id} value={mode.id}>
+                  {mode.selectLabel}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <p className="text-[12px] text-text-muted pt-2 border-t border-border-divider">
+            Палитра оптимизирована для длительных партий и анализа позиций без нагрузки на зрение.
+          </p>
+        </Card>
+
+        {/* Card 3: Доска */}
+        <Card
+          as="section"
+          padding="lg"
+          aria-label="Доска"
+          className="space-y-4"
+        >
+          <div className="flex items-center gap-2">
+            <Grid2x2 className="w-4 h-4 text-text-secondary" strokeWidth={1.75} aria-hidden="true" />
+            <h2 className="text-[16px] font-semibold text-text-primary">Доска</h2>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Select
+              label="Стиль доски"
+              size="md"
+              value={boardTheme}
+              onChange={(e) => updateSetting('boardTheme', e.target.value as BoardTheme)}
+              className="bg-sidebar"
+            >
+              <option value="emerald-classic">Классический</option>
+              <option value="dark-graphite">Тёмный графитовый</option>
+            </Select>
+
+            <Select
+              label="Размер доски"
+              size="md"
+              value={uiPrefs.boardSize}
+              onChange={(e) => updateUiPref('boardSize', e.target.value as BoardSizeOption)}
+              className="bg-sidebar"
+            >
+              <option value="compact">Компактный</option>
+              <option value="standard">Стандартный</option>
+              <option value="large">Крупный</option>
+            </Select>
+          </div>
+
+          <div className="divide-y divide-border-divider border-t border-border-divider">
+            <ToggleSwitchRow
+              id="toggle-coordinates"
+              label="Показывать координаты"
+              checked={uiPrefs.showCoordinates}
+              onToggle={() => updateUiPref('showCoordinates', !uiPrefs.showCoordinates)}
+            />
+            <ToggleSwitchRow
+              id="toggle-legal-moves"
+              label="Подсветка возможных ходов"
+              checked={showLegalMoves}
+              onToggle={() => updateSetting('showLegalMoves', !showLegalMoves)}
+            />
+            <ToggleSwitchRow
+              id="toggle-confirm-move"
+              label="Подтверждение хода"
+              checked={confirmMove}
+              onToggle={() => updateSetting('confirmMove', !confirmMove)}
+            />
+          </div>
+        </Card>
+
+        {/* Card 4: Уведомления */}
+        <Card
+          as="section"
+          padding="lg"
+          aria-label="Уведомления"
+          className="flex flex-col justify-between gap-3"
+        >
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 mb-1">
+              <Bell className="w-4 h-4 text-text-secondary" strokeWidth={1.75} aria-hidden="true" />
+              <h2 className="text-[16px] font-semibold text-text-primary">Уведомления</h2>
+            </div>
+
+            <div className="divide-y divide-border-divider">
+              <ToggleSwitchRow
+                id="toggle-notify-games"
+                label="Уведомления о партиях"
+                checked={uiPrefs.notifyGames}
+                onToggle={() => updateUiPref('notifyGames', !uiPrefs.notifyGames)}
+              />
+              <ToggleSwitchRow
+                id="toggle-notify-puzzles"
+                label="Уведомления о задачах"
+                checked={uiPrefs.notifyPuzzles}
+                onToggle={() => updateUiPref('notifyPuzzles', !uiPrefs.notifyPuzzles)}
+              />
+              <ToggleSwitchRow
+                id="toggle-notify-tournaments"
+                label="Уведомления о турнирах"
+                checked={uiPrefs.notifyTournaments}
+                onToggle={() => updateUiPref('notifyTournaments', !uiPrefs.notifyTournaments)}
+              />
+              <ToggleSwitchRow
+                id="toggle-sound-effects"
+                label="Звуки ходов и часов"
+                checked={soundEnabled}
+                onToggle={() => updateSetting('soundEnabled', !soundEnabled)}
+              />
+            </div>
           </div>
 
           {syncError && (
@@ -257,15 +429,9 @@ export const SettingsPage: React.FC = () => {
               role="status"
               className="rounded-control bg-warning/10 border border-warning/30 px-3 py-2 text-[12px] text-warning"
             >
-              Не удалось синхронизировать настройки с облаком — изменения сохранены локально и отправятся при восстановлении связи.
+              Не удалось синхронизировать настройки с облаком — изменения сохранены локально.
             </div>
           )}
-
-          <div className="rounded-control bg-sidebar border border-border-divider px-3 py-2 text-[12px] text-text-muted">
-            {isAuthenticated
-              ? 'Настройки доски синхронизируются с аккаунтом и сохраняются локально.'
-              : 'Настройки доски сохраняются локально в этом браузере.'}
-          </div>
         </Card>
       </div>
     </div>

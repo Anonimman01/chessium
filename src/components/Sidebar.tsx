@@ -200,8 +200,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <NavLink
               to="/profile"
               onClick={onNavigate}
-              title={compact ? profile.displayName : undefined}
-              aria-label={compact ? `Профиль: ${profile.displayName}` : undefined}
+              title={compact ? (profile?.displayName ?? 'Профиль') : undefined}
+              aria-label={compact ? `Профиль: ${profile?.displayName ?? 'Аккаунт'}` : undefined}
               className={({isActive}) =>
                 `h-[38px] rounded-control flex items-center text-[13.5px] font-semibold transition-colors whitespace-nowrap focus-ring ${
                   compact ? 'justify-center px-0' : 'px-3 gap-2.5'
@@ -213,13 +213,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }
             >
               <Avatar
-                src={profile.avatarUrl}
-                name={profile.displayName}
+                src={profile?.avatarUrl}
+                name={profile?.displayName ?? 'Профиль'}
                 size="xs"
                 isOnline={true}
                 decorative
               />
-              <span className={compact ? 'sr-only' : 'truncate'}>{profile.displayName}</span>
+              <span className={compact ? 'sr-only' : 'truncate'}>
+                {profile?.displayName ?? 'Профиль'}
+              </span>
             </NavLink>
 
             <button

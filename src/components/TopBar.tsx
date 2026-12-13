@@ -343,20 +343,20 @@ export const TopBar: React.FC<TopBarProps> = ({
                   window.setTimeout(() => menuItemsRef.current[0]?.focus(), 0);
                 }
               }}
-              aria-label={`Меню аккаунта ${profile.displayName}`}
+              aria-label={`Меню аккаунта ${profile?.displayName ?? 'игрока'}`}
               aria-expanded={accountMenuOpen}
               aria-controls="topbar-account-menu"
               aria-haspopup="menu"
               className="h-9 flex items-center gap-2 rounded-control py-1 px-1.5 sm:px-2 hover:bg-elevated transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-ring touch-target"
             >
               <Avatar
-                src={profile.avatarUrl}
-                name={profile.displayName}
+                src={profile?.avatarUrl}
+                name={profile?.displayName ?? 'Игрок'}
                 size="sm"
                 isOnline={true}
               />
               <span className="hidden sm:inline text-[13px] font-medium text-text-primary max-w-[140px] truncate">
-                {profile.displayName}
+                {profile?.displayName ?? 'Игрок'}
               </span>
               <ChevronDown
                 className={`hidden sm:block w-3.5 h-3.5 text-text-muted transition-transform duration-150 ${
@@ -377,11 +377,13 @@ export const TopBar: React.FC<TopBarProps> = ({
               >
                 <div className="px-3 py-2 border-b border-border-divider space-y-0.5">
                   <div className="text-[13px] font-semibold text-text-primary truncate">
-                    {profile.displayName}
+                    {profile?.displayName ?? 'Игрок'}
                   </div>
-                  <div className="text-[11.5px] text-text-muted font-mono truncate">
-                    @{profile.username}
-                  </div>
+                  {profile?.username && (
+                    <div className="text-[11.5px] text-text-muted font-mono truncate">
+                      @{profile.username}
+                    </div>
+                  )}
                   <div className="text-[11px] text-text-muted truncate">
                     {user?.email ?? 'Аккаунт Chessium'}
                   </div>

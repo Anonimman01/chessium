@@ -12,7 +12,6 @@ import {
   computeLiveClock,
   createInitialGameState,
   isTerminalStatus,
-  loadPlayerProfile,
   loadSavedLocalGame,
   loadSettings,
   parseFenPosition,
@@ -49,8 +48,7 @@ function createSessionState(options: StartNewMatchOptions): {
         : 'b'
       : options.preferredColor;
 
-  const profile = loadPlayerProfile();
-  const playerName = profile.displayName || profile.username || 'ChessPlayer';
+  const playerName = 'Гость';
 
   return {
     orientation: resolvedColor,
@@ -61,13 +59,11 @@ function createSessionState(options: StartNewMatchOptions): {
       white: {
         id: resolvedColor === 'w' ? 'local-player' : 'guest-white',
         username: resolvedColor === 'w' ? playerName : 'Гость',
-        avatarUrl: resolvedColor === 'w' ? profile.avatarUrl : undefined,
         rating: null,
       },
       black: {
         id: resolvedColor === 'b' ? 'local-player' : 'guest-black',
         username: resolvedColor === 'b' ? playerName : 'Гость',
-        avatarUrl: resolvedColor === 'b' ? profile.avatarUrl : undefined,
         rating: null,
       },
     }),

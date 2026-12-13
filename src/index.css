@@ -88,6 +88,32 @@
     --radius-surface: 16px;
   }
 
+  html[data-ui-theme="midnight"] {
+    --bg-canvas: #07080a;
+    --bg-sidebar: #0b0c10;
+    --bg-surface: #0f1116;
+    --bg-surface-elevated: #151820;
+    --color-canvas: #07080a;
+    --color-sidebar: #0b0c10;
+    --color-surface: #0f1116;
+    --color-elevated: #151820;
+  }
+
+  html[data-ui-theme="contrast"] {
+    --bg-canvas: #0e1015;
+    --bg-sidebar: #13161d;
+    --bg-surface: #181c24;
+    --bg-surface-elevated: #202530;
+    --border-subtle: #2c313d;
+    --border-strong: #3a4150;
+    --color-canvas: #0e1015;
+    --color-sidebar: #13161d;
+    --color-surface: #181c24;
+    --color-elevated: #202530;
+    --color-border-subtle: #2c313d;
+    --color-border-strong: #3a4150;
+  }
+
   html,
   body {
     font-family: var(--font-sans);

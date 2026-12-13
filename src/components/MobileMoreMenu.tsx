@@ -59,7 +59,7 @@ export const MobileMoreMenu: React.FC<MobileMoreMenuProps> = ({
         {/* Sheet Header */}
         <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-border-divider">
           <div className="flex items-center gap-2.5 min-w-0">
-            {isAuthenticated && (
+            {isAuthenticated && profile && (
               <Avatar
                 src={profile.avatarUrl}
                 name={profile.displayName || profile.username}
@@ -75,9 +75,11 @@ export const MobileMoreMenu: React.FC<MobileMoreMenuProps> = ({
                 Все разделы
               </h2>
               <p className="text-[11.5px] text-text-muted truncate">
-                {isAuthenticated
+                {isAuthenticated && profile
                   ? `${profile.displayName} · @${profile.username} · Аккаунт`
-                  : 'Гость · Войдите или создайте аккаунт'}
+                  : isAuthenticated
+                    ? 'Аккаунт Chessium'
+                    : 'Гость · Войдите или создайте аккаунт'}
               </p>
             </div>
           </div>

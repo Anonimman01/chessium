@@ -1,5 +1,5 @@
 import React from 'react';
-import {ShieldCheck, TrendingDown, TrendingUp, Minus} from 'lucide-react';
+import {Minus, TrendingDown, TrendingUp, Trophy, UserRoundX} from 'lucide-react';
 import {
   DEFAULT_RATING_CONFIG,
   RatingPeriodFilter,
@@ -9,7 +9,8 @@ import {
 import {Avatar, Badge, Card} from '../ui';
 
 export interface RatingProfileCardProps {
-  username: string;
+  hasProfile?: boolean;
+  username?: string | null;
   avatarUrl?: string | null;
   pool: RatingPool;
   period: RatingPeriodFilter;
@@ -18,17 +19,21 @@ export interface RatingProfileCardProps {
   peakRating: number | null;
   periodDelta: number;
   gamesPlayed: number;
+  isOnline?: boolean;
+  rankLabel?: string;
 }
 
 const PERIOD_CAPTION: Record<RatingPeriodFilter, string> = {
   all: 'за всё время',
+  '90d': 'за 90 дней',
   '30d': 'за 30 дней',
   '7d': 'за 7 дней',
 };
 
 export const RatingProfileCard: React.FC<RatingProfileCardProps> = ({
-  username,
-  avatarUrl,
+  hasProfile = false,
+  username = null,
+  avatarUrl = null,
   pool,
   period,
   hasRating,
@@ -36,111 +41,117 @@ export const RatingProfileCard: React.FC<RatingProfileCardProps> = ({
   peakRating,
   periodDelta,
   gamesPlayed,
+  isOnline = false,
+  rankLabel,
 }) => {
   const poolLabel = getRatingPoolLabel(pool);
-
   const deltaVariant =
     periodDelta > 0 ? 'success' : periodDelta < 0 ? 'danger' : 'default';
-  const deltaText =
-    periodDelta > 0 ? `+${periodDelta}` : `${periodDelta}`;
+  const deltaText = periodDelta > 0 ? `+${periodDelta}` : `${periodDelta}`;
   const DeltaIcon =
     periodDelta > 0 ? TrendingUp : periodDelta < 0 ? TrendingDown : Minus;
+
+  const displayedElo = hasRating && currentRating !== null
+    ? currentRating
+    : DEFAULT_RATING_CONFIG.initialRating;
 
   return (
     <Card
       as="section"
       aria-label={`Рейтинговый профиль ${poolLabel}`}
-      padding="md"
+      padding="lg"
       className="flex flex-col justify-between gap-5"
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <Avatar src={avatarUrl} name={username} size="xl" />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
+      <div className="flex items-center gap-4 min-w-0">
+        {hasProfile && username ? (
+          <Avatar
+            src={avatarUrl}
+            name={username}
+            size="xl"
+            isOnline={isOnline}
+            className="w-16 h-16"
+          />
+        ) : (
+          <span
+            aria-hidden="true"
+            className="w-16 h-16 rounded-full bg-sidebar border border-border-subtle flex items-center justify-center text-text-muted shrink-0"
+          >
+            <UserRoundX className="w-7 h-7" strokeWidth={1.65} />
+          </span>
+        )}
+
+        <div className="min-w-0 space-y-1">
+          {hasProfile && username ? (
+            <>
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className="text-[17px] font-semibold text-text-primary truncate">
+                  {username}
+                </h2>
+              </div>
+
+              <div className="flex items-baseline gap-1.5">
+                <Trophy className="w-4 h-4 text-gold shrink-0 self-center" strokeWidth={1.9} aria-hidden="true" />
+                <span
+                  data-testid={hasRating ? 'current-rating-value' : 'unrated-status'}
+                  className="text-[22px] font-bold font-mono tabular-nums text-text-primary leading-none"
+                >
+                  {displayedElo}
+                </span>
+                <span className="text-[13px] font-medium text-text-secondary">
+                  Elo
+                </span>
+                {!hasRating && (
+                  <span className="text-[11.5px] text-text-muted ml-1">· старт</span>
+                )}
+              </div>
+
+              <p className="text-[12.5px] text-text-muted truncate">
+                {rankLabel ?? `Категория ${poolLabel} · ${gamesPlayed} партий`}
+              </p>
+            </>
+          ) : (
+            <>
               <h2 className="text-[16px] font-semibold text-text-primary truncate">
-                {username}
+                Нет профиля
               </h2>
-              <Badge variant="default" size="sm">
-                {poolLabel}
-              </Badge>
-            </div>
-            <p className="mt-0.5 text-[12px] text-text-muted flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-text-muted" strokeWidth={1.75} aria-hidden="true" />
-              <span>Локальный профиль Elo</span>
-            </p>
-          </div>
+              <p
+                data-testid="unrated-status"
+                className="text-[12.5px] text-text-muted leading-snug"
+              >
+                Войдите в аккаунт для учёта рейтинга Elo
+              </p>
+              <p className="text-[12px] text-text-muted truncate">
+                Категория {poolLabel} · {gamesPlayed} партий
+              </p>
+            </>
+          )}
         </div>
       </div>
 
-      <div className="rounded-subcard bg-sidebar border border-border-subtle p-4">
-        {hasRating && currentRating !== null ? (
-          <div className="flex items-end justify-between gap-3 flex-wrap">
-            <div>
-              <p className="text-[11.5px] font-medium text-text-muted uppercase tracking-wider">
-                Текущий рейтинг
-              </p>
-              <p
-                data-testid="current-rating-value"
-                className="mt-1.5 text-[34px] leading-none font-bold font-mono tabular-nums text-text-primary"
-              >
-                {currentRating}
-              </p>
-            </div>
-
-            <div className="flex flex-col items-start sm:items-end gap-1">
-              <Badge
-                variant={deltaVariant}
-                size="md"
-                icon={<DeltaIcon className="w-3.5 h-3.5" strokeWidth={2} />}
-              >
-                {deltaText}
-              </Badge>
-              <span className="text-[11.5px] text-text-muted">
-                Изменение {PERIOD_CAPTION[period]}
-              </span>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-1.5">
-            <p className="text-[11.5px] font-medium text-text-muted uppercase tracking-wider">
-              Текущий рейтинг
-            </p>
-            <p
-              data-testid="unrated-status"
-              className="text-[18px] font-semibold text-text-primary leading-snug"
+      <dl className="grid grid-cols-3 gap-3 pt-4 border-t border-border-divider">
+        <div>
+          <dt className="text-[11.5px] text-text-muted">Изменение</dt>
+          <dd className="mt-1">
+            <Badge
+              variant={deltaVariant}
+              size="sm"
+              icon={<DeltaIcon className="w-3 h-3" strokeWidth={2} />}
+              title={`Изменение ${PERIOD_CAPTION[period]}`}
             >
-              Рейтинг ещё не сформирован
-            </p>
-            <p className="text-[12.5px] text-text-muted leading-relaxed">
-              Базовый старт по системе Elo —{' '}
-              <span className="font-mono text-text-secondary tabular-nums">
-                {DEFAULT_RATING_CONFIG.initialRating}
-              </span>
-              . Расчёт начнётся после первой завершённой рейтинговой партии против
-              идентифицированного соперника.
-            </p>
-          </div>
-        )}
-      </div>
-
-      <dl className="grid grid-cols-3 gap-2.5 pt-1 border-t border-border-subtle">
-        <div className="pt-2">
-          <dt className="text-[11.5px] text-text-muted">Пик</dt>
-          <dd className="mt-0.5 text-[15px] font-semibold font-mono tabular-nums text-text-primary">
+              {deltaText}
+            </Badge>
+          </dd>
+        </div>
+        <div>
+          <dt className="text-[11.5px] text-text-muted">Лучший</dt>
+          <dd className="mt-1 text-[15px] font-semibold font-mono tabular-nums text-text-primary">
             {peakRating !== null ? peakRating : '—'}
           </dd>
         </div>
-        <div className="pt-2">
+        <div>
           <dt className="text-[11.5px] text-text-muted">Партий</dt>
-          <dd className="mt-0.5 text-[15px] font-semibold font-mono tabular-nums text-text-primary">
+          <dd className="mt-1 text-[15px] font-semibold font-mono tabular-nums text-text-primary">
             {gamesPlayed}
-          </dd>
-        </div>
-        <div className="pt-2">
-          <dt className="text-[11.5px] text-text-muted">Базовый Elo</dt>
-          <dd className="mt-0.5 text-[15px] font-semibold font-mono tabular-nums text-text-secondary">
-            {DEFAULT_RATING_CONFIG.initialRating}
           </dd>
         </div>
       </dl>

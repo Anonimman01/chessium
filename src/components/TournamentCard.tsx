@@ -136,9 +136,9 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
       ? unregisterParticipant(featured, currentPlayerId)
       : registerParticipant(featured, {
           id: currentPlayerId,
-          username: profile.username,
-          displayName: profile.displayName,
-          avatarUrl: profile.avatarUrl,
+          username: profile?.username ?? 'guest',
+          displayName: profile?.displayName ?? 'Гость',
+          avatarUrl: profile?.avatarUrl ?? '',
         });
 
     if (!res.ok) return;

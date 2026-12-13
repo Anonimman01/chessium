@@ -2,7 +2,7 @@ export type RatingPool = 'bullet' | 'blitz' | 'rapid' | 'classical';
 
 export type RatingGameResult = 'win' | 'draw' | 'loss';
 
-export type RatingPeriodFilter = 'all' | '30d' | '7d';
+export type RatingPeriodFilter = 'all' | '90d' | '30d' | '7d';
 
 export interface RatingConfig {
   initialRating: number;
@@ -86,9 +86,10 @@ export const RATING_POOLS: RatingPoolMeta[] = [
 ];
 
 export const RATING_PERIOD_OPTIONS: Array<{id: RatingPeriodFilter; label: string}> = [
-  {id: 'all', label: 'Всё время'},
-  {id: '30d', label: '30 дней'},
   {id: '7d', label: '7 дней'},
+  {id: '30d', label: '30 дней'},
+  {id: '90d', label: '90 дней'},
+  {id: 'all', label: 'Все время'},
 ];
 
 export function getRatingPoolLabel(pool: RatingPool): string {

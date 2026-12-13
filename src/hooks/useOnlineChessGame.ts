@@ -22,6 +22,7 @@ import {
   flushPendingRatedGames,
   isValidUuid,
   loadCloudRatingCache,
+  mergeCloudRatingRecordIntoStore,
   recordOnlineRatedGame,
   resolveRatingPoolFromTimeControl,
 } from '../lib/supabase/ratingService';
@@ -225,9 +226,17 @@ export function useOnlineChessGame(
   const roomIdRef = useRef<string | null>(null);
   const soundEnabledRef = useRef(soundEnabled);
   const recordedGameKeysRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
   const pendingRoomCodeRef = useRef<string | null>(
     initialRoomCode ? initialRoomCode.trim().toUpperCase() : null
   );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   gameRef.current = game;
   roomIdRef.current = roomId;
@@ -297,9 +306,11 @@ export function useOnlineChessGame(
 
     return {
       id: isAuthUser && user ? user.id : getOrCreateTabClientId(),
-      username: profile.displayName || profile.username || 'Игрок',
+      username: profile
+        ? profile.displayName || profile.username || 'Игрок'
+        : 'Гость',
       rating,
-      avatarUrl: profile.avatarUrl,
+      avatarUrl: profile?.avatarUrl,
     };
   }, [
     authStatus,
@@ -307,9 +318,7 @@ export function useOnlineChessGame(
     isConfigured,
     cloudRatingStore,
     activePool,
-    profile.displayName,
-    profile.username,
-    profile.avatarUrl,
+    profile,
   ]);
 
   const identityRef = useRef(clientIdentity);
@@ -861,7 +870,6 @@ export function useOnlineChessGame(
     const result =
       game.winner === 'draw' ? 'draw' : game.winner === myColor ? 'win' : 'loss';
     const client = supabase;
-    let cancelled = false;
 
     setRatingOutcome({status: 'pending', pool});
 
@@ -875,8 +883,17 @@ export function useOnlineChessGame(
       movesCount: game.moves.length,
       playedAt: new Date().toISOString(),
     }).then((res) => {
-      if (cancelled) return;
+      if (!mountedRef.current) return;
+      const currentGame = gameRef.current;
+      const currentKey = currentGame
+        ? `${currentGame.id}:${currentGame.createdAt}`
+        : null;
+      if (currentKey !== uniqueGameId) return;
+
       if (res.ok) {
+        setCloudRatingStore((prev) =>
+          mergeCloudRatingRecordIntoStore(prev, res.profile, res.entry)
+        );
         setRatingOutcome({
           status: 'recorded',
           pool,
@@ -892,10 +909,6 @@ export function useOnlineChessGame(
         });
       }
     });
-
-    return () => {
-      cancelled = true;
-    };
   }, [matchPhase, game, myColor, authStatus, user, isConfigured]);
 
   const isGameOver = game ? isTerminalStatus(game.status) : false;

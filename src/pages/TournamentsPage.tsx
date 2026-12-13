@@ -289,9 +289,9 @@ export const TournamentsPage: React.FC = () => {
 
     const res = registerParticipant(selectedTournament, {
       id: currentPlayerId,
-      username: profile.username,
-      displayName: profile.displayName,
-      avatarUrl: profile.avatarUrl,
+      username: profile?.username ?? 'guest',
+      displayName: profile?.displayName ?? 'Гость',
+      avatarUrl: profile?.avatarUrl ?? '',
     });
     if (!res.ok) {
       setActionError(res.error);

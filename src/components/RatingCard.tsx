@@ -14,6 +14,7 @@ import {useAuth} from '../contexts/AuthContext';
 import {supabase} from '../lib/supabase/client';
 import {
   CHESSIUM_RATINGS_UPDATED_EVENT,
+  CLOUD_RATINGS_CACHE_KEY,
   fetchCloudRatingState,
   flushPendingRatedGames,
   loadCloudRatingCache,
@@ -80,7 +81,19 @@ export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
   }, [isAuthenticated, user, isConfigured, ratingScopeKey]);
 
   useEffect(() => {
-    if (!ratingScopeKey || (isAuthenticated && isConfigured)) return;
+    if (isAuthenticated && user && isConfigured) {
+      const handleCloudStorage = (event: StorageEvent) => {
+        if (event.key === null || event.key === CLOUD_RATINGS_CACHE_KEY) {
+          const nextCached = loadCloudRatingCache(user.id);
+          if (nextCached) {
+            setStore(nextCached);
+          }
+        }
+      };
+      window.addEventListener('storage', handleCloudStorage);
+      return () => window.removeEventListener('storage', handleCloudStorage);
+    }
+    if (!ratingScopeKey) return;
     const expectedKey = getRatingStorageKey(ratingScopeKey);
     const sync = () => setStore(loadRatingStore(undefined, ratingScopeKey));
     const handleStorage = (event: StorageEvent) => {
@@ -90,7 +103,7 @@ export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [ratingScopeKey, isAuthenticated, isConfigured]);
+  }, [ratingScopeKey, isAuthenticated, isConfigured, user]);
 
   const overview = useMemo(() => buildProfileRatingOverview(store), [store]);
   const allStats = useMemo(() => buildProfileStatsSummary(store, 'all'), [store]);
@@ -102,10 +115,17 @@ export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
 
   const featuredPool = useMemo(() => {
     if (ratedPools.length > 0) {
+      const latest = [...store.history].sort(
+        (a, b) => Date.parse(b.playedAt) - Date.parse(a.playedAt)
+      )[0];
+      if (latest) {
+        const match = ratedPools.find((p) => p.pool === latest.pool);
+        if (match) return match;
+      }
       return [...ratedPools].sort((a, b) => b.gamesPlayed - a.gamesPlayed)[0];
     }
-    return overview.find((pool) => pool.pool === 'rapid') ?? overview[0];
-  }, [ratedPools, overview]);
+    return overview.find((pool) => pool.pool === 'blitz') ?? overview[0];
+  }, [ratedPools, overview, store.history]);
 
   const sortedPoolHistory = useMemo(() => {
     if (!featuredPool || !featuredPool.hasRating) return [];
@@ -230,7 +250,7 @@ export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
               </div>
               <div className="text-[12px] text-text-muted mt-0.5">
                 Старт Elo: {DEFAULT_RATING_CONFIG.initialRating} ·{' '}
-                {isAuthenticated ? 'Аккаунт Chessium' : 'Гостевой профиль'}
+                {isAuthenticated ? 'Аккаунт Chessium' : 'Без аккаунта'}
               </div>
             </div>
           )}

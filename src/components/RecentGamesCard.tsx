@@ -1,12 +1,19 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {ArrowRight, Bookmark, ChevronRight, Clock} from 'lucide-react';
+import {ArrowRight, Bookmark, ChevronRight, Clock, Trophy} from 'lucide-react';
 import {
   ANALYSIS_SAVED_LIST_KEY,
   ANALYSIS_UPDATED_EVENT,
+  RatingPool,
+  RatingStoreState,
   SavedAnalysisEntry,
+  createEmptyRatingStore,
+  getRatingPoolLabel,
+  getRatingStorageKey,
   listSavedAnalyses,
+  loadRatingStore,
 } from '../chess';
 import {useAuth} from '../contexts/AuthContext';
+import {usePlayerProfile} from '../hooks';
 import {
   CLOUD_ANALYSES_CACHE_KEY,
   fetchCloudSavedAnalyses,
@@ -14,14 +21,23 @@ import {
   saveCloudAnalysesCache,
 } from '../lib/supabase/analysisService';
 import {supabase} from '../lib/supabase/client';
+import {
+  CHESSIUM_RATINGS_UPDATED_EVENT,
+  CLOUD_RATINGS_CACHE_KEY,
+  fetchCloudRatingState,
+  loadCloudRatingCache,
+} from '../lib/supabase/ratingService';
 import {Card} from './ui';
 
 export type RecentGameNavigationTarget =
   | {kind: 'saved'; savedId: string}
+  | {kind: 'rated'; pool: RatingPool}
   | {kind: 'open_analysis'};
 
 interface DisplayGameRow {
   key: string;
+  kind: 'saved' | 'rated';
+  sortTs: number;
   whiteName: string;
   blackName: string;
   score: string;
@@ -34,9 +50,9 @@ interface RecentGamesCardProps {
   onSelectTarget: (target: RecentGameNavigationTarget) => void;
 }
 
-function formatShortAnalysisDate(iso: string): string {
+function formatShortDate(iso: string): string {
   const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return 'Разбор';
+  if (!Number.isFinite(ts)) return '—';
   return new Date(ts).toLocaleDateString('ru-RU', {
     day: '2-digit',
     month: '2-digit',
@@ -46,9 +62,15 @@ function formatShortAnalysisDate(iso: string): string {
 export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
   onSelectTarget,
 }) => {
-  const {authStatus, user} = useAuth();
+  const {authStatus, user, isConfigured} = useAuth();
+  const profile = usePlayerProfile();
   const isAuthenticated =
     authStatus === 'authenticated' && Boolean(user) && Boolean(supabase);
+  const ratingScopeKey = useMemo(() => {
+    if (authStatus === 'loading' || authStatus === 'error') return null;
+    if (authStatus === 'authenticated' && user) return `user:${user.id}`;
+    return 'guest';
+  }, [authStatus, user]);
 
   const [savedAnalyses, setSavedAnalyses] = useState<SavedAnalysisEntry[]>(() => {
     if (authStatus === 'authenticated' && user) {
@@ -60,9 +82,19 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
     return [];
   });
 
+  const [ratingStore, setRatingStore] = useState<RatingStoreState>(() => {
+    if (authStatus === 'authenticated' && user && isConfigured) {
+      return loadCloudRatingCache(user.id) ?? createEmptyRatingStore();
+    }
+    return ratingScopeKey
+      ? loadRatingStore(undefined, ratingScopeKey)
+      : createEmptyRatingStore();
+  });
+
   useEffect(() => {
     if (authStatus === 'loading' || authStatus === 'error') {
       setSavedAnalyses([]);
+      setRatingStore(createEmptyRatingStore());
       return;
     }
 
@@ -70,6 +102,10 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
       const userId = user.id;
       const client = supabase;
       setSavedAnalyses(loadCloudAnalysesCache(userId));
+      const cachedRatings = loadCloudRatingCache(userId);
+      if (cachedRatings) {
+        setRatingStore(cachedRatings);
+      }
 
       let active = true;
       void fetchCloudSavedAnalyses(client, userId).then((res) => {
@@ -77,47 +113,96 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
         saveCloudAnalysesCache(userId, res.entries);
         setSavedAnalyses(res.entries);
       });
+      void fetchCloudRatingState(client, userId).then((res) => {
+        if (!active || !res.ok) return;
+        setRatingStore(res.state);
+      });
 
-      const syncCloudCache = () => {
+      const syncCloudAnalyses = () => {
         setSavedAnalyses(loadCloudAnalysesCache(userId));
+      };
+      const syncCloudRatings = () => {
+        const nextCached = loadCloudRatingCache(userId);
+        if (nextCached) {
+          setRatingStore(nextCached);
+        }
       };
       const handleStorage = (event: StorageEvent) => {
         if (event.key === null || event.key === CLOUD_ANALYSES_CACHE_KEY) {
-          syncCloudCache();
+          syncCloudAnalyses();
+        }
+        if (event.key === null || event.key === CLOUD_RATINGS_CACHE_KEY) {
+          syncCloudRatings();
         }
       };
 
-      window.addEventListener(ANALYSIS_UPDATED_EVENT, syncCloudCache);
+      window.addEventListener(ANALYSIS_UPDATED_EVENT, syncCloudAnalyses);
+      window.addEventListener(CHESSIUM_RATINGS_UPDATED_EVENT, syncCloudRatings);
       window.addEventListener('storage', handleStorage);
       return () => {
         active = false;
-        window.removeEventListener(ANALYSIS_UPDATED_EVENT, syncCloudCache);
+        window.removeEventListener(ANALYSIS_UPDATED_EVENT, syncCloudAnalyses);
+        window.removeEventListener(CHESSIUM_RATINGS_UPDATED_EVENT, syncCloudRatings);
         window.removeEventListener('storage', handleStorage);
       };
     }
 
     const syncGuest = () => {
       setSavedAnalyses(listSavedAnalyses());
+      setRatingStore(
+        ratingScopeKey
+          ? loadRatingStore(undefined, ratingScopeKey)
+          : createEmptyRatingStore()
+      );
     };
     syncGuest();
+    const expectedRatingKey = ratingScopeKey ? getRatingStorageKey(ratingScopeKey) : null;
     const handleStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key === ANALYSIS_SAVED_LIST_KEY) {
+      if (
+        event.key === null ||
+        event.key === ANALYSIS_SAVED_LIST_KEY ||
+        (expectedRatingKey && event.key === expectedRatingKey)
+      ) {
         syncGuest();
       }
     };
     window.addEventListener(ANALYSIS_UPDATED_EVENT, syncGuest);
+    window.addEventListener(CHESSIUM_RATINGS_UPDATED_EVENT, syncGuest);
     window.addEventListener('storage', handleStorage);
     return () => {
       window.removeEventListener(ANALYSIS_UPDATED_EVENT, syncGuest);
+      window.removeEventListener(CHESSIUM_RATINGS_UPDATED_EVENT, syncGuest);
       window.removeEventListener('storage', handleStorage);
     };
-  }, [authStatus, isAuthenticated, user]);
+  }, [authStatus, isAuthenticated, user, ratingScopeKey]);
 
   const rows = useMemo<DisplayGameRow[]>(() => {
-    const out: DisplayGameRow[] = [];
+    const combined: DisplayGameRow[] = [];
+    const selfLabel = profile ? profile.displayName || profile.username || 'Вы' : 'Вы';
+
+    for (const item of ratingStore.history) {
+      const deltaLabel = item.delta > 0 ? `+${item.delta}` : `${item.delta}`;
+      const score =
+        item.result === 'win'
+          ? `Победа ${deltaLabel}`
+          : item.result === 'loss'
+            ? `Поражение ${deltaLabel}`
+            : `Ничья ${deltaLabel}`;
+
+      combined.push({
+        key: `rated-${item.id}`,
+        kind: 'rated',
+        sortTs: Date.parse(item.playedAt) || 0,
+        whiteName: selfLabel,
+        blackName: item.opponentUsername,
+        score,
+        outcome: item.result,
+        metaLabel: `${getRatingPoolLabel(item.pool)} · ${formatShortDate(item.playedAt)}`,
+        target: {kind: 'rated', pool: item.pool},
+      });
+    }
 
     for (const entry of savedAnalyses) {
-      if (out.length >= 3) break;
       const meta = entry.session.metadata;
       const result = meta.result;
       const outcome: DisplayGameRow['outcome'] =
@@ -128,8 +213,10 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
             : result === '1/2-1/2' || result === '½ - ½'
               ? 'draw'
               : 'neutral';
-      out.push({
+      combined.push({
         key: `saved-${entry.id}`,
+        kind: 'saved',
+        sortTs: Date.parse(entry.savedAt) || 0,
         whiteName: meta.white !== 'Не указан' ? meta.white : 'Белые',
         blackName: meta.black !== 'Не указан' ? meta.black : 'Чёрные',
         score:
@@ -141,13 +228,13 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
                 ? '½ - ½'
                 : `${entry.session.moves.length} х.`,
         outcome,
-        metaLabel: `Разбор · ${formatShortAnalysisDate(entry.savedAt)}`,
+        metaLabel: `Разбор · ${formatShortDate(entry.savedAt)}`,
         target: {kind: 'saved', savedId: entry.id},
       });
     }
 
-    return out;
-  }, [savedAnalyses]);
+    return combined.sort((a, b) => b.sortTs - a.sortTs).slice(0, 3);
+  }, [ratingStore.history, savedAnalyses, profile]);
 
   return (
     <Card
@@ -178,11 +265,11 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
         <div className="flex-1 flex flex-col justify-center py-4 text-center space-y-2">
           <p className="text-[13px] font-medium text-text-primary">
             {authStatus === 'loading'
-              ? 'Загрузка сохранённых разборов...'
-              : 'Сохранённых партий пока нет'}
+              ? 'Загрузка последних партий...'
+              : 'Завершённых партий пока нет'}
           </p>
           <p className="text-[12px] text-text-muted leading-relaxed">
-            Импортируйте PGN или сохраните разбор позиции, чтобы быстро возвращаться к нему с главной страницы.
+            Сыграйте рейтинговую партию или сохраните разбор позиции, чтобы видеть их здесь.
           </p>
         </div>
       ) : (
@@ -194,6 +281,7 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
                 : row.outcome === 'loss'
                   ? 'text-[#f08b8b]'
                   : 'text-text-secondary';
+            const MetaIcon = row.kind === 'rated' ? Trophy : Bookmark;
 
             return (
               <button
@@ -209,7 +297,7 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
                     </span>
                   </div>
 
-                  <div className={`text-[13px] font-semibold tabular-nums px-1.5 ${scoreColor}`}>
+                  <div className={`text-[12.5px] font-semibold tabular-nums px-1.5 whitespace-nowrap ${scoreColor}`}>
                     {row.score}
                   </div>
 
@@ -221,7 +309,7 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
 
                   <div className="flex items-center gap-1.5 text-[11.5px] whitespace-nowrap justify-end pl-1">
                     <span className="hidden sm:inline-flex items-center gap-1 text-text-muted max-w-[132px] truncate">
-                      <Bookmark className="w-3 h-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                      <MetaIcon className="w-3 h-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                       <span className="truncate">{row.metaLabel}</span>
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
@@ -229,7 +317,7 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
                 </div>
 
                 <div className="sm:hidden mt-1 flex items-center text-[11px] text-text-muted leading-tight">
-                  <Bookmark className="w-3 h-3 mr-1 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <MetaIcon className="w-3 h-3 mr-1 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                   <span className="truncate">{row.metaLabel}</span>
                 </div>
               </button>

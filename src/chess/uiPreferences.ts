@@ -1,0 +1,77 @@
+export type InterfaceThemeVariant = 'dark' | 'midnight' | 'contrast';
+export type BoardSizeOption = 'compact' | 'standard' | 'large';
+
+export interface ChessiumUiPreferences {
+  interfaceTheme: InterfaceThemeVariant;
+  boardSize: BoardSizeOption;
+  showCoordinates: boolean;
+  notifyGames: boolean;
+  notifyPuzzles: boolean;
+  notifyTournaments: boolean;
+}
+
+const UI_PREFERENCES_KEY = 'chessium.ui_preferences.v1';
+
+export const DEFAULT_UI_PREFERENCES: ChessiumUiPreferences = {
+  interfaceTheme: 'dark',
+  boardSize: 'standard',
+  showCoordinates: true,
+  notifyGames: true,
+  notifyPuzzles: true,
+  notifyTournaments: false,
+};
+
+export function loadUiPreferences(): ChessiumUiPreferences {
+  if (typeof window === 'undefined') return DEFAULT_UI_PREFERENCES;
+  try {
+    const raw = window.localStorage.getItem(UI_PREFERENCES_KEY);
+    if (!raw) return DEFAULT_UI_PREFERENCES;
+    const parsed = JSON.parse(raw) as Partial<ChessiumUiPreferences>;
+    return {
+      interfaceTheme:
+        parsed.interfaceTheme === 'dark' ||
+        parsed.interfaceTheme === 'midnight' ||
+        parsed.interfaceTheme === 'contrast'
+          ? parsed.interfaceTheme
+          : DEFAULT_UI_PREFERENCES.interfaceTheme,
+      boardSize:
+        parsed.boardSize === 'compact' ||
+        parsed.boardSize === 'standard' ||
+        parsed.boardSize === 'large'
+          ? parsed.boardSize
+          : DEFAULT_UI_PREFERENCES.boardSize,
+      showCoordinates:
+        typeof parsed.showCoordinates === 'boolean'
+          ? parsed.showCoordinates
+          : DEFAULT_UI_PREFERENCES.showCoordinates,
+      notifyGames:
+        typeof parsed.notifyGames === 'boolean'
+          ? parsed.notifyGames
+          : DEFAULT_UI_PREFERENCES.notifyGames,
+      notifyPuzzles:
+        typeof parsed.notifyPuzzles === 'boolean'
+          ? parsed.notifyPuzzles
+          : DEFAULT_UI_PREFERENCES.notifyPuzzles,
+      notifyTournaments:
+        typeof parsed.notifyTournaments === 'boolean'
+          ? parsed.notifyTournaments
+          : DEFAULT_UI_PREFERENCES.notifyTournaments,
+    };
+  } catch {
+    return DEFAULT_UI_PREFERENCES;
+  }
+}
+
+export function saveUiPreferences(prefs: ChessiumUiPreferences): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function applyInterfaceTheme(theme: InterfaceThemeVariant): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.dataset.uiTheme = theme;
+}

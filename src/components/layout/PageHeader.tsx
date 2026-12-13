@@ -1,5 +1,5 @@
 import React from 'react';
-import {ChevronRight} from 'lucide-react';
+import {ChevronRight, Home} from 'lucide-react';
 import {Link} from 'react-router-dom';
 
 export interface BreadcrumbItem {
@@ -10,6 +10,7 @@ export interface BreadcrumbItem {
 export interface PageHeaderProps {
   title: string;
   description?: string;
+  icon?: React.ReactNode;
   breadcrumbs?: BreadcrumbItem[];
   action?: React.ReactNode;
   secondaryAction?: React.ReactNode;
@@ -20,6 +21,7 @@ export interface PageHeaderProps {
 export const PageHeader: React.FC<PageHeaderProps> = ({
   title,
   description,
+  icon,
   breadcrumbs,
   action,
   secondaryAction,
@@ -29,14 +31,15 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   const hasRightZone = Boolean(secondaryAction || action || rightContent);
 
   return (
-    <div className={`space-y-1.5 ${className}`}>
+    <div className={`space-y-2 ${className}`}>
       {breadcrumbs && breadcrumbs.length > 0 && (
         <nav aria-label="Хлебные крошки">
-          <ol className="flex flex-wrap items-center gap-1 text-[12px] text-text-muted">
+          <ol className="flex flex-wrap items-center gap-1.5 text-[12px] text-text-muted">
             {breadcrumbs.map((crumb, index) => {
               const isLast = index === breadcrumbs.length - 1;
+              const isRootHome = index === 0 && crumb.to === '/';
               return (
-                <li key={`${crumb.label}-${index}`} className="inline-flex items-center gap-1">
+                <li key={`${crumb.label}-${index}`} className="inline-flex items-center gap-1.5">
                   {index > 0 && (
                     <ChevronRight
                       className="w-3.5 h-3.5 text-text-muted/70 shrink-0"
@@ -47,9 +50,15 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
                   {crumb.to && !isLast ? (
                     <Link
                       to={crumb.to}
-                      className="inline-flex items-center min-h-[24px] py-0.5 -my-0.5 px-1 -mx-1 hover:text-text-primary transition-colors rounded-sm focus-ring"
+                      aria-label={isRootHome ? crumb.label : undefined}
+                      title={isRootHome ? crumb.label : undefined}
+                      className="inline-flex items-center gap-1 min-h-[24px] py-0.5 -my-0.5 px-1 -mx-1 hover:text-text-primary transition-colors rounded-sm focus-ring"
                     >
-                      {crumb.label}
+                      {isRootHome ? (
+                        <Home className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                      ) : (
+                        crumb.label
+                      )}
                     </Link>
                   ) : (
                     <span
@@ -67,11 +76,21 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
       )}
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-h2 text-text-primary">{title}</h1>
-          {description && (
-            <p className="mt-1 text-small text-text-muted max-w-[68ch]">{description}</p>
+        <div className="flex items-start gap-3 min-w-0">
+          {icon && (
+            <span
+              aria-hidden="true"
+              className="mt-0.5 inline-flex items-center justify-center shrink-0"
+            >
+              {icon}
+            </span>
           )}
+          <div className="min-w-0">
+            <h1 className="text-h1 text-text-primary leading-tight">{title}</h1>
+            {description && (
+              <p className="mt-1 text-small text-text-muted max-w-[68ch]">{description}</p>
+            )}
+          </div>
         </div>
 
         {hasRightZone && (

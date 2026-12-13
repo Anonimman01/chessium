@@ -1,9 +1,11 @@
-import React, {useEffect, useMemo, useState} from 'react';
-import {Info} from 'lucide-react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {ArrowDown, ArrowUp, History, Info, Minus, Trophy} from 'lucide-react';
+import {useSearchParams} from 'react-router-dom';
 import {
   LeaderboardRow,
   RATING_PERIOD_OPTIONS,
   RATING_POOLS,
+  RatingHistoryEntry,
   RatingPeriodFilter,
   RatingPool,
   RatingStoreState,
@@ -23,12 +25,13 @@ import {
   RatingProfileCard,
   RatingStatsCard,
 } from '../components/rating';
-import {Tabs} from '../components/ui';
+import {Card, EmptyState, Tabs} from '../components/ui';
 import {useAuth} from '../contexts/AuthContext';
 import {usePlayerProfile} from '../hooks';
 import {supabase} from '../lib/supabase/client';
 import {
   CHESSIUM_RATINGS_UPDATED_EVENT,
+  CLOUD_RATINGS_CACHE_KEY,
   fetchCloudRatingState,
   fetchGlobalLeaderboard,
   flushPendingRatedGames,
@@ -36,6 +39,101 @@ import {
 } from '../lib/supabase/ratingService';
 
 const PAGE_SIZE = 10;
+
+function formatHistoryDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+}
+
+const RatingHistoryListCard: React.FC<{
+  entries: readonly RatingHistoryEntry[];
+  poolLabel: string;
+}> = ({entries, poolLabel}) => {
+  const recent = useMemo(
+    () =>
+      [...entries]
+        .sort((a, b) => Date.parse(b.playedAt) - Date.parse(a.playedAt))
+        .slice(0, 6),
+    [entries]
+  );
+
+  return (
+    <Card
+      as="section"
+      aria-label={`История изменений рейтинга ${poolLabel}`}
+      padding="lg"
+      className="flex flex-col justify-between gap-4"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-[15.5px] font-semibold text-text-primary">
+          История рейтинга
+        </h2>
+        <span className="text-[12px] text-text-muted">{poolLabel}</span>
+      </div>
+
+      {recent.length === 0 ? (
+        <div className="flex-1 flex items-center justify-center py-6">
+          <EmptyState
+            compact
+            icon={<History className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
+            title="История пока пуста"
+            description="После завершения рейтинговых партий здесь появятся все изменения Elo."
+          />
+        </div>
+      ) : (
+        <div className="divide-y divide-border-divider">
+          {recent.map((item) => {
+            const isUp = item.delta > 0;
+            const isDown = item.delta < 0;
+            return (
+              <div
+                key={item.id}
+                className="py-2.5 flex items-center justify-between gap-3 text-[13.5px]"
+              >
+                <div className="flex items-center gap-1.5 min-w-[72px] font-mono font-semibold tabular-nums">
+                  {isUp ? (
+                    <ArrowUp className="w-3.5 h-3.5 text-accent shrink-0" strokeWidth={2.25} aria-hidden="true" />
+                  ) : isDown ? (
+                    <ArrowDown className="w-3.5 h-3.5 text-danger shrink-0" strokeWidth={2.25} aria-hidden="true" />
+                  ) : (
+                    <Minus className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={2} aria-hidden="true" />
+                  )}
+                  <span
+                    className={
+                      isUp
+                        ? 'text-accent-text'
+                        : isDown
+                          ? 'text-[#f08b8b]'
+                          : 'text-text-muted'
+                    }
+                  >
+                    {isUp ? `+${item.delta}` : item.delta}
+                  </span>
+                </div>
+
+                <span
+                  title={`vs ${item.opponentUsername} (${item.opponentRating})`}
+                  className="font-mono font-semibold tabular-nums text-text-primary"
+                >
+                  {item.ratingAfter}
+                </span>
+
+                <span className="font-mono text-[12.5px] text-text-muted tabular-nums text-right">
+                  {formatHistoryDate(item.playedAt)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
+};
 
 export const RatingPage: React.FC = () => {
   const {authStatus, user, isConfigured} = useAuth();
@@ -56,8 +154,26 @@ export const RatingPage: React.FC = () => {
       : createEmptyRatingStore();
   });
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedPoolParam = searchParams.get('pool');
+  const isValidPoolParam = (val: string | null): val is RatingPool =>
+    val === 'bullet' || val === 'blitz' || val === 'rapid' || val === 'classical';
+
   const profile = usePlayerProfile();
-  const [selectedPool, setSelectedPool] = useState<RatingPool>('rapid');
+  const userSelectedPoolRef = useRef(isValidPoolParam(requestedPoolParam));
+  const [selectedPool, setSelectedPool] = useState<RatingPool>(() => {
+    if (isValidPoolParam(requestedPoolParam)) {
+      return requestedPoolParam;
+    }
+    const latestHistory = [...store.history].sort(
+      (a, b) => Date.parse(b.playedAt) - Date.parse(a.playedAt)
+    )[0];
+    if (latestHistory) {
+      return latestHistory.pool;
+    }
+    const active = RATING_POOLS.find((p) => (store.profiles[p.id]?.gamesPlayed ?? 0) > 0);
+    return active?.id ?? 'blitz';
+  });
   const [selectedPeriod, setSelectedPeriod] = useState<RatingPeriodFilter>('all');
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
   const [page, setPage] = useState<number>(1);
@@ -75,7 +191,6 @@ export const RatingPage: React.FC = () => {
   });
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
 
-  // Load personal ratings (cloud for authenticated users, localStorage fallback otherwise)
   useEffect(() => {
     const client = supabase;
     if (isAuthenticated && user && isConfigured && client) {
@@ -113,8 +228,43 @@ export const RatingPage: React.FC = () => {
     );
   }, [isAuthenticated, user, isConfigured, ratingScopeKey]);
 
+  // Automatically select the pool of the most recently played game unless user manually chose a tab
   useEffect(() => {
-    if (!ratingScopeKey || (isAuthenticated && isConfigured)) return;
+    if (isValidPoolParam(requestedPoolParam)) {
+      setSelectedPool(requestedPoolParam);
+      userSelectedPoolRef.current = true;
+      return;
+    }
+    if (userSelectedPoolRef.current) return;
+    const latestHistory = [...store.history].sort(
+      (a, b) => Date.parse(b.playedAt) - Date.parse(a.playedAt)
+    )[0];
+    if (latestHistory) {
+      setSelectedPool(latestHistory.pool);
+      return;
+    }
+    const firstActive = RATING_POOLS.find(
+      (p) => (store.profiles[p.id]?.gamesPlayed ?? 0) > 0
+    );
+    if (firstActive) {
+      setSelectedPool(firstActive.id);
+    }
+  }, [store.history, store.profiles, requestedPoolParam]);
+
+  useEffect(() => {
+    if (isAuthenticated && user && isConfigured) {
+      const handleCloudStorage = (e: StorageEvent) => {
+        if (e.key === CLOUD_RATINGS_CACHE_KEY || e.key === null) {
+          const nextCached = loadCloudRatingCache(user.id);
+          if (nextCached) {
+            setStore(nextCached);
+          }
+        }
+      };
+      window.addEventListener('storage', handleCloudStorage);
+      return () => window.removeEventListener('storage', handleCloudStorage);
+    }
+    if (!ratingScopeKey) return;
     const expectedKey = getRatingStorageKey(ratingScopeKey);
     const handleStorage = (e: StorageEvent) => {
       if (e.key === expectedKey || e.key === null) {
@@ -123,9 +273,8 @@ export const RatingPage: React.FC = () => {
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [ratingScopeKey, isAuthenticated, isConfigured]);
+  }, [ratingScopeKey, isAuthenticated, isConfigured, user]);
 
-  // Load global club leaderboard from Supabase
   useEffect(() => {
     const client = supabase;
     if (!isConfigured || !client) {
@@ -191,15 +340,18 @@ export const RatingPage: React.FC = () => {
   const currentUser = useMemo(
     () => ({
       id: currentPlayerId,
-      username: profile.displayName || profile.username,
-      avatarUrl: profile.avatarUrl,
+      username: profile ? profile.displayName || profile.username : 'Гость',
+      avatarUrl: profile?.avatarUrl ?? null,
     }),
-    [currentPlayerId, profile.displayName, profile.username, profile.avatarUrl]
+    [currentPlayerId, profile]
   );
 
   const localLeaderboardEntries = useMemo(
-    () => buildLocalLeaderboardEntries(store, selectedPool, currentUser),
-    [store, selectedPool, currentUser]
+    () =>
+      profile
+        ? buildLocalLeaderboardEntries(store, selectedPool, currentUser)
+        : [],
+    [profile, store, selectedPool, currentUser]
   );
 
   const leaderboardPage = useMemo(() => {
@@ -226,9 +378,18 @@ export const RatingPage: React.FC = () => {
     return base;
   }, [isConfigured, cloudLeaderboard, localLeaderboardEntries, currentUser.id, page, sortOrder]);
 
+  const currentUserRank = useMemo(() => {
+    const match = leaderboardPage.rows.find((row) => row.isCurrentUser);
+    return match ? `#${match.rank} в клубе` : undefined;
+  }, [leaderboardPage.rows]);
+
   const handlePoolChange = (nextPool: RatingPool) => {
+    userSelectedPoolRef.current = true;
     setSelectedPool(nextPool);
     setPage(1);
+    if (searchParams.has('pool')) {
+      setSearchParams({pool: nextPool}, {replace: true});
+    }
   };
 
   const handlePeriodChange = (nextPeriod: RatingPeriodFilter) => {
@@ -240,36 +401,25 @@ export const RatingPage: React.FC = () => {
     <div className="space-y-5">
       <PageHeader
         title="Рейтинг"
-        description="Онлайн-рейтинг Elo по категориям контроля времени, история изменений и глобальная таблица клуба Chessium."
+        description="Ваша статистика и рейтинг Elo"
+        icon={
+          <span className="w-9 h-9 rounded-subcard bg-gold/10 border border-gold/30 flex items-center justify-center text-gold">
+            <Trophy className="w-5 h-5" strokeWidth={1.9} />
+          </span>
+        }
         breadcrumbs={[{label: 'Главная', to: '/'}, {label: 'Рейтинг'}]}
+        rightContent={
+          <Tabs
+            items={RATING_PERIOD_OPTIONS}
+            value={selectedPeriod}
+            onChange={handlePeriodChange}
+            ariaLabel="Период статистики"
+            variant="segmented"
+          />
+        }
       />
 
-      {!isConfigured && (
-        <div
-          role="status"
-          className="flex items-start gap-2.5 rounded-subcard bg-sidebar border border-border-subtle px-3.5 py-2.5 text-[12.5px] text-text-muted leading-relaxed"
-        >
-          <Info className="w-4 h-4 text-info shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
-          <p>
-            Облачная база не подключена — отображается локальный профиль этого браузера.
-          </p>
-        </div>
-      )}
-
-      {isConfigured && !isAuthenticated && authStatus !== 'loading' && (
-        <div
-          role="status"
-          className="flex items-start gap-2.5 rounded-subcard bg-sidebar border border-border-subtle px-3.5 py-2.5 text-[12.5px] text-text-muted leading-relaxed"
-        >
-          <Info className="w-4 h-4 text-info shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
-          <p>
-            Войдите в аккаунт Chessium, чтобы ваш онлайн-рейтинг Elo автоматически
-            начислялся после партий и отображался в глобальной таблице лидеров.
-          </p>
-        </div>
-      )}
-
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs
           items={RATING_POOLS.map(({id, label}) => ({
             id,
@@ -281,19 +431,20 @@ export const RatingPage: React.FC = () => {
           ariaLabel="Категории рейтинга"
         />
 
-        <Tabs
-          items={RATING_PERIOD_OPTIONS}
-          value={selectedPeriod}
-          onChange={handlePeriodChange}
-          ariaLabel="Период статистики"
-          variant="segmented"
-        />
+        {!isConfigured && (
+          <span className="inline-flex items-center gap-1.5 text-[12px] text-text-muted">
+            <Info className="w-3.5 h-3.5 text-info shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            Локальный профиль браузера
+          </span>
+        )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)] gap-4 items-stretch">
+      {/* Top Bento Row: Profile Elo Card + Area Chart */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)] gap-4 items-stretch">
         <RatingProfileCard
-          username={currentUser.username}
-          avatarUrl={currentUser.avatarUrl}
+          hasProfile={Boolean(profile)}
+          username={profile ? currentUser.username : null}
+          avatarUrl={profile ? currentUser.avatarUrl : null}
           pool={selectedPool}
           period={selectedPeriod}
           hasRating={stats.hasRating}
@@ -301,8 +452,15 @@ export const RatingPage: React.FC = () => {
           peakRating={stats.peakRating}
           periodDelta={stats.periodDelta}
           gamesPlayed={stats.gamesPlayed}
+          isOnline={isAuthenticated}
+          rankLabel={currentUserRank}
         />
 
+        <RatingHistoryChart entries={filteredHistory} poolLabel={poolLabel} />
+      </div>
+
+      {/* Bottom Bento Row: 3x2 Stats Grid + Rating History Feed */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.85fr)] gap-4 items-stretch">
         <RatingStatsCard
           wins={stats.wins}
           losses={stats.losses}
@@ -311,10 +469,11 @@ export const RatingPage: React.FC = () => {
           winRate={stats.winRate}
           currentWinStreak={stats.currentWinStreak}
           bestWinStreak={stats.bestWinStreak}
+          peakRating={stats.peakRating}
         />
-      </div>
 
-      <RatingHistoryChart entries={filteredHistory} poolLabel={poolLabel} />
+        <RatingHistoryListCard entries={filteredHistory} poolLabel={poolLabel} />
+      </div>
 
       <LeaderboardTable
         poolLabel={poolLabel}

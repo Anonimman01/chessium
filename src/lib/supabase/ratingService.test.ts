@@ -222,3 +222,52 @@ test('fetchCloudRatingState returns empty store cleanly when user has no ratings
     assert.deepEqual(res.state.profiles, {});
   }
 });
+
+test('fetchCloudRatingState reconstructs missing player_ratings profile from rating_history', async () => {
+  const storage = createMemoryStorage();
+  const userId = '550e8400-e29b-41d4-a716-446655440000';
+  const mockClient = {
+    from: (table: string) => ({
+      select: () => ({
+        eq: () =>
+          table === 'rating_history'
+            ? {
+                order: () => ({
+                  limit: async () => ({
+                    data: [
+                      {
+                        id: 'rh-1',
+                        user_id: userId,
+                        game_id: 'ROOM9:2026-12-13T10:00:00.000Z',
+                        pool: 'blitz',
+                        played_at: '2026-12-13T10:05:00.000Z',
+                        rating_before: 1200,
+                        rating_after: 1216,
+                        delta: 16,
+                        result: 'win',
+                        opponent_id: '660e8400-e29b-41d4-a716-446655440001',
+                        opponent_username: 'Opponent',
+                        opponent_rating: 1200,
+                      },
+                    ],
+                    error: null,
+                  }),
+                }),
+              }
+            : {
+                then: (resolve: (val: {data: unknown[]; error: null}) => void) =>
+                  resolve({data: [], error: null}),
+              },
+      }),
+    }),
+  } as unknown as SupabaseClient<Database>;
+
+  const res = await fetchCloudRatingState(mockClient, userId, storage);
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.state.profiles.blitz?.currentRating, 1216);
+    assert.equal(res.state.profiles.blitz?.wins, 1);
+    assert.equal(res.state.profiles.blitz?.gamesPlayed, 1);
+    assert.equal(res.state.history.length, 1);
+  }
+});

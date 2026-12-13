@@ -402,6 +402,27 @@ export interface Database {
         };
         Relationships: [];
       };
+      devteam_updates: {
+        Row: {
+          id: string;
+          body: string;
+          author_id: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          body: string;
+          author_id?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          body?: string;
+          author_id?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -524,3 +545,4 @@ export type PuzzleAttemptRow = Database['public']['Tables']['puzzle_attempts']['
 export type PuzzleStatsRow = Database['public']['Tables']['puzzle_stats']['Row'];
 export type PlayerRatingRow = Database['public']['Tables']['player_ratings']['Row'];
 export type RatingHistoryRow = Database['public']['Tables']['rating_history']['Row'];
+export type DevTeamUpdateRow = Database['public']['Tables']['devteam_updates']['Row'];

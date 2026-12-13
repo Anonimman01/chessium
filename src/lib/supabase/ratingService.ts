@@ -303,6 +303,79 @@ function isNonRetryableRatingError(error: unknown): boolean {
   );
 }
 
+function reconcileRatingProfilesFromHistory(
+  baseProfiles: RatingStoreState['profiles'],
+  history: readonly RatingHistoryEntry[]
+): RatingStoreState['profiles'] {
+  const next: RatingStoreState['profiles'] = {...baseProfiles};
+  const grouped = new Map<RatingPool, RatingHistoryEntry[]>();
+
+  for (const entry of history) {
+    if (!VALID_POOLS.has(entry.pool)) continue;
+    const list = grouped.get(entry.pool) ?? [];
+    list.push(entry);
+    grouped.set(entry.pool, list);
+  }
+
+  for (const [pool, entries] of grouped.entries()) {
+    const existing = next[pool];
+    const sorted = [...entries].sort(
+      (a, b) => Date.parse(a.playedAt) - Date.parse(b.playedAt)
+    );
+    if (existing && existing.gamesPlayed >= sorted.length) {
+      continue;
+    }
+
+    const first = sorted[0];
+    const last = sorted[sorted.length - 1];
+    let wins = 0;
+    let draws = 0;
+    let losses = 0;
+    let currentWinStreak = 0;
+    let bestWinStreak = 0;
+    let peakRating = existing?.initialRating ?? first.ratingBefore;
+
+    for (const item of sorted) {
+      if (item.result === 'win') {
+        wins += 1;
+        currentWinStreak += 1;
+        if (currentWinStreak > bestWinStreak) {
+          bestWinStreak = currentWinStreak;
+        }
+      } else {
+        currentWinStreak = 0;
+        if (item.result === 'draw') {
+          draws += 1;
+        } else {
+          losses += 1;
+        }
+      }
+      if (item.ratingAfter > peakRating) {
+        peakRating = item.ratingAfter;
+      }
+      if (item.ratingBefore > peakRating) {
+        peakRating = item.ratingBefore;
+      }
+    }
+
+    next[pool] = {
+      pool,
+      currentRating: last.ratingAfter,
+      initialRating: existing?.initialRating ?? DEFAULT_RATING_CONFIG.initialRating,
+      peakRating: Math.max(peakRating, existing?.peakRating ?? 0),
+      wins,
+      losses,
+      draws,
+      gamesPlayed: sorted.length,
+      currentWinStreak,
+      bestWinStreak: Math.max(bestWinStreak, existing?.bestWinStreak ?? 0),
+      lastUpdatedAt: last.playedAt,
+    };
+  }
+
+  return next;
+}
+
 export async function fetchCloudRatingState(
   client: SupabaseClient<Database>,
   userId: string,
@@ -335,16 +408,18 @@ export async function fetchCloudRatingState(
     };
   }
 
-  const profiles: RatingStoreState['profiles'] = {};
+  const baseProfiles: RatingStoreState['profiles'] = {};
   for (const row of ratingsRes.data ?? []) {
     if (VALID_POOLS.has(row.pool)) {
-      profiles[row.pool] = mapPlayerRatingRowToProfile(row);
+      baseProfiles[row.pool] = mapPlayerRatingRowToProfile(row);
     }
   }
 
   const history = [...(historyRes.data ?? [])]
     .reverse()
     .map(mapRatingHistoryRowToEntry);
+
+  const profiles = reconcileRatingProfilesFromHistory(baseProfiles, history);
 
   const state: RatingStoreState = {
     profiles,

@@ -257,8 +257,8 @@ export function filterHistoryByPoolAndPeriod(
     return byPool;
   }
 
-  const windowMs =
-    period === '7d' ? 7 * 24 * 60 * 60 * 1000 : 30 * 24 * 60 * 60 * 1000;
+  const days = period === '7d' ? 7 : period === '30d' ? 30 : 90;
+  const windowMs = days * 24 * 60 * 60 * 1000;
   const threshold = nowMs - windowMs;
 
   return byPool.filter((item) => {
