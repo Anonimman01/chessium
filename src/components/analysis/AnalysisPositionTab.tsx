@@ -1,22 +1,41 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Check, Copy, Cpu, RotateCcw, ShieldAlert} from 'lucide-react';
+import {Check, Copy, Cpu, RotateCcw, ShieldAlert, Zap} from 'lucide-react';
 import {
+  ActiveEngineBackend,
   AnalysisEngineSlot,
+  EngineSourceMode,
   STANDARD_INITIAL_FEN,
   parseFenPosition,
   validateFenString,
 } from '../../chess';
+import type {ServerQueuePrompt} from '../../hooks';
 import {Button, Input} from '../ui';
 
 export interface AnalysisPositionTabProps {
   activeFen: string;
   engineSlot: AnalysisEngineSlot;
+  engineSource?: ActiveEngineBackend;
+  engineDepth?: number | null;
+  engineMode?: EngineSourceMode;
+  hasRemoteServer?: boolean;
+  isEvaluating?: boolean;
+  queuePrompt?: ServerQueuePrompt | null;
+  onChangeEngineMode?: (mode: EngineSourceMode) => void;
+  onSwitchToFasterWasm?: () => void;
   onLoadFen: (fen: string) => {ok: true} | {ok: false; error: string};
 }
 
 export const AnalysisPositionTab: React.FC<AnalysisPositionTabProps> = ({
   activeFen,
   engineSlot,
+  engineSource = 'wasm',
+  engineDepth = null,
+  engineMode = 'auto',
+  hasRemoteServer = false,
+  isEvaluating = false,
+  queuePrompt = null,
+  onChangeEngineMode,
+  onSwitchToFasterWasm,
   onLoadFen,
 }) => {
   const [fenDraft, setFenDraft] = useState(activeFen);
@@ -80,6 +99,13 @@ export const AnalysisPositionTab: React.FC<AnalysisPositionTabProps> = ({
         : positionInfo.inCheck
           ? 'Шах'
           : 'Позиция активна';
+
+  const activeEngineLabel =
+    engineSource === 'server'
+      ? 'Stockfish Сервер'
+      : engineSource === 'wasm'
+        ? 'Stockfish 19 WASM'
+        : 'Базовый предпросмотр';
 
   return (
     <div role="region" aria-label="Позиция и FEN" className="space-y-4">
@@ -165,21 +191,75 @@ export const AnalysisPositionTab: React.FC<AnalysisPositionTabProps> = ({
         </div>
       </form>
 
-      {/* Future Stockfish Integration Slot (No synthetic evaluations) */}
+      {/* Active Stockfish WASM / Server Hybrid Controls */}
       <div className="pt-3 border-t border-border-divider">
-        <div className="rounded-subcard bg-sidebar border border-border-subtle p-3 space-y-1.5">
+        <div className="rounded-subcard bg-sidebar border border-border-subtle p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[12.5px] font-medium text-text-secondary">
-              <Cpu className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
-              <span>Анализ движком Stockfish</span>
+            <div className="flex items-center gap-2 text-[12.5px] font-medium text-text-primary">
+              <Cpu className="w-3.5 h-3.5 text-accent-text shrink-0" strokeWidth={1.75} aria-hidden="true" />
+              <span>{activeEngineLabel}</span>
             </div>
-            <span className="text-[11.5px] text-text-muted">Будущая функция</span>
+            <span className="text-[11.5px] font-mono text-text-muted tabular-nums">
+              {isEvaluating
+                ? 'Считает...'
+                : engineDepth !== null && engineDepth > 0
+                  ? `Глубина ${engineDepth}`
+                  : `Полуход ${engineSlot.selectedPly}`}
+            </span>
           </div>
+
+          {hasRemoteServer && onChangeEngineMode && (
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  {id: 'auto', label: 'Авто'},
+                  {id: 'server', label: 'Сервер'},
+                  {id: 'wasm', label: 'WASM'},
+                ] as Array<{id: EngineSourceMode; label: string}>
+              ).map((opt) => {
+                const selected = engineMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => onChangeEngineMode(opt.id)}
+                    className={`h-[30px] rounded-control border text-[11.5px] font-medium transition-colors cursor-pointer focus-ring ${
+                      selected
+                        ? 'bg-accent-surface border-border-accent text-accent-text'
+                        : 'bg-elevated border-border-subtle text-text-secondary hover:text-text-primary'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <p className="text-[12px] text-text-muted leading-relaxed">
-            Движок Stockfish ещё не подключён. Текущая позиция (ход{' '}
-            {positionInfo.turn === 'w' ? 'белых' : 'чёрных'}, полуход {engineSlot.selectedPly})
-            подготовлена для последующей оценки.
+            {hasRemoteServer
+              ? 'При высокой нагрузке и очереди на сервере можно в один клик переключиться на локальный Stockfish WASM в браузере.'
+              : 'Движок Stockfish 19 WASM работает локально в браузере без очереди на сервере.'}
           </p>
+
+          {queuePrompt && onSwitchToFasterWasm && (
+            <div className="rounded-control bg-elevated border border-gold/35 p-2.5 space-y-2">
+              <div className="text-[12px] text-gold font-medium">
+                Сервер нагружен (в очереди {queuePrompt.queueLength}, ~{queuePrompt.estimatedWaitSeconds} сек.)
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                fullWidth
+                onClick={onSwitchToFasterWasm}
+                leftIcon={<Zap className="w-3.5 h-3.5" strokeWidth={2} />}
+              >
+                Хотите анализ быстрее? Запустить WASM
+              </Button>
+            </div>
+          )}
+
           {!validation.valid && (
             <div className="flex items-center gap-1.5 text-[12px] text-[#f08b8b]">
               <ShieldAlert className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />

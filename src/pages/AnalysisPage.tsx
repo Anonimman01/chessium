@@ -9,6 +9,7 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  Cpu,
   Download,
   FileText,
   Info,
@@ -18,6 +19,8 @@ import {
   SlidersHorizontal,
   Trophy,
   Upload,
+  X,
+  Zap,
 } from 'lucide-react';
 import {useSearchParams} from 'react-router-dom';
 import {
@@ -76,7 +79,7 @@ import {
 import {ChessBoard, ChessMovePayload} from '../components/chess';
 import {Button, Tabs} from '../components/ui';
 import {useAuth} from '../contexts/AuthContext';
-import {useChessiumSettings} from '../hooks';
+import {useChessiumSettings, useHybridStockfishAnalysis} from '../hooks';
 import {
   deleteCloudSavedAnalysis,
   enqueueAnalysisOp,
@@ -152,6 +155,7 @@ function resolveAnalysisFromUrl(
         );
   const previousSession = loadLastAnalysisSession(scopeKey);
   const savedParam = searchParams.get('saved');
+  const sourceParam = searchParams.get('source');
 
   if (savedParam) {
     const savedEntry = savedAnalyses.find((entry) => entry.id === savedParam);
@@ -163,6 +167,15 @@ function resolveAnalysisFromUrl(
         panelView: 'workspace',
       };
     }
+  }
+
+  if (sourceParam === 'last' && previousSession) {
+    return {
+      previousSession,
+      savedAnalyses,
+      session: previousSession,
+      panelView: 'workspace',
+    };
   }
 
   return {
@@ -339,13 +352,41 @@ export const AnalysisPage: React.FC = () => {
   const positionInfo = useMemo(() => parseFenPosition(activeFen), [activeFen]);
   const engineSlot = useMemo(() => buildEngineSlotPlaceholder(session), [session]);
 
-  const evaluation = useMemo(() => {
-    const targetFen =
+  const targetEvalFen = useMemo(
+    () =>
       panelView === 'setup'
         ? buildSetupFen(setupPieces, setupTurn, setupCastling)
-        : activeFen;
-    return evaluatePosition(targetFen);
-  }, [panelView, setupPieces, setupTurn, setupCastling, activeFen]);
+        : activeFen,
+    [panelView, setupPieces, setupTurn, setupCastling, activeFen]
+  );
+
+  const gameIdentityKey = useMemo(
+    () =>
+      `${session.source}|${session.initialFen}|${session.moves.length}|${session.moves[0]?.san ?? ''}|${session.moves[session.moves.length - 1]?.san ?? ''}`,
+    [session.source, session.initialFen, session.moves]
+  );
+
+  const {
+    evaluation,
+    engineDepth,
+    engineSource,
+    isEvaluatingPosition,
+    engineMode,
+    setEngineMode,
+    hasRemoteServer,
+    queuePrompt,
+    engineError,
+    gameAnalysisProgress,
+    gameReport,
+    runFullGameAnalysis,
+    cancelGameAnalysis,
+    switchToFasterWasm,
+  } = useHybridStockfishAnalysis(targetEvalFen, gameIdentityKey);
+
+  const currentMoveAnalysis =
+    !activeVariation && session.currentPly > 0 && gameReport
+      ? gameReport.byPly[session.currentPly] ?? null
+      : null;
 
   const activeOpening = useMemo(() => {
     if (activeVariation) {
@@ -980,7 +1021,7 @@ export const AnalysisPage: React.FC = () => {
 
               {/* Compact Live Evaluation & Opening Strip */}
               {showEvalBar && (
-                <div className="px-3.5 py-2.5 border-b border-border-divider bg-sidebar/35 space-y-1.5 shrink-0">
+                <div className="px-3.5 py-2.5 border-b border-border-divider bg-sidebar/35 space-y-2 shrink-0">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <span
@@ -1000,11 +1041,145 @@ export const AnalysisPage: React.FC = () => {
                             : 'Разбор позиции'}
                       </span>
                     </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] bg-elevated border border-border-subtle text-[10.5px] font-mono text-text-muted tabular-nums">
+                        <Cpu className="w-3 h-3 text-accent-text" strokeWidth={1.75} aria-hidden="true" />
+                        <span>
+                          {engineSource === 'server'
+                            ? 'Сервер'
+                            : engineSource === 'wasm'
+                              ? 'SF 19'
+                              : '...'}
+                          {engineDepth !== null && engineDepth > 0 ? ` d${engineDepth}` : ''}
+                        </span>
+                      </span>
+
+                      {session.moves.length > 0 && !gameAnalysisProgress.running && (
+                        <button
+                          type="button"
+                          onClick={() => void runFullGameAnalysis(session.initialFen, session.moves)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] bg-accent-surface hover:bg-accent-surface-hover border border-border-accent text-[11px] font-medium text-accent-text cursor-pointer transition-colors whitespace-nowrap focus-ring"
+                        >
+                          <BarChart2 className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />
+                          <span>{gameReport ? 'Повторить' : 'Разбор партии'}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
+
+                  {gameAnalysisProgress.running && (
+                    <div className="rounded-control bg-elevated border border-border-subtle px-2.5 py-2 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                        <span className="text-text-secondary font-medium">
+                          {gameAnalysisProgress.source === 'server'
+                            ? 'Серверный анализ партии...'
+                            : 'Анализ Stockfish WASM...'}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-text-muted tabular-nums">
+                            {gameAnalysisProgress.completed}/{gameAnalysisProgress.total}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={cancelGameAnalysis}
+                            aria-label="Остановить анализ партии"
+                            className="text-text-muted hover:text-text-primary cursor-pointer rounded-sm focus-ring"
+                          >
+                            <X className="w-3.5 h-3.5" strokeWidth={2} />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-sidebar overflow-hidden">
+                        <div
+                          className="h-full bg-accent transition-[width] duration-150"
+                          style={{
+                            width: `${
+                              gameAnalysisProgress.total > 0
+                                ? Math.round(
+                                    (gameAnalysisProgress.completed /
+                                      gameAnalysisProgress.total) *
+                                      100
+                                  )
+                                : 0
+                            }%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {queuePrompt && (
+                    <div
+                      role="status"
+                      className="rounded-control bg-elevated border border-gold/40 px-2.5 py-2 flex flex-col gap-2"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[12px]">
+                        <span className="text-gold font-medium">
+                          Сервер нагружен (в очереди {queuePrompt.queueLength}, ~
+                          {queuePrompt.estimatedWaitSeconds} сек.)
+                        </span>
+                      </div>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        fullWidth
+                        onClick={switchToFasterWasm}
+                        leftIcon={<Zap className="w-3.5 h-3.5" strokeWidth={2} />}
+                      >
+                        Хотите анализ быстрее? Запустить WASM Stockfish
+                      </Button>
+                    </div>
+                  )}
+
+                  {engineError && (
+                    <div className="text-[11.5px] text-[#f08b8b]">{engineError}</div>
+                  )}
+
+                  {gameReport && !gameAnalysisProgress.running && (
+                    <div className="rounded-control bg-elevated/80 border border-border-subtle px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                      <div className="flex items-center gap-2 tabular-nums">
+                        <span className="text-text-secondary">Точность:</span>
+                        <span className="font-mono font-semibold text-text-primary">
+                          Б {gameReport.whiteAccuracy}%
+                        </span>
+                        <span className="text-text-muted">·</span>
+                        <span className="font-mono font-semibold text-text-primary">
+                          Ч {gameReport.blackAccuracy}%
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 font-mono tabular-nums text-[11px]">
+                        <span className="text-gold" title="Неточности">
+                          ?! {gameReport.counts.w.inaccuracy + gameReport.counts.b.inaccuracy}
+                        </span>
+                        <span className="text-[#e59454]" title="Ошибки">
+                          ? {gameReport.counts.w.mistake + gameReport.counts.b.mistake}
+                        </span>
+                        <span className="text-[#f08b8b]" title="Зевки">
+                          ?? {gameReport.counts.w.blunder + gameReport.counts.b.blunder}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {currentMoveAnalysis &&
+                    currentMoveAnalysis.classification !== 'best' &&
+                    currentMoveAnalysis.classification !== 'good' &&
+                    currentMoveAnalysis.bestMoveSan && (
+                      <div className="text-[11.5px] text-text-secondary">
+                        Ход <span className="font-mono font-semibold text-text-primary">{currentMoveAnalysis.san}</span>
+                        {' · '}лучше было{' '}
+                        <span className="font-mono font-semibold text-accent-text">
+                          {currentMoveAnalysis.bestMoveSan}
+                        </span>
+                      </div>
+                    )}
 
                   {evaluation.topLines.length > 0 && (
                     <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                      <span className="text-[11px] text-text-muted shrink-0">Лучшие:</span>
+                      <span className="text-[11px] text-text-muted shrink-0">
+                        {isEvaluatingPosition ? 'Ищет:' : 'Лучшие:'}
+                      </span>
                       {evaluation.topLines.map((line, idx) => (
                         <button
                           key={`${line.san}-${idx}`}
@@ -1047,6 +1222,7 @@ export const AnalysisPage: React.FC = () => {
                     variations={session.variations}
                     activeVariationId={session.activeVariationId}
                     isCustomFenSource={session.source === 'fen'}
+                    moveAnalyses={gameReport?.byPly}
                     onSelectPly={(ply) => setSession((prev) => goToAnalysisPly(prev, ply))}
                     onReturnToMainLine={() =>
                       setSession((prev) => returnToMainLine(prev))
@@ -1086,6 +1262,14 @@ export const AnalysisPage: React.FC = () => {
                     <AnalysisPositionTab
                       activeFen={activeFen}
                       engineSlot={engineSlot}
+                      engineSource={engineSource}
+                      engineDepth={engineDepth}
+                      engineMode={engineMode}
+                      hasRemoteServer={hasRemoteServer}
+                      isEvaluating={isEvaluatingPosition}
+                      queuePrompt={queuePrompt}
+                      onChangeEngineMode={setEngineMode}
+                      onSwitchToFasterWasm={switchToFasterWasm}
                       onLoadFen={handleLoadFen}
                     />
                   </div>

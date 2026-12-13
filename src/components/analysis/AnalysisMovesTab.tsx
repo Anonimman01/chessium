@@ -2,10 +2,32 @@ import React, {useEffect, useMemo, useRef} from 'react';
 import {FileText, GitBranch, Upload, X} from 'lucide-react';
 import {
   AnalysisVariation,
+  GameMoveAnalysis,
+  MoveClassification,
   MoveRecord,
   formatVariationMoveLabel,
 } from '../../chess';
 import {Button, EmptyState} from '../ui';
+
+const MOVE_BADGE_MAP: Partial<
+  Record<MoveClassification, {symbol: string; title: string; className: string}>
+> = {
+  inaccuracy: {
+    symbol: '?!',
+    title: 'Неточность',
+    className: 'text-gold',
+  },
+  mistake: {
+    symbol: '?',
+    title: 'Ошибка',
+    className: 'text-[#e59454]',
+  },
+  blunder: {
+    symbol: '??',
+    title: 'Зевок',
+    className: 'text-[#f08b8b]',
+  },
+};
 
 export interface AnalysisMovesTabProps {
   moves: MoveRecord[];
@@ -13,6 +35,7 @@ export interface AnalysisMovesTabProps {
   variations: AnalysisVariation[];
   activeVariationId: string | null;
   isCustomFenSource: boolean;
+  moveAnalyses?: Record<number, GameMoveAnalysis>;
   onSelectPly: (ply: number) => void;
   onReturnToMainLine: () => void;
   onSelectVariation: (variationId: string) => void;
@@ -34,6 +57,7 @@ export const AnalysisMovesTab: React.FC<AnalysisMovesTabProps> = ({
   variations,
   activeVariationId,
   isCustomFenSource,
+  moveAnalyses,
   onSelectPly,
   onReturnToMainLine,
   onSelectVariation,
@@ -165,59 +189,85 @@ export const AnalysisMovesTab: React.FC<AnalysisMovesTabProps> = ({
               </span>
 
               {pair.white ? (
-                <button
-                  ref={
-                    !hasVariationActive && pair.white.ply === currentPly
-                      ? activeButtonRef
-                      : undefined
-                  }
-                  type="button"
-                  data-analysis-ply={pair.white.ply}
-                  aria-current={
-                    !hasVariationActive && pair.white.ply === currentPly
-                      ? 'step'
-                      : undefined
-                  }
-                  onClick={() => onSelectPly(pair.white!.ply)}
-                  className={`text-left px-2.5 py-1 rounded-control cursor-pointer transition-colors focus-ring ${
-                    !hasVariationActive && pair.white.ply === currentPly
-                      ? 'bg-accent-surface text-accent-text font-semibold'
-                      : activeVariation && pair.white.ply === activeVariation.basePly
-                        ? 'bg-elevated text-text-primary font-medium border border-border-strong'
-                        : 'text-text-primary hover:bg-elevated'
-                  }`}
-                >
-                  {pair.white.san}
-                </button>
+                (() => {
+                  const whiteBadge =
+                    moveAnalyses?.[pair.white.ply] &&
+                    MOVE_BADGE_MAP[moveAnalyses[pair.white.ply].classification];
+                  return (
+                    <button
+                      ref={
+                        !hasVariationActive && pair.white.ply === currentPly
+                          ? activeButtonRef
+                          : undefined
+                      }
+                      type="button"
+                      data-analysis-ply={pair.white.ply}
+                      aria-current={
+                        !hasVariationActive && pair.white.ply === currentPly
+                          ? 'step'
+                          : undefined
+                      }
+                      title={whiteBadge?.title}
+                      onClick={() => onSelectPly(pair.white!.ply)}
+                      className={`text-left px-2.5 py-1 rounded-control cursor-pointer transition-colors focus-ring flex items-center justify-between gap-1 ${
+                        !hasVariationActive && pair.white.ply === currentPly
+                          ? 'bg-accent-surface text-accent-text font-semibold'
+                          : activeVariation && pair.white.ply === activeVariation.basePly
+                            ? 'bg-elevated text-text-primary font-medium border border-border-strong'
+                            : 'text-text-primary hover:bg-elevated'
+                      }`}
+                    >
+                      <span>{pair.white.san}</span>
+                      {whiteBadge && (
+                        <span className={`text-[11px] font-bold ${whiteBadge.className}`}>
+                          {whiteBadge.symbol}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })()
               ) : (
                 <span className="px-2.5 py-1 text-text-muted select-none">...</span>
               )}
 
               {pair.black ? (
-                <button
-                  ref={
-                    !hasVariationActive && pair.black.ply === currentPly
-                      ? activeButtonRef
-                      : undefined
-                  }
-                  type="button"
-                  data-analysis-ply={pair.black.ply}
-                  aria-current={
-                    !hasVariationActive && pair.black.ply === currentPly
-                      ? 'step'
-                      : undefined
-                  }
-                  onClick={() => onSelectPly(pair.black!.ply)}
-                  className={`text-left px-2.5 py-1 rounded-control cursor-pointer transition-colors focus-ring ${
-                    !hasVariationActive && pair.black.ply === currentPly
-                      ? 'bg-accent-surface text-accent-text font-semibold'
-                      : activeVariation && pair.black.ply === activeVariation.basePly
-                        ? 'bg-elevated text-text-primary font-medium border border-border-strong'
-                        : 'text-text-secondary hover:bg-elevated'
-                  }`}
-                >
-                  {pair.black.san}
-                </button>
+                (() => {
+                  const blackBadge =
+                    moveAnalyses?.[pair.black.ply] &&
+                    MOVE_BADGE_MAP[moveAnalyses[pair.black.ply].classification];
+                  return (
+                    <button
+                      ref={
+                        !hasVariationActive && pair.black.ply === currentPly
+                          ? activeButtonRef
+                          : undefined
+                      }
+                      type="button"
+                      data-analysis-ply={pair.black.ply}
+                      aria-current={
+                        !hasVariationActive && pair.black.ply === currentPly
+                          ? 'step'
+                          : undefined
+                      }
+                      title={blackBadge?.title}
+                      onClick={() => onSelectPly(pair.black!.ply)}
+                      className={`text-left px-2.5 py-1 rounded-control cursor-pointer transition-colors focus-ring flex items-center justify-between gap-1 ${
+                        !hasVariationActive && pair.black.ply === currentPly
+                          ? 'bg-accent-surface text-accent-text font-semibold'
+                          : activeVariation && pair.black.ply === activeVariation.basePly
+                            ? 'bg-elevated text-text-primary font-medium border border-border-strong'
+                            : 'text-text-secondary hover:bg-elevated'
+                      }`}
+                    >
+                      <span>{pair.black.san}</span>
+                      {blackBadge && (
+                        <span className={`text-[11px] font-bold ${blackBadge.className}`}>
+                          {blackBadge.symbol}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })()
               ) : (
                 <span />
               )}

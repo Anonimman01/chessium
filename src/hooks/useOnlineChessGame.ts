@@ -1,0 +1,747 @@
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {
+  BoardOrientation,
+  ChessGameState,
+  PieceColor,
+  STANDARD_INITIAL_FEN,
+  computeLiveClock,
+  isTerminalStatus,
+  loadRatingStore,
+  loadSettings,
+} from '../chess';
+import {ChessMovePayload, LastMoveHighlight} from '../components/chess';
+import {useAuth} from '../contexts/AuthContext';
+import {playChessSound} from '../utils/chessAudio';
+import {useChessiumSettings} from './useChessiumSettings';
+import {PreferredColor} from './useLocalChessGame';
+import {usePlayerProfile} from './usePlayerProfile';
+
+export type OnlineConnectionStatus =
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'disconnected';
+
+export type OnlineMatchPhase =
+  | 'lobby'
+  | 'searching'
+  | 'waiting_friend'
+  | 'playing'
+  | 'finished';
+
+export interface OnlineLobbyStats {
+  onlinePlayers: number;
+  activeGames: number;
+  queuedPlayers: number;
+}
+
+export interface RoomTimeControlRequest {
+  presetId?: string;
+  customMinutes?: number;
+  customIncrement?: number;
+}
+
+interface StoredRoomSession {
+  roomId: string;
+  playerToken: string;
+}
+
+const CLIENT_ID_STORAGE_KEY = 'chessium.online_client_id.v1';
+const ROOM_SESSION_STORAGE_KEY = 'chessium.online_room.v1';
+
+function getOrCreateTabClientId(): string {
+  if (typeof window === 'undefined') return 'ssr-guest';
+  try {
+    const existing = window.sessionStorage.getItem(CLIENT_ID_STORAGE_KEY);
+    if (existing) return existing;
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `guest-${crypto.randomUUID()}`
+        : `guest-${Math.random().toString(36).slice(2, 10)}-${Date.now()}`;
+    window.sessionStorage.setItem(CLIENT_ID_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return `guest-${Date.now()}`;
+  }
+}
+
+function loadStoredRoomSession(): StoredRoomSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(ROOM_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredRoomSession>;
+    if (
+      typeof parsed.roomId === 'string' &&
+      parsed.roomId.trim() &&
+      typeof parsed.playerToken === 'string' &&
+      parsed.playerToken.trim()
+    ) {
+      return {
+        roomId: parsed.roomId.trim().toUpperCase(),
+        playerToken: parsed.playerToken.trim(),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredRoomSession(session: StoredRoomSession | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!session) {
+      window.sessionStorage.removeItem(ROOM_SESSION_STORAGE_KEY);
+      return;
+    }
+    window.sessionStorage.setItem(ROOM_SESSION_STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function resolveGameServerWsUrl(): string {
+  const configured = (import.meta.env.VITE_GAME_SERVER_URL ?? '').trim();
+  if (configured) {
+    let normalized = configured;
+    if (normalized.startsWith('https://')) {
+      normalized = `wss://${normalized.slice('https://'.length)}`;
+    } else if (normalized.startsWith('http://')) {
+      normalized = `ws://${normalized.slice('http://'.length)}`;
+    } else if (!normalized.startsWith('ws://') && !normalized.startsWith('wss://')) {
+      const isLocal =
+        normalized.startsWith('localhost') || normalized.startsWith('127.0.0.1');
+      normalized = `${isLocal ? 'ws://' : 'wss://'}${normalized}`;
+    }
+
+    try {
+      const parsed = new URL(normalized);
+      if (parsed.pathname === '/' || parsed.pathname === '') {
+        parsed.pathname = '/ws';
+      }
+      return parsed.toString();
+    } catch {
+      return normalized.endsWith('/ws')
+        ? normalized
+        : `${normalized.replace(/\/+$/, '')}/ws`;
+    }
+  }
+
+  if (typeof window === 'undefined') return 'ws://localhost:3000/ws';
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}/ws`;
+}
+
+export function useOnlineChessGame(initialRoomCode: string | null) {
+  const {authStatus, user} = useAuth();
+  const profile = usePlayerProfile();
+  const {settings, updateSetting} = useChessiumSettings();
+
+  const soundEnabled = settings.soundEnabled;
+  const setSoundEnabled = useCallback(
+    (nextOrUpdater: boolean | ((prev: boolean) => boolean)) => {
+      const current = loadSettings().soundEnabled;
+      const next =
+        typeof nextOrUpdater === 'function' ? nextOrUpdater(current) : nextOrUpdater;
+      updateSetting('soundEnabled', next);
+    },
+    [updateSetting]
+  );
+
+  const [connectionStatus, setConnectionStatus] =
+    useState<OnlineConnectionStatus>('connecting');
+  const [lobbyStats, setLobbyStats] = useState<OnlineLobbyStats>({
+    onlinePlayers: 0,
+    activeGames: 0,
+    queuedPlayers: 0,
+  });
+  const [matchPhase, setMatchPhase] = useState<OnlineMatchPhase>('lobby');
+  const [roomId, setRoomId] = useState<string | null>(null);
+  const [myColor, setMyColor] = useState<PieceColor | null>(null);
+  const [opponentConnected, setOpponentConnected] = useState(false);
+  const [drawOfferBy, setDrawOfferBy] = useState<PieceColor | null>(null);
+  const [rematchBy, setRematchBy] = useState<{w: boolean; b: boolean}>({
+    w: false,
+    b: false,
+  });
+  const [game, setGame] = useState<ChessGameState | null>(null);
+  const [liveClock, setLiveClock] = useState<{whiteMs: number; blackMs: number}>({
+    whiteMs: 180_000,
+    blackMs: 180_000,
+  });
+  const [orientation, setOrientation] = useState<BoardOrientation>('w');
+  const [viewPly, setViewPlyState] = useState<number | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const pingTimerRef = useRef<number | null>(null);
+  const reconnectAttemptRef = useRef(0);
+  const disposedRef = useRef(false);
+  const serverOffsetMsRef = useRef(0);
+
+  const gameRef = useRef<ChessGameState | null>(null);
+  const roomIdRef = useRef<string | null>(null);
+  const soundEnabledRef = useRef(soundEnabled);
+  const pendingRoomCodeRef = useRef<string | null>(
+    initialRoomCode ? initialRoomCode.trim().toUpperCase() : null
+  );
+
+  gameRef.current = game;
+  roomIdRef.current = roomId;
+  soundEnabledRef.current = soundEnabled;
+
+  const clientIdentity = useMemo(() => {
+    const scopeKey =
+      authStatus === 'authenticated' && user ? `user:${user.id}` : 'guest';
+    const ratingStore = loadRatingStore(undefined, scopeKey);
+    const blitzProfile = ratingStore.profiles.blitz;
+    const rating =
+      blitzProfile && blitzProfile.gamesPlayed > 0
+        ? blitzProfile.currentRating
+        : null;
+
+    return {
+      id:
+        authStatus === 'authenticated' && user
+          ? user.id
+          : getOrCreateTabClientId(),
+      username: profile.displayName || profile.username || 'Игрок',
+      rating,
+      avatarUrl: profile.avatarUrl,
+    };
+  }, [authStatus, user, profile.displayName, profile.username, profile.avatarUrl]);
+
+  const identityRef = useRef(clientIdentity);
+  identityRef.current = clientIdentity;
+
+  const sendPayload = useCallback((payload: Record<string, unknown>): boolean => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      return false;
+    }
+    try {
+      ws.send(
+        JSON.stringify({
+          ...payload,
+          identity: identityRef.current,
+        })
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const applyServerGameState = useCallback(
+    (nextGame: ChessGameState, prevGame: ChessGameState | null, forceResetView: boolean) => {
+      const prevMoves = prevGame?.moves.length ?? 0;
+      const nextMoves = nextGame.moves.length;
+
+      gameRef.current = nextGame;
+      setGame(nextGame);
+
+      const live = computeLiveClock(
+        nextGame,
+        Date.now() + serverOffsetMsRef.current
+      );
+      setLiveClock({whiteMs: live.whiteMs, blackMs: live.blackMs});
+
+      if (forceResetView || nextMoves !== prevMoves) {
+        setViewPlyState(null);
+      }
+
+      if (nextMoves > prevMoves) {
+        const lastMove = nextGame.moves[nextMoves - 1];
+        if (isTerminalStatus(nextGame.status)) {
+          playChessSound('end', soundEnabledRef.current);
+        } else if (lastMove?.isCheck) {
+          playChessSound('check', soundEnabledRef.current);
+        } else if (lastMove?.captured) {
+          playChessSound('capture', soundEnabledRef.current);
+        } else {
+          playChessSound('move', soundEnabledRef.current);
+        }
+      } else if (
+        prevGame &&
+        !isTerminalStatus(prevGame.status) &&
+        isTerminalStatus(nextGame.status)
+      ) {
+        playChessSound('end', soundEnabledRef.current);
+      }
+    },
+    []
+  );
+
+  // WebSocket connection + auto-reconnect lifecycle
+  useEffect(() => {
+    disposedRef.current = false;
+
+    const clearTimers = () => {
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      if (pingTimerRef.current !== null) {
+        window.clearInterval(pingTimerRef.current);
+        pingTimerRef.current = null;
+      }
+    };
+
+    const connect = () => {
+      if (disposedRef.current) return;
+      clearTimers();
+
+      setConnectionStatus(
+        reconnectAttemptRef.current > 0 ? 'reconnecting' : 'connecting'
+      );
+
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(resolveGameServerWsUrl());
+      } catch {
+        setConnectionStatus('disconnected');
+        return;
+      }
+
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (disposedRef.current) {
+          ws.close();
+          return;
+        }
+        reconnectAttemptRef.current = 0;
+        setConnectionStatus('connected');
+        setErrorMessage(null);
+
+        const stored = loadStoredRoomSession();
+        const urlRoom = pendingRoomCodeRef.current;
+
+        if (urlRoom && (!stored || stored.roomId !== urlRoom)) {
+          sendPayload({
+            type: 'join_room',
+            roomId: urlRoom,
+          });
+        } else if (stored) {
+          sendPayload({
+            type: 'rejoin_room',
+            roomId: stored.roomId,
+            playerToken: stored.playerToken,
+          });
+        }
+
+        pingTimerRef.current = window.setInterval(() => {
+          sendPayload({type: 'ping'});
+        }, 20_000);
+      };
+
+      ws.onmessage = (event) => {
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(String(event.data)) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+
+        if (typeof msg.serverNow === 'number' && Number.isFinite(msg.serverNow)) {
+          serverOffsetMsRef.current = msg.serverNow - Date.now();
+        }
+
+        if (msg.stats && typeof msg.stats === 'object') {
+          const statsObj = msg.stats as Partial<OnlineLobbyStats>;
+          setLobbyStats({
+            onlinePlayers: Number(statsObj.onlinePlayers ?? 0),
+            activeGames: Number(statsObj.activeGames ?? 0),
+            queuedPlayers: Number(statsObj.queuedPlayers ?? 0),
+          });
+        }
+
+        switch (msg.type) {
+          case 'connected':
+          case 'lobby_stats':
+          case 'pong':
+            break;
+
+          case 'queue_joined':
+            setMatchPhase('searching');
+            setErrorMessage(null);
+            break;
+
+          case 'queue_left':
+            setMatchPhase((prev) => (prev === 'searching' ? 'lobby' : prev));
+            break;
+
+          case 'room_created': {
+            const nextRoomId = String(msg.roomId ?? '');
+            const token = String(msg.playerToken ?? '');
+            const color = msg.myColor === 'b' ? 'b' : 'w';
+            const nextGame = msg.game as ChessGameState | undefined;
+
+            if (nextRoomId && token) {
+              saveStoredRoomSession({roomId: nextRoomId, playerToken: token});
+            }
+            setRoomId(nextRoomId || null);
+            setMyColor(color);
+            setOrientation(color);
+            setOpponentConnected(Boolean(msg.opponentConnected));
+            setDrawOfferBy(null);
+            setRematchBy({w: false, b: false});
+            setErrorMessage(null);
+            setMatchPhase('waiting_friend');
+            if (nextGame) {
+              applyServerGameState(nextGame, null, true);
+            }
+            break;
+          }
+
+          case 'match_started': {
+            const nextRoomId = String(msg.roomId ?? '');
+            const token = String(msg.playerToken ?? '');
+            const color = msg.myColor === 'b' ? 'b' : 'w';
+            const nextGame = msg.game as ChessGameState | undefined;
+
+            if (nextRoomId && token) {
+              saveStoredRoomSession({roomId: nextRoomId, playerToken: token});
+            }
+            pendingRoomCodeRef.current = null;
+            setRoomId(nextRoomId || null);
+            setMyColor(color);
+            setOrientation(color);
+            setOpponentConnected(Boolean(msg.opponentConnected));
+            setDrawOfferBy(
+              msg.drawOfferBy === 'w' || msg.drawOfferBy === 'b'
+                ? msg.drawOfferBy
+                : null
+            );
+            setRematchBy(
+              (msg.rematchBy as {w: boolean; b: boolean}) ?? {w: false, b: false}
+            );
+            setErrorMessage(null);
+            if (nextGame) {
+              setMatchPhase(
+                isTerminalStatus(nextGame.status) ? 'finished' : 'playing'
+              );
+              applyServerGameState(nextGame, null, true);
+            } else {
+              setMatchPhase('playing');
+            }
+            break;
+          }
+
+          case 'game_updated': {
+            const nextGame = msg.game as ChessGameState | undefined;
+            const color = msg.myColor === 'b' ? 'b' : 'w';
+            setMyColor(color);
+            setOpponentConnected(Boolean(msg.opponentConnected));
+            setDrawOfferBy(
+              msg.drawOfferBy === 'w' || msg.drawOfferBy === 'b'
+                ? msg.drawOfferBy
+                : null
+            );
+            setRematchBy(
+              (msg.rematchBy as {w: boolean; b: boolean}) ?? {w: false, b: false}
+            );
+            if (nextGame) {
+              setMatchPhase(
+                nextGame.status === 'waiting'
+                  ? 'waiting_friend'
+                  : isTerminalStatus(nextGame.status)
+                    ? 'finished'
+                    : 'playing'
+              );
+              applyServerGameState(nextGame, gameRef.current, false);
+            }
+            break;
+          }
+
+          case 'room_left':
+          case 'room_expired':
+            saveStoredRoomSession(null);
+            pendingRoomCodeRef.current = null;
+            gameRef.current = null;
+            setGame(null);
+            setRoomId(null);
+            setMyColor(null);
+            setDrawOfferBy(null);
+            setRematchBy({w: false, b: false});
+            setOpponentConnected(false);
+            setViewPlyState(null);
+            setMatchPhase('lobby');
+            if (msg.type === 'room_expired') {
+              setErrorMessage('Комната закрыта или срок сессии истёк.');
+            }
+            break;
+
+          case 'error':
+            if (typeof msg.message === 'string') {
+              setErrorMessage(msg.message);
+            }
+            break;
+        }
+      };
+
+      ws.onclose = () => {
+        if (disposedRef.current) return;
+        clearTimers();
+        wsRef.current = null;
+        reconnectAttemptRef.current += 1;
+        setConnectionStatus('reconnecting');
+        const delayMs = Math.min(8000, 1000 * 2 ** Math.min(reconnectAttemptRef.current - 1, 3));
+        reconnectTimerRef.current = window.setTimeout(connect, delayMs);
+      };
+
+      ws.onerror = () => {
+        // onclose handles reconnect
+      };
+    };
+
+    connect();
+
+    return () => {
+      disposedRef.current = true;
+      clearTimers();
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [applyServerGameState, sendPayload]);
+
+  // If URL ?room=CODE changes while already connected
+  useEffect(() => {
+    const normalized = initialRoomCode ? initialRoomCode.trim().toUpperCase() : null;
+    if (!normalized) return;
+    pendingRoomCodeRef.current = normalized;
+
+    if (roomIdRef.current === normalized) return;
+    const stored = loadStoredRoomSession();
+    if (stored && stored.roomId === normalized) {
+      sendPayload({
+        type: 'rejoin_room',
+        roomId: stored.roomId,
+        playerToken: stored.playerToken,
+      });
+    } else {
+      sendPayload({
+        type: 'join_room',
+        roomId: normalized,
+      });
+    }
+  }, [initialRoomCode, sendPayload]);
+
+  // Smooth local clock countdown synchronized with server time
+  useEffect(() => {
+    if (
+      !game ||
+      game.status !== 'in_progress' ||
+      game.isPaused ||
+      game.clock.activeColor === null ||
+      game.clock.lastTickAt === null
+    ) {
+      return;
+    }
+
+    const update = () => {
+      const current = gameRef.current;
+      if (!current) return;
+      const live = computeLiveClock(
+        current,
+        Date.now() + serverOffsetMsRef.current
+      );
+      setLiveClock({whiteMs: live.whiteMs, blackMs: live.blackMs});
+    };
+
+    update();
+    const timer = window.setInterval(update, 100);
+    return () => window.clearInterval(timer);
+  }, [
+    game?.status,
+    game?.isPaused,
+    game?.clock.activeColor,
+    game?.clock.lastTickAt,
+    game?.clock.whiteMs,
+    game?.clock.blackMs,
+    game,
+  ]);
+
+  const findMatch = useCallback(
+    (options: {
+      timeControl: RoomTimeControlRequest;
+      preferredColor: PreferredColor;
+    }) => {
+      setErrorMessage(null);
+      if (
+        !sendPayload({
+          type: 'join_queue',
+          timeControl: options.timeControl,
+          preferredColor: options.preferredColor,
+        })
+      ) {
+        setErrorMessage('Нет подключения к игровому серверу.');
+      }
+    },
+    [sendPayload]
+  );
+
+  const cancelSearch = useCallback(() => {
+    sendPayload({type: 'leave_queue'});
+    setMatchPhase('lobby');
+  }, [sendPayload]);
+
+  const createInviteRoom = useCallback(
+    (options: {
+      timeControl: RoomTimeControlRequest;
+      preferredColor: PreferredColor;
+    }) => {
+      setErrorMessage(null);
+      if (
+        !sendPayload({
+          type: 'create_room',
+          timeControl: options.timeControl,
+          preferredColor: options.preferredColor,
+        })
+      ) {
+        setErrorMessage('Нет подключения к игровому серверу.');
+      }
+    },
+    [sendPayload]
+  );
+
+  const joinInviteRoom = useCallback(
+    (code: string) => {
+      const normalized = code.trim().toUpperCase();
+      if (!normalized) {
+        setErrorMessage('Введите код комнаты.');
+        return;
+      }
+      setErrorMessage(null);
+      if (!sendPayload({type: 'join_room', roomId: normalized})) {
+        setErrorMessage('Нет подключения к игровому серверу.');
+      }
+    },
+    [sendPayload]
+  );
+
+  const leaveRoom = useCallback(() => {
+    saveStoredRoomSession(null);
+    pendingRoomCodeRef.current = null;
+    sendPayload({type: 'leave_room'});
+    gameRef.current = null;
+    setGame(null);
+    setRoomId(null);
+    setMyColor(null);
+    setDrawOfferBy(null);
+    setRematchBy({w: false, b: false});
+    setOpponentConnected(false);
+    setViewPlyState(null);
+    setMatchPhase('lobby');
+  }, [sendPayload]);
+
+  const makeMove = useCallback(
+    (move: ChessMovePayload) => {
+      setErrorMessage(null);
+      if (!sendPayload({type: 'make_move', move})) {
+        setErrorMessage('Потеряна связь с сервером.');
+      }
+    },
+    [sendPayload]
+  );
+
+  const resign = useCallback(() => {
+    sendPayload({type: 'resign'});
+  }, [sendPayload]);
+
+  const offerDraw = useCallback(() => {
+    sendPayload({type: 'offer_draw'});
+  }, [sendPayload]);
+
+  const acceptDraw = useCallback(() => {
+    sendPayload({type: 'accept_draw'});
+  }, [sendPayload]);
+
+  const declineDraw = useCallback(() => {
+    sendPayload({type: 'decline_draw'});
+  }, [sendPayload]);
+
+  const requestRematch = useCallback(() => {
+    sendPayload({type: 'request_rematch'});
+  }, [sendPayload]);
+
+  const flipBoard = useCallback(() => {
+    setOrientation((prev) => (prev === 'w' ? 'b' : 'w'));
+  }, []);
+
+  const setViewPly = useCallback((ply: number | null) => {
+    const total = gameRef.current?.moves.length ?? 0;
+    if (ply === null || ply >= total) {
+      setViewPlyState(null);
+      return;
+    }
+    setViewPlyState(Math.max(0, ply));
+  }, []);
+
+  const moves = game?.moves ?? [];
+  const activePly = viewPly === null ? moves.length : viewPly;
+  const isViewingHistory = viewPly !== null && viewPly < moves.length;
+
+  const displayedFen = useMemo(() => {
+    if (!game) return STANDARD_INITIAL_FEN;
+    if (!isViewingHistory) return game.fen;
+    if (activePly === 0) return game.initialFen ?? STANDARD_INITIAL_FEN;
+    return game.moves[activePly - 1]?.fenAfter ?? game.fen;
+  }, [game, isViewingHistory, activePly]);
+
+  const displayedLastMove = useMemo<LastMoveHighlight | null>(() => {
+    if (!game || activePly === 0) return null;
+    const move = game.moves[activePly - 1];
+    return move ? {from: move.from, to: move.to} : null;
+  }, [game, activePly]);
+
+  const isGameOver = game ? isTerminalStatus(game.status) : false;
+
+  const inviteUrl = useMemo(() => {
+    if (!roomId || typeof window === 'undefined') return null;
+    return `${window.location.origin}/play?room=${roomId}`;
+  }, [roomId]);
+
+  return {
+    connectionStatus,
+    lobbyStats,
+    matchPhase,
+    roomId,
+    inviteUrl,
+    myColor,
+    opponentConnected,
+    drawOfferBy,
+    rematchBy,
+    game,
+    liveClock,
+    orientation,
+    setOrientation,
+    viewPly,
+    activePly,
+    isViewingHistory,
+    displayedFen,
+    displayedLastMove,
+    isGameOver,
+    errorMessage,
+    clearError: () => setErrorMessage(null),
+    soundEnabled,
+    setSoundEnabled,
+    findMatch,
+    cancelSearch,
+    createInviteRoom,
+    joinInviteRoom,
+    leaveRoom,
+    makeMove,
+    resign,
+    offerDraw,
+    acceptDraw,
+    declineDraw,
+    requestRematch,
+    flipBoard,
+    setViewPly,
+  };
+}

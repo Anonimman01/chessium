@@ -66,8 +66,8 @@ const isDevMode =
 const configResult = validateSupabaseConfig(supabaseUrl, supabaseAnonKey);
 
 if (!configResult.ok && isDevMode) {
-  console.error(
-    `[Chessium Supabase] ${configResult.reason} Добавьте их в файл .env по шаблону .env.example для активации аккаунтов.`
+  console.warn(
+    `[Chessium Supabase] ${configResult.reason} Приложение работает в локальном режиме.`
   );
 }
 

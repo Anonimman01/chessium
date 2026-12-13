@@ -8,6 +8,9 @@ export interface GameResultModalProps {
   open: boolean;
   game: ChessGameState;
   onNewGame: () => void;
+  onRematch?: () => void;
+  rematchWaiting?: boolean;
+  rematchOpponentRequested?: boolean;
   onAnalyzeGame?: () => void;
   onClose: () => void;
 }
@@ -16,6 +19,9 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
   open,
   game,
   onNewGame,
+  onRematch,
+  rematchWaiting = false,
+  rematchOpponentRequested = false,
   onAnalyzeGame,
   onClose,
 }) => {
@@ -94,9 +100,15 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
           </Badge>
         </div>
 
+        {rematchOpponentRequested && !rematchWaiting && (
+          <div className="rounded-subcard bg-accent-surface border border-border-accent px-3 py-2 text-[12.5px] font-medium text-accent-text">
+            Соперник предлагает реванш со сменой цвета.
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
           <Button variant="secondary" size="md" onClick={onClose}>
-            Посмотреть доску
+            Доска
           </Button>
           {onAnalyzeGame && game.moves.length > 0 && (
             <Button
@@ -108,8 +120,22 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
               Разобрать
             </Button>
           )}
+          {onRematch && (
+            <Button
+              variant="primary"
+              size="md"
+              disabled={rematchWaiting}
+              onClick={onRematch}
+            >
+              {rematchWaiting
+                ? 'Ожидание реванша...'
+                : rematchOpponentRequested
+                  ? 'Принять реванш'
+                  : 'Реванш'}
+            </Button>
+          )}
           <Button
-            variant="primary"
+            variant={onRematch ? 'secondary' : 'primary'}
             size="md"
             onClick={onNewGame}
             leftIcon={<Plus className="w-4 h-4" strokeWidth={1.75} />}

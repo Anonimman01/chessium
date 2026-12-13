@@ -5,6 +5,7 @@ export * from './localGameLogic';
 export * from './localGameStorage';
 export * from './analysisLogic';
 export * from './analysisEvaluator';
+export * from './stockfishEngine';
 export * from './analysisDatabase';
 export * from './analysisStorage';
 export * from './puzzleTypes';
