@@ -609,10 +609,19 @@ export async function fetchRemoteStockfishStatus(
   serverUrl: string,
   signal?: AbortSignal
 ): Promise<RemoteStockfishStatus> {
+  const timeoutController = new AbortController();
+  const timeoutId = globalThis.setTimeout(() => timeoutController.abort(), 3500);
+  const onExternalAbort = () => timeoutController.abort();
+  if (signal?.aborted) {
+    timeoutController.abort();
+  } else {
+    signal?.addEventListener('abort', onExternalAbort, {once: true});
+  }
+
   try {
     const res = await fetch(`${serverUrl}/status`, {
       method: 'GET',
-      signal,
+      signal: timeoutController.signal,
     });
     if (!res.ok) {
       return {
@@ -651,6 +660,9 @@ export async function fetchRemoteStockfishStatus(
       estimatedWaitSeconds: 0,
       overloaded: false,
     };
+  } finally {
+    globalThis.clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', onExternalAbort);
   }
 }
 

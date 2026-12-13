@@ -26,7 +26,6 @@ import {
 import {
   DevTeamUpdatePost,
   loadDevTeamUpdates,
-  saveDevTeamUpdates,
 } from '../utils/socialStorage';
 
 const QUICK_EMOJIS = ['🚀', '♟️', '✨', '🛠️', '🏆', '✅'];
@@ -43,14 +42,15 @@ function formatUpdateTimestamp(iso: string): string {
 }
 
 export const MessagesPage: React.FC = () => {
-  const {user} = useAuth();
-  const {isAdmin, isSupabaseConfigured} = useAdminAccess();
-  const canPublish = isSupabaseConfigured ? isAdmin : true;
+  const {user, authStatus, refreshProfile} = useAuth();
+  const {isAdmin, isSupabaseConfigured, isLoading: isAdminLoading} = useAdminAccess();
+  const canPublish = isAdmin;
 
   const [posts, setPosts] = useState<DevTeamUpdatePost[]>(() =>
     isSupabaseConfigured ? [] : loadDevTeamUpdates()
   );
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+  const [tableMissing, setTableMissing] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
 
@@ -62,8 +62,20 @@ export const MessagesPage: React.FC = () => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLInputElement>(null);
   const emojiContainerRef = useRef<HTMLDivElement>(null);
+  const syncedRoleUserIdRef = useRef<string | null>(null);
 
-  // Fetch DevTeam updates from Supabase when configured; otherwise use local preview storage
+  // Sync latest role from Supabase profiles when an authenticated user visits MessagesPage
+  useEffect(() => {
+    if (!isSupabaseConfigured || authStatus !== 'authenticated' || !user) {
+      syncedRoleUserIdRef.current = null;
+      return;
+    }
+    if (syncedRoleUserIdRef.current === user.id) return;
+    syncedRoleUserIdRef.current = user.id;
+    void refreshProfile();
+  }, [isSupabaseConfigured, authStatus, user, refreshProfile]);
+
+  // Fetch DevTeam updates from Supabase when configured; otherwise use read-only local fallback
   useEffect(() => {
     const client = supabase;
     if (isSupabaseConfigured && client) {
@@ -76,6 +88,7 @@ export const MessagesPage: React.FC = () => {
         setLoading(false);
         if (res.ok) {
           setPosts(res.posts);
+          setTableMissing(Boolean(res.tableMissing));
         } else {
           setErrorMsg(res.error);
         }
@@ -89,12 +102,6 @@ export const MessagesPage: React.FC = () => {
     setLoading(false);
     setPosts(loadDevTeamUpdates());
   }, [isSupabaseConfigured]);
-
-  useEffect(() => {
-    if (!isSupabaseConfigured) {
-      saveDevTeamUpdates(posts);
-    }
-  }, [posts, isSupabaseConfigured]);
 
   useEffect(() => {
     if (!emojiMenuOpen) return;
@@ -134,45 +141,32 @@ export const MessagesPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || !canPublish || publishing) return;
-
-    setErrorMsg(null);
-    setEmojiMenuOpen(false);
-
-    if (isSupabaseConfigured && supabase) {
-      setPublishing(true);
-      const res = await publishDevTeamUpdate(supabase, text, user?.id ?? null);
-      setPublishing(false);
-      if (!res.ok) {
-        setErrorMsg(res.error);
-        return;
-      }
-      setPosts((prev) => [...prev, res.post]);
-      setDraft('');
-      composerInputRef.current?.focus();
+    if (!text || !canPublish || !isSupabaseConfigured || !supabase || !user || publishing) {
       return;
     }
 
-    const localPost: DevTeamUpdatePost = {
-      id: `devteam-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      body: text,
-      createdAt: new Date().toISOString(),
-    };
-    setPosts((prev) => [...prev, localPost]);
+    setErrorMsg(null);
+    setEmojiMenuOpen(false);
+    setPublishing(true);
+    const res = await publishDevTeamUpdate(supabase, text, user.id);
+    setPublishing(false);
+    if (!res.ok) {
+      setErrorMsg(res.error);
+      return;
+    }
+    setPosts((prev) => [...prev, res.post]);
     setDraft('');
     composerInputRef.current?.focus();
   };
 
   const handleDeletePost = async (postId: string) => {
-    if (!canPublish) return;
+    if (!canPublish || !isSupabaseConfigured || !supabase) return;
     setErrorMsg(null);
 
-    if (isSupabaseConfigured && supabase) {
-      const res = await deleteDevTeamUpdate(supabase, postId);
-      if (!res.ok) {
-        setErrorMsg(res.error);
-        return;
-      }
+    const res = await deleteDevTeamUpdate(supabase, postId);
+    if (!res.ok) {
+      setErrorMsg(res.error);
+      return;
     }
     setPosts((prev) => prev.filter((p) => p.id !== postId));
   };
@@ -336,6 +330,18 @@ export const MessagesPage: React.FC = () => {
             </div>
           )}
 
+          {canPublish && tableMissing && (
+            <div
+              role="status"
+              className="mx-4 mt-3 px-3.5 py-2.5 rounded-subcard bg-warning/10 border border-warning/35 flex items-start gap-2 text-[12.5px] text-warning"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Таблица <span className="font-mono">public.devteam_updates</span> ещё не создана в Supabase — выполните SQL-миграцию в Supabase SQL Editor, чтобы публиковать новости.
+              </span>
+            </div>
+          )}
+
           {errorMsg && (
             <div
               role="alert"
@@ -409,7 +415,12 @@ export const MessagesPage: React.FC = () => {
           </div>
 
           {/* Footer: Admin Broadcast Composer or Read-Only Notice */}
-          {canPublish ? (
+          {isAdminLoading ? (
+            <div className="px-4 py-3 border-t border-border-divider bg-sidebar/60 text-[12px] text-text-muted flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-accent-text shrink-0" aria-hidden="true" />
+              <span>Проверка прав доступа...</span>
+            </div>
+          ) : canPublish ? (
             <form
               onSubmit={handleSubmit}
               className="p-3.5 border-t border-border-divider space-y-2"
@@ -474,17 +485,12 @@ export const MessagesPage: React.FC = () => {
                   )}
                 </button>
               </div>
-              {!isSupabaseConfigured && (
-                <p className="text-[11.5px] text-text-muted px-1">
-                  Локальный предпросмотр: сообщение сохраняется в этом браузере. При подключении Supabase обновления DevTeam видят все пользователи.
-                </p>
-              )}
             </form>
           ) : (
             <div className="px-4 py-3 border-t border-border-divider bg-sidebar/60 text-[12px] text-text-muted flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-accent-text shrink-0" strokeWidth={1.8} aria-hidden="true" />
               <span>
-                Публиковать новости и обновления в канал DevTeam может только команда разработки.
+                Писать в канал DevTeam могут только пользователи с ролью <span className="font-mono text-text-secondary">admin</span> в Supabase.
               </span>
             </div>
           )}

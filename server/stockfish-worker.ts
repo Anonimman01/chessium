@@ -26,10 +26,13 @@ class NativeStockfishProcess {
   private proc: ChildProcessWithoutNullStreams | null = null;
   private readyPromise: Promise<void> | null = null;
   private activeListener: ((line: string) => void) | null = null;
+  private activeExitReject: ((err: Error) => void) | null = null;
   private stdoutBuffer = '';
 
   private ensureReady(): Promise<void> {
     if (this.readyPromise) return this.readyPromise;
+
+    this.stdoutBuffer = '';
 
     this.readyPromise = new Promise<void>((resolve, reject) => {
       const child = spawn(STOCKFISH_BIN, [], {stdio: ['pipe', 'pipe', 'pipe']});
@@ -37,20 +40,51 @@ class NativeStockfishProcess {
       let uciOk = false;
 
       const timer = setTimeout(() => {
+        this.readyPromise = null;
+        this.proc = null;
+        try {
+          child.kill();
+        } catch {
+          // ignore
+        }
         reject(new Error(`Timeout starting Stockfish binary "${STOCKFISH_BIN}"`));
       }, 10000);
+
+      child.stdin.on('error', () => {
+        // Prevent uncaught EPIPE crashes if child terminates mid-write
+      });
+
+      child.stderr.on('data', (chunk: Buffer) => {
+        const text = chunk.toString('utf8').trim();
+        if (text) {
+          console.error('[Chessium Stockfish Worker] engine stderr:', text);
+        }
+      });
 
       child.on('error', (err) => {
         clearTimeout(timer);
         this.readyPromise = null;
         this.proc = null;
+        this.activeListener = null;
+        const exitReject = this.activeExitReject;
+        this.activeExitReject = null;
+        exitReject?.(err instanceof Error ? err : new Error(String(err)));
+        console.error('[Chessium Stockfish Worker] spawn error:', err);
         reject(err);
       });
 
-      child.on('exit', () => {
+      child.on('exit', (code, signal) => {
+        clearTimeout(timer);
         this.readyPromise = null;
         this.proc = null;
         this.activeListener = null;
+        const err = new Error(`Stockfish exited early (code=${code}, signal=${signal})`);
+        const exitReject = this.activeExitReject;
+        this.activeExitReject = null;
+        exitReject?.(err);
+        if (!uciOk) {
+          reject(err);
+        }
       });
 
       child.stdout.on('data', (chunk: Buffer) => {
@@ -65,8 +99,10 @@ class NativeStockfishProcess {
           if (!uciOk) {
             if (trimmed === 'uciok') {
               uciOk = true;
-              child.stdin.write(`setoption name Threads value ${STOCKFISH_THREADS}\n`);
-              child.stdin.write(`setoption name Hash value ${STOCKFISH_HASH_MB}\n`);
+              const threads = Number.isFinite(STOCKFISH_THREADS) && STOCKFISH_THREADS >= 1 ? Math.floor(STOCKFISH_THREADS) : 1;
+              const hashMb = Number.isFinite(STOCKFISH_HASH_MB) && STOCKFISH_HASH_MB >= 16 ? Math.floor(STOCKFISH_HASH_MB) : 64;
+              child.stdin.write(`setoption name Threads value ${threads}\n`);
+              child.stdin.write(`setoption name Hash value ${hashMb}\n`);
               child.stdin.write('isready\n');
             }
             continue;
@@ -88,6 +124,53 @@ class NativeStockfishProcess {
     return this.readyPromise;
   }
 
+  private waitForReadyOk(
+    proc: ChildProcessWithoutNullStreams,
+    signal?: AbortSignal
+  ): Promise<void> {
+    if (signal?.aborted) {
+      return Promise.reject(new Error('Aborted'));
+    }
+
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+
+      const cleanup = () => {
+        this.activeListener = null;
+        this.activeExitReject = null;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+      };
+
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+
+      const onAbort = () => fail(new Error('Aborted'));
+
+      const timer = setTimeout(() => {
+        fail(new Error('Stockfish readyok timeout'));
+      }, 5000);
+
+      signal?.addEventListener('abort', onAbort, {once: true});
+
+      this.activeExitReject = (err) => fail(err);
+      this.activeListener = (line: string) => {
+        if (settled) return;
+        if (line === 'readyok') {
+          settled = true;
+          cleanup();
+          resolve();
+        }
+      };
+
+      proc.stdin.write('isready\n');
+    });
+  }
+
   public async analyzeFen(
     fen: string,
     options: {movetimeMs: number; depth: number; multiPv: number; signal?: AbortSignal}
@@ -105,10 +188,15 @@ class NativeStockfishProcess {
     }
 
     const proc = this.proc;
+    await this.waitForReadyOk(proc, options.signal);
+
     const turn = chess.turn();
-    const multiPv = Math.max(1, Math.min(3, options.multiPv));
-    const movetimeMs = Math.max(40, Math.min(3000, options.movetimeMs));
-    const maxDepth = Math.max(6, Math.min(22, options.depth));
+    const rawMultiPv = Number.isFinite(options.multiPv) ? Math.floor(options.multiPv) : 3;
+    const rawMovetime = Number.isFinite(options.movetimeMs) ? Math.floor(options.movetimeMs) : 450;
+    const rawDepth = Number.isFinite(options.depth) ? Math.floor(options.depth) : 16;
+    const multiPv = Math.max(1, Math.min(3, rawMultiPv));
+    const movetimeMs = Math.max(40, Math.min(3000, rawMovetime));
+    const maxDepth = Math.max(6, Math.min(22, rawDepth));
 
     return await new Promise<EngineAnalysisResult>((resolve, reject) => {
       const linesByMultiPv = new Map<number, ParsedUciLine>();
@@ -117,6 +205,7 @@ class NativeStockfishProcess {
 
       const cleanup = () => {
         this.activeListener = null;
+        this.activeExitReject = null;
         clearTimeout(safetyTimer);
         options.signal?.removeEventListener('abort', onAbort);
       };
@@ -158,6 +247,13 @@ class NativeStockfishProcess {
       }, movetimeMs + 2500);
 
       options.signal?.addEventListener('abort', onAbort, {once: true});
+
+      this.activeExitReject = (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
 
       this.activeListener = (line: string) => {
         if (settled) return;
@@ -251,6 +347,13 @@ app.post('/analyze-position', (req, res) => {
     return;
   }
 
+  try {
+    new Chess(fen);
+  } catch {
+    res.status(400).json({error: 'Invalid FEN'});
+    return;
+  }
+
   const queueLength = jobQueue.filter((j) => !j.aborted).length;
   const estimatedWaitSeconds = estimateQueueWaitSeconds();
   if (queueLength >= QUEUE_BUSY_THRESHOLD) {
@@ -263,6 +366,10 @@ app.post('/analyze-position', (req, res) => {
     return;
   }
 
+  const movetimeMs = Number(req.body?.movetimeMs ?? 450);
+  const depth = Number(req.body?.depth ?? 16);
+  const multiPv = Number(req.body?.multiPv ?? 3);
+
   const abortController = new AbortController();
   const job: QueuedJob = {
     estimatedSeconds: 1,
@@ -270,27 +377,33 @@ app.post('/analyze-position', (req, res) => {
     run: async () => {
       try {
         const result = await engine.analyzeFen(fen, {
-          movetimeMs: Number(req.body?.movetimeMs ?? 450),
-          depth: Number(req.body?.depth ?? 16),
-          multiPv: Number(req.body?.multiPv ?? 3),
+          movetimeMs: Number.isFinite(movetimeMs) ? movetimeMs : 450,
+          depth: Number.isFinite(depth) ? depth : 16,
+          multiPv: Number.isFinite(multiPv) ? multiPv : 3,
           signal: abortController.signal,
         });
         if (!res.writableEnded) {
           res.json(result);
         }
       } catch (err) {
+        const message = err instanceof Error ? err.message : 'Engine error';
+        if (message !== 'Aborted') {
+          console.error('[Chessium Stockfish Worker] /analyze-position error:', err);
+        }
         if (!res.writableEnded) {
           res.status(500).json({
-            error: err instanceof Error ? err.message : 'Engine error',
+            error: message,
           });
         }
       }
     },
   };
 
-  req.on('close', () => {
-    job.aborted = true;
-    abortController.abort();
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      job.aborted = true;
+      abortController.abort();
+    }
   });
 
   jobQueue.push(job);
@@ -322,7 +435,8 @@ app.post('/analyze-game', (req, res) => {
   res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache');
 
-  const movetimeMs = Math.max(50, Math.min(400, Number(req.body?.movetimeMs ?? 110)));
+  const rawMovetimeMs = Number(req.body?.movetimeMs ?? 110);
+  const movetimeMs = Math.max(50, Math.min(400, Number.isFinite(rawMovetimeMs) ? rawMovetimeMs : 110));
   const abortController = new AbortController();
   const job: QueuedJob = {
     estimatedSeconds: Math.max(2, Math.round((fens.length * movetimeMs) / 1000)),
@@ -347,8 +461,9 @@ app.post('/analyze-game', (req, res) => {
               })}\n`
             );
           }
-        } catch {
+        } catch (err) {
           if (job.aborted) break;
+          console.error('[Chessium Stockfish Worker] /analyze-game ply error:', err);
         }
       }
       if (!res.writableEnded) {
@@ -357,9 +472,11 @@ app.post('/analyze-game', (req, res) => {
     },
   };
 
-  req.on('close', () => {
-    job.aborted = true;
-    abortController.abort();
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      job.aborted = true;
+      abortController.abort();
+    }
   });
 
   const positionInQueue = queueLength + (activeJobs > 0 ? 1 : 0);
