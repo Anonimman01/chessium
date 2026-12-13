@@ -1,21 +1,6 @@
 import {createClient, type SupabaseClient} from '@supabase/supabase-js';
 import type {Database} from './database.types';
 
-interface EnvRecord {
-  DEV?: boolean;
-  VITE_SUPABASE_URL?: string;
-  VITE_SUPABASE_ANON_KEY?: string;
-}
-
-function readImportMetaEnv(): EnvRecord {
-  try {
-    const meta = import.meta as unknown as {env?: EnvRecord};
-    return meta.env ?? {};
-  } catch {
-    return {};
-  }
-}
-
 export function validateSupabaseConfig(
   rawUrl: string | undefined,
   rawAnonKey: string | undefined
@@ -65,13 +50,22 @@ export function validateSupabaseConfig(
   return {ok: true, url: parsedUrl.origin, anonKey};
 }
 
-const env = readImportMetaEnv();
-const configResult = validateSupabaseConfig(
-  env.VITE_SUPABASE_URL,
-  env.VITE_SUPABASE_ANON_KEY
-);
+const supabaseUrl =
+  typeof import.meta !== 'undefined' && import.meta.env
+    ? import.meta.env.VITE_SUPABASE_URL
+    : undefined;
+const supabaseAnonKey =
+  typeof import.meta !== 'undefined' && import.meta.env
+    ? import.meta.env.VITE_SUPABASE_ANON_KEY
+    : undefined;
+const isDevMode =
+  typeof import.meta !== 'undefined' && import.meta.env
+    ? Boolean(import.meta.env.DEV)
+    : false;
 
-if (!configResult.ok && env.DEV) {
+const configResult = validateSupabaseConfig(supabaseUrl, supabaseAnonKey);
+
+if (!configResult.ok && isDevMode) {
   console.error(
     `[Chessium Supabase] ${configResult.reason} Добавьте их в файл .env по шаблону .env.example для активации аккаунтов.`
   );
