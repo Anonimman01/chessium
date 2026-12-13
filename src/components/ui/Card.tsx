@@ -20,9 +20,9 @@ const VARIANT_CLASSES: Record<CardVariant, string> = {
 
 const PADDING_CLASSES: Record<CardPadding, string> = {
   none: '',
-  sm: 'p-3.5 sm:p-4',
-  md: 'p-4 sm:p-[18px]',
-  lg: 'p-5 sm:p-6',
+  sm: 'p-3 sm:p-4',
+  md: 'p-3 sm:p-[18px]',
+  lg: 'p-3.5 sm:p-6',
 };
 
 export const Card: React.FC<CardProps> = ({

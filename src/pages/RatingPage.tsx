@@ -398,7 +398,7 @@ export const RatingPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 sm:space-y-5">
       <PageHeader
         title="Рейтинг"
         description="Ваша статистика и рейтинг Elo"
@@ -440,7 +440,7 @@ export const RatingPage: React.FC = () => {
       </div>
 
       {/* Top Bento Row: Profile Elo Card + Area Chart */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)] gap-4 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)] gap-3 sm:gap-4 items-stretch">
         <RatingProfileCard
           hasProfile={Boolean(profile)}
           username={profile ? currentUser.username : null}
@@ -460,7 +460,7 @@ export const RatingPage: React.FC = () => {
       </div>
 
       {/* Bottom Bento Row: 3x2 Stats Grid + Rating History Feed */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.85fr)] gap-4 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.85fr)] gap-3 sm:gap-4 items-stretch">
         <RatingStatsCard
           wins={stats.wins}
           losses={stats.losses}

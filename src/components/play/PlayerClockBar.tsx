@@ -1,7 +1,7 @@
 import React from 'react';
 import {Pause, Trophy} from 'lucide-react';
 import {ChessPlayerInfo, formatClockMs} from '../../chess';
-import {PlayerThemeAvatar} from './PlayIcons';
+import {Avatar} from '../ui/Avatar';
 
 export interface PlayerClockBarProps {
   player: ChessPlayerInfo;
@@ -11,6 +11,8 @@ export interface PlayerClockBarProps {
   isPaused: boolean;
   isTimedOut: boolean;
   isWinner: boolean;
+  isConnected?: boolean;
+  timeControlLabel?: string;
 }
 
 export const PlayerClockBar: React.FC<PlayerClockBarProps> = ({
@@ -21,6 +23,8 @@ export const PlayerClockBar: React.FC<PlayerClockBarProps> = ({
   isPaused,
   isTimedOut,
   isWinner,
+  isConnected = true,
+  timeControlLabel,
 }) => {
   const isLowTime = remainingMs > 0 && remainingMs < 20_000;
   const isWhite = player.color === 'w';
@@ -38,7 +42,7 @@ export const PlayerClockBar: React.FC<PlayerClockBarProps> = ({
       : isClockRunning && isActiveTurn
         ? isLowTime
           ? 'bg-danger text-white border-danger'
-          : 'bg-[#f0f2f5] text-[#14161b] border-[#d7dce3]'
+          : 'bg-[#1a2c1c] text-accent-text border-accent/45'
         : isActiveTurn
           ? 'bg-elevated text-text-primary border-border-strong'
           : 'bg-sidebar text-text-secondary border-border-subtle';
@@ -46,28 +50,22 @@ export const PlayerClockBar: React.FC<PlayerClockBarProps> = ({
   return (
     <div
       data-player-bar={player.color}
-      className={`h-[48px] rounded-[10px] border px-3 flex items-center justify-between gap-3 select-none transition-colors duration-150 ${barClass}`}
+      className={`h-[48px] sm:h-[52px] rounded-[10px] border px-2.5 sm:px-3 flex items-center justify-between gap-2 select-none transition-colors duration-150 ${barClass}`}
     >
       <div className="flex items-center gap-2.5 min-w-0">
-        <div
-          aria-hidden="true"
-          className={`w-[32px] h-[32px] rounded-[7px] shrink-0 overflow-hidden border ${
-            isActiveTurn && !isPaused ? 'border-accent/60' : 'border-border-subtle'
-          }`}
-        >
-          <PlayerThemeAvatar color={player.color} className="w-full h-full block" />
-        </div>
+        <Avatar
+          src={player.avatarUrl}
+          name={player.username}
+          size="md"
+          isOnline={isConnected}
+          decorative
+        />
 
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-[13.5px] font-semibold text-text-primary truncate leading-tight">
               {player.username}
             </span>
-            {player.rating !== null && (
-              <span className="text-[11.5px] font-mono text-text-muted tabular-nums shrink-0 leading-tight">
-                ({player.rating})
-              </span>
-            )}
             {isWinner && (
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-success-text shrink-0">
                 <Trophy className="w-3 h-3" strokeWidth={2} aria-hidden="true" />
@@ -81,25 +79,42 @@ export const PlayerClockBar: React.FC<PlayerClockBarProps> = ({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-text-muted leading-tight mt-0.5">
-            <span>{isWhite ? 'Белые' : 'Чёрные'}</span>
+          <div className="flex items-center gap-1.5 text-[11px] text-text-muted leading-tight mt-0.5 tabular-nums">
+            {player.rating !== null ? (
+              <span className="font-mono text-text-secondary">{player.rating}</span>
+            ) : (
+              <span>{isWhite ? 'Белые' : 'Чёрные'}</span>
+            )}
+            <span
+              aria-hidden="true"
+              className={`w-2 h-2 rounded-full border shrink-0 ${
+                isWhite
+                  ? 'bg-[#eef1f6] border-[#c4cbd6]'
+                  : 'bg-[#1d2028] border-[#525866]'
+              }`}
+            />
             {isActiveTurn && !isPaused && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="text-accent-text font-medium">Ход</span>
-              </>
+              <span className="text-accent-text font-medium">Ход</span>
             )}
           </div>
         </div>
       </div>
 
-      <div
-        data-clock={player.color}
-        data-clock-active={isClockRunning && isActiveTurn ? 'true' : 'false'}
-        className={`min-w-[96px] sm:min-w-[108px] h-[34px] rounded-control border px-3 font-mono text-[17px] sm:text-[18px] font-semibold tracking-tight tabular-nums flex items-center justify-center transition-colors duration-150 shrink-0 ${clockClass}`}
-      >
-        {formatClockMs(remainingMs)}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {timeControlLabel && (
+          <span className="hidden xs:inline-flex sm:inline-flex px-2 py-1 rounded-control bg-elevated border border-border-subtle text-[11px] font-medium text-text-secondary whitespace-nowrap">
+            {timeControlLabel}
+          </span>
+        )}
+        <div
+          data-clock={player.color}
+          data-clock-active={isClockRunning && isActiveTurn ? 'true' : 'false'}
+          className={`min-w-[78px] sm:min-w-[98px] h-[32px] sm:h-[36px] rounded-control border px-2.5 sm:px-3 font-mono text-[15px] sm:text-[18px] font-semibold tracking-tight tabular-nums flex items-center justify-center transition-colors duration-150 shrink-0 ${clockClass}`}
+        >
+          {formatClockMs(remainingMs)}
+        </div>
       </div>
     </div>
   );
 };
+

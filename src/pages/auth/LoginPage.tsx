@@ -174,6 +174,7 @@ export const LoginPage: React.FC = () => {
             <span>Нет аккаунта?</span>
             <Link
               to="/register"
+              state={location.state}
               className="font-semibold text-accent-text hover:underline rounded-sm focus-ring"
             >
               Зарегистрироваться

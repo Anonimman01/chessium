@@ -27,7 +27,7 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
     >
       <div>
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex items-center justify-between gap-2 mb-2 sm:mb-3">
           <div className="flex items-center gap-2 min-w-0">
             <Users className="w-4 h-4 text-accent-text shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <h2 className="text-[15px] font-semibold text-text-primary tracking-[-0.01em] truncate">
@@ -38,7 +38,7 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
 
         {/* Players List */}
         {players.length === 0 ? (
-          <div className="py-5 text-center">
+          <div className="py-2 sm:py-5 text-center">
             <p className="text-[12.5px] text-text-muted">
               {searchQuery.trim()
                 ? `Игроки по запросу «${searchQuery}» не найдены`
@@ -77,7 +77,7 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
       </div>
 
       {/* Footer Link */}
-      <div className="mt-3 pt-2.5 border-t border-border-divider flex justify-end">
+      <div className="mt-2 sm:mt-3 pt-2 sm:pt-2.5 border-t border-border-divider flex justify-end">
         <button
           type="button"
           onClick={onAllPlayersClick}

@@ -78,24 +78,8 @@ interface StoredRoomSession {
   playerToken: string;
 }
 
-const CLIENT_ID_STORAGE_KEY = 'chessium.online_client_id.v1';
 const ROOM_SESSION_STORAGE_KEY = 'chessium.online_room.v1';
-
-function getOrCreateTabClientId(): string {
-  if (typeof window === 'undefined') return 'ssr-guest';
-  try {
-    const existing = window.sessionStorage.getItem(CLIENT_ID_STORAGE_KEY);
-    if (existing) return existing;
-    const generated =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? `guest-${crypto.randomUUID()}`
-        : `guest-${Math.random().toString(36).slice(2, 10)}-${Date.now()}`;
-    window.sessionStorage.setItem(CLIENT_ID_STORAGE_KEY, generated);
-    return generated;
-  } catch {
-    return `guest-${Date.now()}`;
-  }
-}
+const AUTH_REQUIRED_PLAY_ERROR = 'Для игры необходимо войти в аккаунт.';
 
 function loadStoredRoomSession(): StoredRoomSession | null {
   if (typeof window === 'undefined') return null;
@@ -227,9 +211,11 @@ export function useOnlineChessGame(
   const soundEnabledRef = useRef(soundEnabled);
   const recordedGameKeysRef = useRef<Set<string>>(new Set());
   const mountedRef = useRef(true);
-  const pendingRoomCodeRef = useRef<string | null>(
-    initialRoomCode ? initialRoomCode.trim().toUpperCase() : null
-  );
+  const lastAutoJoinKeyRef = useRef<string | null>(null);
+
+  const isAuthenticated = authStatus === 'authenticated' && Boolean(user);
+  const isAuthenticatedRef = useRef(isAuthenticated);
+  isAuthenticatedRef.current = isAuthenticated;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -286,16 +272,25 @@ export function useOnlineChessGame(
 
   const clientIdentity = useMemo(() => {
     const isAuthUser = authStatus === 'authenticated' && Boolean(user);
+    if (!isAuthUser || !user) {
+      return {
+        id: 'guest-unauthenticated',
+        username: 'Гость',
+        rating: null,
+        isGuest: true,
+      };
+    }
+
     let rating: number | null = null;
 
-    if (isAuthUser && isConfigured) {
+    if (isConfigured) {
       const cloudPoolProfile = cloudRatingStore.profiles[activePool];
       rating =
         cloudPoolProfile && cloudPoolProfile.gamesPlayed > 0
           ? cloudPoolProfile.currentRating
           : DEFAULT_RATING_CONFIG.initialRating;
     } else {
-      const scopeKey = isAuthUser && user ? `user:${user.id}` : 'guest';
+      const scopeKey = `user:${user.id}`;
       const localStore = loadRatingStore(undefined, scopeKey);
       const localProfile = localStore.profiles[activePool];
       rating =
@@ -305,12 +300,15 @@ export function useOnlineChessGame(
     }
 
     return {
-      id: isAuthUser && user ? user.id : getOrCreateTabClientId(),
-      username: profile
-        ? profile.displayName || profile.username || 'Игрок'
-        : 'Гость',
+      id: user.id,
+      username:
+        profile?.displayName ||
+        profile?.username ||
+        user.email?.split('@')[0] ||
+        'Игрок',
       rating,
       avatarUrl: profile?.avatarUrl,
+      isGuest: false,
     };
   }, [
     authStatus,
@@ -329,6 +327,16 @@ export function useOnlineChessGame(
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       return false;
     }
+    const payloadType = typeof payload.type === 'string' ? payload.type : '';
+    const isPassiveControl =
+      payloadType === 'ping' ||
+      payloadType === 'leave_queue' ||
+      payloadType === 'leave_room';
+
+    if (!isPassiveControl && !isAuthenticatedRef.current) {
+      return false;
+    }
+
     try {
       ws.send(
         JSON.stringify({
@@ -421,24 +429,9 @@ export function useOnlineChessGame(
           return;
         }
         reconnectAttemptRef.current = 0;
+        lastAutoJoinKeyRef.current = null;
         setConnectionStatus('connected');
         setErrorMessage(null);
-
-        const stored = loadStoredRoomSession();
-        const urlRoom = pendingRoomCodeRef.current;
-
-        if (urlRoom && (!stored || stored.roomId !== urlRoom)) {
-          sendPayload({
-            type: 'join_room',
-            roomId: urlRoom,
-          });
-        } else if (stored) {
-          sendPayload({
-            type: 'rejoin_room',
-            roomId: stored.roomId,
-            playerToken: stored.playerToken,
-          });
-        }
 
         pingTimerRef.current = window.setInterval(() => {
           sendPayload({type: 'ping'});
@@ -513,7 +506,6 @@ export function useOnlineChessGame(
             if (nextRoomId && token) {
               saveStoredRoomSession({roomId: nextRoomId, playerToken: token});
             }
-            pendingRoomCodeRef.current = null;
             setRoomId(nextRoomId || null);
             setMyColor(color);
             setOrientation(color);
@@ -567,7 +559,6 @@ export function useOnlineChessGame(
           case 'room_left':
           case 'room_expired':
             saveStoredRoomSession(null);
-            pendingRoomCodeRef.current = null;
             gameRef.current = null;
             setGame(null);
             setRoomId(null);
@@ -617,27 +608,73 @@ export function useOnlineChessGame(
     };
   }, [applyServerGameState, sendPayload]);
 
-  // If URL ?room=CODE changes while already connected
+  // Reset any active session when user is not authenticated; auto-join/rejoin only for authenticated users
   useEffect(() => {
-    const normalized = initialRoomCode ? initialRoomCode.trim().toUpperCase() : null;
-    if (!normalized) return;
-    pendingRoomCodeRef.current = normalized;
+    if (authStatus === 'unauthenticated' || authStatus === 'error') {
+      lastAutoJoinKeyRef.current = null;
+      saveStoredRoomSession(null);
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        sendPayload({type: 'leave_queue'});
+        if (roomIdRef.current) {
+          sendPayload({type: 'leave_room'});
+        }
+      }
+      if (gameRef.current || roomIdRef.current) {
+        gameRef.current = null;
+        setGame(null);
+        setRoomId(null);
+        setMyColor(null);
+        setDrawOfferBy(null);
+        setRematchBy({w: false, b: false});
+        setOpponentConnected(false);
+        setViewPlyState(null);
+      }
+      setMatchPhase((prev) => (prev === 'lobby' ? prev : 'lobby'));
+      return;
+    }
 
-    if (roomIdRef.current === normalized) return;
+    if (authStatus !== 'authenticated' || !user || connectionStatus !== 'connected') {
+      return;
+    }
+
+    const normalized = initialRoomCode ? initialRoomCode.trim().toUpperCase() : null;
     const stored = loadStoredRoomSession();
-    if (stored && stored.roomId === normalized) {
+
+    if (normalized && roomIdRef.current !== normalized) {
+      const actionKey =
+        stored && stored.roomId === normalized
+          ? `rejoin:${user.id}:${normalized}`
+          : `join:${user.id}:${normalized}`;
+      if (lastAutoJoinKeyRef.current === actionKey) return;
+      lastAutoJoinKeyRef.current = actionKey;
+
+      if (stored && stored.roomId === normalized) {
+        sendPayload({
+          type: 'rejoin_room',
+          roomId: stored.roomId,
+          playerToken: stored.playerToken,
+        });
+      } else {
+        sendPayload({
+          type: 'join_room',
+          roomId: normalized,
+        });
+      }
+      return;
+    }
+
+    if (!normalized && stored && !roomIdRef.current) {
+      const actionKey = `rejoin:${user.id}:${stored.roomId}`;
+      if (lastAutoJoinKeyRef.current === actionKey) return;
+      lastAutoJoinKeyRef.current = actionKey;
+
       sendPayload({
         type: 'rejoin_room',
         roomId: stored.roomId,
         playerToken: stored.playerToken,
       });
-    } else {
-      sendPayload({
-        type: 'join_room',
-        roomId: normalized,
-      });
     }
-  }, [initialRoomCode, sendPayload]);
+  }, [authStatus, user, connectionStatus, initialRoomCode, sendPayload]);
 
   // Smooth local clock countdown synchronized with server time
   useEffect(() => {
@@ -679,6 +716,10 @@ export function useOnlineChessGame(
       timeControl: RoomTimeControlRequest;
       preferredColor: PreferredColor;
     }) => {
+      if (!isAuthenticatedRef.current) {
+        setErrorMessage(AUTH_REQUIRED_PLAY_ERROR);
+        return;
+      }
       setErrorMessage(null);
       if (
         !sendPayload({
@@ -703,6 +744,10 @@ export function useOnlineChessGame(
       timeControl: RoomTimeControlRequest;
       preferredColor: PreferredColor;
     }) => {
+      if (!isAuthenticatedRef.current) {
+        setErrorMessage(AUTH_REQUIRED_PLAY_ERROR);
+        return;
+      }
       setErrorMessage(null);
       if (
         !sendPayload({
@@ -719,6 +764,10 @@ export function useOnlineChessGame(
 
   const joinInviteRoom = useCallback(
     (code: string) => {
+      if (!isAuthenticatedRef.current) {
+        setErrorMessage(AUTH_REQUIRED_PLAY_ERROR);
+        return;
+      }
       const normalized = code.trim().toUpperCase();
       if (!normalized) {
         setErrorMessage('Введите код комнаты.');
@@ -734,7 +783,6 @@ export function useOnlineChessGame(
 
   const leaveRoom = useCallback(() => {
     saveStoredRoomSession(null);
-    pendingRoomCodeRef.current = null;
     sendPayload({type: 'leave_room'});
     gameRef.current = null;
     setGame(null);
@@ -749,6 +797,10 @@ export function useOnlineChessGame(
 
   const makeMove = useCallback(
     (move: ChessMovePayload) => {
+      if (!isAuthenticatedRef.current) {
+        setErrorMessage(AUTH_REQUIRED_PLAY_ERROR);
+        return;
+      }
       setErrorMessage(null);
       if (!sendPayload({type: 'make_move', move})) {
         setErrorMessage('Потеряна связь с сервером.');
@@ -758,22 +810,42 @@ export function useOnlineChessGame(
   );
 
   const resign = useCallback(() => {
+    if (!isAuthenticatedRef.current) {
+      setErrorMessage(AUTH_REQUIRED_PLAY_ERROR);
+      return;
+    }
     sendPayload({type: 'resign'});
   }, [sendPayload]);
 
   const offerDraw = useCallback(() => {
+    if (!isAuthenticatedRef.current) {
+      setErrorMessage(AUTH_REQUIRED_PLAY_ERROR);
+      return;
+    }
     sendPayload({type: 'offer_draw'});
   }, [sendPayload]);
 
   const acceptDraw = useCallback(() => {
+    if (!isAuthenticatedRef.current) {
+      setErrorMessage(AUTH_REQUIRED_PLAY_ERROR);
+      return;
+    }
     sendPayload({type: 'accept_draw'});
   }, [sendPayload]);
 
   const declineDraw = useCallback(() => {
+    if (!isAuthenticatedRef.current) {
+      setErrorMessage(AUTH_REQUIRED_PLAY_ERROR);
+      return;
+    }
     sendPayload({type: 'decline_draw'});
   }, [sendPayload]);
 
   const requestRematch = useCallback(() => {
+    if (!isAuthenticatedRef.current) {
+      setErrorMessage(AUTH_REQUIRED_PLAY_ERROR);
+      return;
+    }
     sendPayload({type: 'request_rematch'});
   }, [sendPayload]);
 

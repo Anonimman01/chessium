@@ -190,7 +190,7 @@ export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
       as="section"
       noPadding
       aria-label="Ваш рейтинг"
-      className="pt-4 pb-3.5 px-4 sm:px-[18px] flex flex-col justify-between overflow-hidden flex-1"
+      className="pt-3 sm:pt-4 pb-3 sm:pb-3.5 px-3 sm:px-[18px] flex flex-col justify-between overflow-hidden flex-1"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
@@ -257,7 +257,7 @@ export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
         </div>
 
         {/* Chart Area */}
-        <div className="-mx-[18px] mt-1 h-[52px] relative flex items-end">
+        <div className="-mx-3 sm:-mx-[18px] mt-1 h-[42px] sm:h-[52px] relative flex items-end">
           {chartGeometry ? (
             <svg
               viewBox={`0 0 ${width} ${height}`}

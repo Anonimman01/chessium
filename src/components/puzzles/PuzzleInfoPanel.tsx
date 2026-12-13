@@ -107,7 +107,7 @@ export const PuzzleInfoPanel: React.FC<PuzzleInfoPanelProps> = ({
   return (
     <div className="flex flex-col divide-y divide-border-divider">
       {/* 1. Task Identity & Prompt */}
-      <div className="pb-4 space-y-2">
+      <div className="pb-2.5 sm:pb-4 space-y-1.5 sm:space-y-2">
         <div className="flex items-center justify-between gap-3 text-[12px]">
           <div className="flex items-center gap-1.5 text-text-muted min-w-0 truncate">
             <span>{getPuzzleCategoryLabel(puzzle.category)}</span>
@@ -119,7 +119,7 @@ export const PuzzleInfoPanel: React.FC<PuzzleInfoPanelProps> = ({
           </span>
         </div>
 
-        <h2 className="text-[18px] font-semibold tracking-[-0.015em] text-text-primary leading-snug">
+        <h2 className="text-[16px] sm:text-[18px] font-semibold tracking-[-0.015em] text-text-primary leading-snug">
           {puzzle.title}
         </h2>
 
@@ -152,13 +152,13 @@ export const PuzzleInfoPanel: React.FC<PuzzleInfoPanelProps> = ({
       </div>
 
       {/* 2. Progressive Hint Row */}
-      <div className="py-3.5 space-y-2.5">
+      <div className="py-2.5 sm:py-3.5 space-y-2">
         <button
           type="button"
           onClick={onHint}
           disabled={!canUseHint}
           aria-label={`Подсказка (${session.hintLevel}/3)`}
-          className="w-full h-[40px] px-3 rounded-control border border-border-subtle bg-elevated hover:bg-[#222630] hover:border-border-strong disabled:opacity-55 disabled:hover:bg-elevated disabled:hover:border-border-subtle flex items-center justify-between gap-2 transition-colors cursor-pointer disabled:cursor-default focus-ring"
+          className="w-full h-[36px] sm:h-[40px] px-3 rounded-control border border-border-subtle bg-elevated hover:bg-[#222630] hover:border-border-strong disabled:opacity-55 disabled:hover:bg-elevated disabled:hover:border-border-subtle flex items-center justify-between gap-2 transition-colors cursor-pointer disabled:cursor-default focus-ring"
         >
           <span className="inline-flex items-center gap-2 text-[13px] font-medium text-text-primary">
             <Lightbulb className="w-4 h-4 text-gold shrink-0" strokeWidth={1.75} aria-hidden="true" />
@@ -191,7 +191,7 @@ export const PuzzleInfoPanel: React.FC<PuzzleInfoPanelProps> = ({
       </div>
 
       {/* 3. Metrics Grid */}
-      <div className="py-3.5 space-y-3">
+      <div className="py-2.5 sm:py-3.5 space-y-2 sm:space-y-3">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[12px] font-medium text-text-muted">Статистика</span>
           <button
@@ -204,7 +204,7 @@ export const PuzzleInfoPanel: React.FC<PuzzleInfoPanelProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-2 text-left">
+        <div className="grid grid-cols-4 gap-1.5 sm:gap-2 text-left">
           <div>
             <div className="text-[11px] text-text-muted">Время</div>
             <div className="mt-0.5 font-mono text-[14px] font-semibold text-text-primary tabular-nums">
@@ -254,7 +254,7 @@ export const PuzzleInfoPanel: React.FC<PuzzleInfoPanelProps> = ({
 
       {/* 4. Outcome Summary (when finished) */}
       {isFinished && (
-        <div className="py-3">
+        <div className="py-2.5 sm:py-3">
           <div
             data-puzzle-result={session.status}
             className={`rounded-control border px-3 py-2.5 flex items-center justify-between gap-2 text-[12.5px] ${
@@ -292,7 +292,7 @@ export const PuzzleInfoPanel: React.FC<PuzzleInfoPanelProps> = ({
 
       {/* 5. Played / Solution Move Notation */}
       {session.playedMoves.length > 0 && (
-        <div className="py-3 space-y-1.5">
+        <div className="py-2.5 sm:py-3 space-y-1.5">
           <div className="text-[11.5px] text-text-muted">
             {isFinished ? 'Решение' : 'Ходы'}
           </div>
@@ -324,7 +324,7 @@ export const PuzzleInfoPanel: React.FC<PuzzleInfoPanelProps> = ({
       )}
 
       {/* 6. Secondary Controls */}
-      <div className="pt-3.5 space-y-2">
+      <div className="pt-2.5 sm:pt-3.5 space-y-2">
         <div className="grid grid-cols-4 gap-1.5">
           <button
             type="button"

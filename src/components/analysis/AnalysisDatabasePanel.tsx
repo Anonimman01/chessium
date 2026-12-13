@@ -57,7 +57,7 @@ export const AnalysisDatabasePanel: React.FC<AnalysisDatabasePanelProps> = ({
           hideLabel
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Поиск по названию или ECO (напр. C84)..."
+          placeholder="Поиск по названию дебюта или партии..."
           leftIcon={<Search className="w-4 h-4" strokeWidth={1.75} />}
         />
 
@@ -113,12 +113,6 @@ export const AnalysisDatabasePanel: React.FC<AnalysisDatabasePanelProps> = ({
               </div>
               <div className="flex items-center gap-2 text-[11.5px] text-text-secondary mt-1.5 font-mono tabular-nums">
                 <span>{entry.category === 'opening' ? 'Дебют' : 'Партия мастера'}</span>
-                {entry.eco && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>ECO {entry.eco}</span>
-                  </>
-                )}
                 {entry.year && (
                   <>
                     <span aria-hidden="true">·</span>

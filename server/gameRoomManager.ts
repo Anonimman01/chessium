@@ -24,6 +24,7 @@ export interface PlayerIdentityPayload {
   username: string;
   rating: number | null;
   avatarUrl?: string;
+  isGuest?: boolean;
 }
 
 export interface RoomTimeControlInput {
@@ -38,6 +39,7 @@ interface ConnectedSocketMeta {
   roomId: string | null;
   playerToken: string | null;
   identity: PlayerIdentityPayload;
+  isGuest: boolean;
   alive: boolean;
 }
 
@@ -89,12 +91,33 @@ function generateRoomCode(): string {
   return code;
 }
 
-function sanitizeIdentity(raw: unknown, fallbackId: string): PlayerIdentityPayload {
+function isGuestIdentityPayload(
+  id: string,
+  rawObj: Record<string, unknown>
+): boolean {
+  if (rawObj.isGuest === true) return true;
+  const trimmed = id.trim();
+  if (!trimmed) return true;
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith('guest-') ||
+    lower === 'guest' ||
+    lower === 'ssr-guest' ||
+    lower === 'waiting-opponent'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function parseSocketIdentity(
+  raw: unknown,
+  fallbackId: string
+): {identity: PlayerIdentityPayload; isGuest: boolean} {
   const obj = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-  const id =
-    typeof obj.id === 'string' && obj.id.trim()
-      ? obj.id.trim().slice(0, 64)
-      : fallbackId;
+  const rawId = typeof obj.id === 'string' ? obj.id.trim().slice(0, 64) : '';
+  const id = rawId || fallbackId;
+  const isGuest = isGuestIdentityPayload(rawId, obj);
   const username =
     typeof obj.username === 'string' && obj.username.trim()
       ? obj.username.trim().slice(0, 32)
@@ -107,7 +130,10 @@ function sanitizeIdentity(raw: unknown, fallbackId: string): PlayerIdentityPaylo
     typeof obj.avatarUrl === 'string' && obj.avatarUrl.trim()
       ? obj.avatarUrl.trim().slice(0, 256)
       : undefined;
-  return {id, username, rating, avatarUrl};
+  return {
+    identity: {id, username, rating, avatarUrl},
+    isGuest,
+  };
 }
 
 export function resolveRoomTimeControl(
@@ -184,6 +210,7 @@ export class ChessGameServerManager {
       roomId: null,
       playerToken: null,
       identity: {id: `guest-${socketId}`, username: 'Игрок', rating: null},
+      isGuest: true,
       alive: true,
     };
     this.clients.set(socketId, meta);
@@ -249,8 +276,10 @@ export class ChessGameServerManager {
     }
 
     const type = typeof msg.type === 'string' ? msg.type : '';
-    if (msg.identity) {
-      client.identity = sanitizeIdentity(msg.identity, `guest-${socketId}`);
+    if (msg.identity !== undefined) {
+      const parsed = parseSocketIdentity(msg.identity, `guest-${socketId}`);
+      client.identity = parsed.identity;
+      client.isGuest = parsed.isGuest;
     }
 
     switch (type) {
@@ -258,6 +287,7 @@ export class ChessGameServerManager {
         this.sendToClient(client, {type: 'pong', serverNow: Date.now()});
         break;
       case 'join_queue':
+        if (!this.requireAuthenticatedClient(client)) return;
         this.handleJoinQueue(client, msg);
         break;
       case 'leave_queue':
@@ -266,38 +296,53 @@ export class ChessGameServerManager {
         this.broadcastLobbyStats();
         break;
       case 'create_room':
+        if (!this.requireAuthenticatedClient(client)) return;
         this.handleCreateRoom(client, msg);
         break;
       case 'join_room':
+        if (!this.requireAuthenticatedClient(client)) return;
         this.handleJoinRoom(client, msg);
         break;
       case 'rejoin_room':
+        if (!this.requireAuthenticatedClient(client)) return;
         this.handleRejoinRoom(client, msg);
         break;
       case 'leave_room':
         this.handleLeaveRoom(client);
         break;
       case 'make_move':
+        if (!this.requireAuthenticatedClient(client)) return;
         this.handleMakeMove(client, msg);
         break;
       case 'resign':
+        if (!this.requireAuthenticatedClient(client)) return;
         this.handleResign(client);
         break;
       case 'offer_draw':
+        if (!this.requireAuthenticatedClient(client)) return;
         this.handleOfferDraw(client);
         break;
       case 'accept_draw':
+        if (!this.requireAuthenticatedClient(client)) return;
         this.handleAcceptDraw(client);
         break;
       case 'decline_draw':
+        if (!this.requireAuthenticatedClient(client)) return;
         this.handleDeclineDraw(client);
         break;
       case 'request_rematch':
+        if (!this.requireAuthenticatedClient(client)) return;
         this.handleRequestRematch(client);
         break;
       default:
         break;
     }
+  }
+
+  private requireAuthenticatedClient(client: ConnectedSocketMeta): boolean {
+    if (!client.isGuest) return true;
+    this.sendError(client, 'Для игры необходимо войти в аккаунт.');
+    return false;
   }
 
   private removeFromQueue(socketId: string): void {

@@ -40,6 +40,7 @@ import {
   detectOpeningFromMoves,
   evaluatePosition,
   exportAnalysisToPgn,
+  formatCandidateLineMoves,
   formatVariationMoveLabel,
   getActiveAnalysisFen,
   getActiveAnalysisLastMove,
@@ -717,14 +718,14 @@ export const AnalysisPage: React.FC = () => {
       )}
 
       {/* Chess.com-style Viewport-fitted Two-Column Analysis Layout */}
-      <div className="max-w-[1160px] mx-auto flex flex-col lg:flex-row lg:items-stretch lg:justify-center gap-4 xl:gap-5">
+      <div className="max-w-[1160px] mx-auto flex flex-col lg:flex-row lg:items-stretch lg:justify-center gap-3 sm:gap-4 xl:gap-5">
         {/* Left Zone: Vertical Eval Bar + Player Bars + Chessboard */}
         <section
           aria-label="Доска анализа"
-          className="flex items-stretch justify-center gap-2 sm:gap-2.5 min-w-0 lg:flex-1"
+          className="flex items-stretch justify-center gap-1.5 sm:gap-2.5 min-w-0 lg:flex-1"
         >
           {/* Vertical Evaluation Bar aligned precisely with the chessboard height */}
-          <div className="flex flex-col py-[40px] shrink-0">
+          <div className="flex flex-col py-[32px] sm:py-[40px] shrink-0">
             <EvaluationBar
               evaluation={evaluation}
               orientation={orientation}
@@ -733,9 +734,9 @@ export const AnalysisPage: React.FC = () => {
             />
           </div>
 
-          <div className="w-full max-w-[min(600px,calc(100vh-196px))] min-w-0 flex flex-col gap-2">
+          <div className="w-full max-w-[540px] lg:max-w-[min(600px,calc(100vh-196px))] min-w-0 flex flex-col gap-1.5 sm:gap-2">
             {/* Top Player Bar (Chess.com style) */}
-            <div className="h-[32px] flex items-center justify-between gap-2 px-0.5">
+            <div className="h-[28px] sm:h-[32px] flex items-center justify-between gap-2 px-0.5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <PlayerSilhouetteAvatar color={topColor} />
                 <span className="text-[13.5px] font-semibold text-text-primary truncate">
@@ -806,7 +807,7 @@ export const AnalysisPage: React.FC = () => {
             </div>
 
             {/* Bottom Player Bar */}
-            <div className="h-[32px] flex items-center justify-between gap-2 px-0.5">
+            <div className="h-[28px] sm:h-[32px] flex items-center justify-between gap-2 px-0.5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <PlayerSilhouetteAvatar color={bottomColor} />
                 <span className="text-[13.5px] font-semibold text-text-primary truncate">
@@ -852,6 +853,47 @@ export const AnalysisPage: React.FC = () => {
                 ) : null}
               </div>
             </div>
+
+            {panelView === 'workspace' && hasContent && (
+              <div className="lg:hidden grid grid-cols-4 gap-1.5 pt-0.5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setSession((prev) => goToActiveLineStart(prev))}
+                  disabled={!canStepBack}
+                  aria-label="В начало партии"
+                >
+                  <ChevronsLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setSession((prev) => stepAnalysisPly(prev, -1))}
+                  disabled={!canStepBack}
+                  aria-label="Предыдущий ход"
+                >
+                  <ChevronLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setSession((prev) => stepAnalysisPly(prev, 1))}
+                  disabled={!canStepForward}
+                  aria-label="Следующий ход"
+                >
+                  <ChevronRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setSession((prev) => goToActiveLineEnd(prev))}
+                  disabled={!canStepForward}
+                  aria-label="В конец партии"
+                >
+                  <ChevronsRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                </Button>
+              </div>
+            )}
           </div>
         </section>
 
@@ -1021,7 +1063,7 @@ export const AnalysisPage: React.FC = () => {
 
               {/* Live Evaluation & Opening Strip */}
               {showEvalBar && (
-                <div className="px-3.5 py-3 border-b border-border-divider bg-sidebar/35 space-y-2.5 shrink-0">
+                <div className="px-3 sm:px-3.5 py-2.5 sm:py-3 border-b border-border-divider bg-sidebar/35 space-y-2 sm:space-y-2.5 shrink-0">
                   <div className="space-y-2">
                     <div className="flex items-start gap-2.5 min-w-0">
                       <span
@@ -1035,14 +1077,10 @@ export const AnalysisPage: React.FC = () => {
                       </span>
                       <span
                         className="text-[13px] font-medium text-text-primary leading-snug line-clamp-2 min-w-0"
-                        title={
-                          activeOpening
-                            ? `${activeOpening.eco} · ${activeOpening.name}`
-                            : undefined
-                        }
+                        title={activeOpening ? activeOpening.name : undefined}
                       >
                         {activeOpening
-                          ? `${activeOpening.eco} · ${activeOpening.name}`
+                          ? activeOpening.name
                           : session.moves.length === 0
                             ? 'Начальная позиция'
                             : 'Разбор позиции'}
@@ -1183,34 +1221,40 @@ export const AnalysisPage: React.FC = () => {
                     )}
 
                   {evaluation.topLines.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] text-text-muted shrink-0 mr-0.5">
-                        {isEvaluatingPosition ? 'Ищет:' : 'Лучшие:'}
-                      </span>
-                      {evaluation.topLines.map((line, idx) => (
-                        <button
-                          key={`${line.san}-${idx}`}
-                          type="button"
-                          onClick={() =>
-                            handleBoardMove({
-                              from: line.from,
-                              to: line.to,
-                              promotion: line.promotion as ChessMovePayload['promotion'],
-                            })
-                          }
-                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] bg-elevated hover:bg-[#222630] border border-border-subtle text-[11.5px] font-mono text-text-primary cursor-pointer transition-colors whitespace-nowrap shrink-0 focus-ring"
-                        >
-                          <span className="text-text-muted tabular-nums">{line.evalLabel}</span>
-                          <span className="font-semibold">{line.pvSan.join(' ')}</span>
-                        </button>
-                      ))}
+                    <div className="space-y-1">
+                      <div className="text-[11px] text-text-muted">
+                        {isEvaluatingPosition ? 'Ищет варианты:' : 'Лучшие линии:'}
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        {evaluation.topLines.map((line, idx) => (
+                          <button
+                            key={`${line.san}-${idx}`}
+                            type="button"
+                            onClick={() =>
+                              handleBoardMove({
+                                from: line.from,
+                                to: line.to,
+                                promotion: line.promotion as ChessMovePayload['promotion'],
+                              })
+                            }
+                            className="w-full text-left flex items-baseline gap-2 px-2 py-1 rounded-[6px] bg-elevated hover:bg-[#222630] border border-border-subtle text-[11.5px] font-mono text-text-primary cursor-pointer transition-colors focus-ring"
+                          >
+                            <span className="w-[40px] shrink-0 text-text-muted tabular-nums">
+                              {line.evalLabel}
+                            </span>
+                            <span className="min-w-0 flex-1 font-medium leading-snug break-words">
+                              {formatCandidateLineMoves(line.pvSan, activeFen)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>
               )}
 
               {/* Segmented Panel Tabs */}
-              <div className="px-3.5 py-2.5 border-b border-border-divider shrink-0">
+              <div className="px-3 sm:px-3.5 py-2 sm:py-2.5 border-b border-border-divider shrink-0">
                 <Tabs
                   items={tabItems}
                   value={activeTab}
@@ -1221,7 +1265,7 @@ export const AnalysisPage: React.FC = () => {
               </div>
 
               {/* Tab Body */}
-              <div className="flex-1 overflow-y-auto p-3.5 min-h-0">
+              <div className="flex-1 overflow-y-auto p-3 sm:p-3.5 min-h-0">
                 {activeTab === 'moves' && (
                   <AnalysisMovesTab
                     moves={session.moves}

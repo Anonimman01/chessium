@@ -43,6 +43,7 @@ import {
   loadLocalCustomPuzzles,
   loadTournaments,
   parsePgnTimeline,
+  sanitizeSourcePgnForStorage,
   saveTournaments,
   splitPgnGames,
   startTournament,
@@ -129,6 +130,7 @@ export const AdminCrmPage: React.FC = () => {
   const [hintPiece, setHintPiece] = useState('');
   const [isPublished, setIsPublished] = useState(true);
   const [isSavingPuzzle, setIsSavingPuzzle] = useState(false);
+  const [togglingPuzzleId, setTogglingPuzzleId] = useState<string | null>(null);
 
   // Saved custom puzzles list
   const [customPuzzles, setCustomPuzzles] = useState<CustomPuzzleRecord[]>([]);
@@ -381,8 +383,8 @@ export const AdminCrmPage: React.FC = () => {
     const record: CustomPuzzleRecord = {
       ...built.puzzle,
       isPublished,
-      sourcePgn: pgnGames[selectedGameIndex] ?? (rawPgnInput.trim() || null),
-      createdBy: existing?.createdBy ?? user?.id ?? 'admin',
+      sourcePgn: sanitizeSourcePgnForStorage(pgnGames[selectedGameIndex] ?? rawPgnInput),
+      createdBy: existing?.createdBy ?? user?.id ?? null,
       createdAt: existing?.createdAt ?? nowIso,
       updatedAt: nowIso,
     };
@@ -447,6 +449,7 @@ export const AdminCrmPage: React.FC = () => {
   };
 
   const handleTogglePublishPuzzle = async (record: CustomPuzzleRecord) => {
+    if (togglingPuzzleId === record.id) return;
     setErrorBanner(null);
     const updatedRecord: CustomPuzzleRecord = {
       ...record,
@@ -455,7 +458,9 @@ export const AdminCrmPage: React.FC = () => {
     };
 
     if (isSupabaseConfigured && supabase && user) {
+      setTogglingPuzzleId(record.id);
       const res = await saveCustomPuzzleToCloud(supabase, updatedRecord, user.id);
+      setTogglingPuzzleId(null);
       if (!res.ok) {
         setErrorBanner(res.error);
         return;
@@ -1034,6 +1039,7 @@ export const AdminCrmPage: React.FC = () => {
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Например, Жертва на f7 в дебюте"
+                  maxLength={96}
                   required
                 />
 
@@ -1047,6 +1053,7 @@ export const AdminCrmPage: React.FC = () => {
                   <textarea
                     id="crm-puzzle-desc"
                     rows={2}
+                    maxLength={500}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="Найдите форсированный выигрыш..."
@@ -1244,6 +1251,7 @@ export const AdminCrmPage: React.FC = () => {
                               variant="ghost"
                               size="sm"
                               title={item.isPublished ? 'Скрыть в черновики' : 'Опубликовать'}
+                              disabled={togglingPuzzleId === item.id}
                               onClick={() => void handleTogglePublishPuzzle(item)}
                             >
                               {item.isPublished ? (

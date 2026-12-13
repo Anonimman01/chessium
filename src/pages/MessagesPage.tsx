@@ -172,7 +172,7 @@ export const MessagesPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3 sm:space-y-4">
       <PageHeader
         title="Сообщения"
         description="Официальный канал обновлений DevTeam"
@@ -196,7 +196,7 @@ export const MessagesPage: React.FC = () => {
       {/* Explicit In-Development Notice */}
       <div
         role="status"
-        className="rounded-subcard bg-surface border border-border-subtle px-4 py-3 flex items-start gap-3 text-[13px] text-text-secondary"
+        className="rounded-subcard bg-surface border border-border-subtle px-3 sm:px-4 py-2.5 sm:py-3 flex items-start gap-2.5 sm:gap-3 text-[12.5px] sm:text-[13px] text-text-secondary"
       >
         <Construction className="w-4 h-4 text-gold shrink-0 mt-0.5" strokeWidth={1.9} aria-hidden="true" />
         <p className="leading-relaxed">
@@ -207,13 +207,13 @@ export const MessagesPage: React.FC = () => {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)] gap-4 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)] gap-3 sm:gap-4 items-stretch">
         {/* Left Column: Only DevTeam Channel */}
         <Card
           as="section"
           noPadding
           aria-label="Каналы"
-          className="flex flex-col lg:h-[540px] overflow-hidden justify-between"
+          className="order-2 lg:order-1 flex flex-col lg:h-[540px] overflow-hidden justify-between"
         >
           <div className="p-3 space-y-2">
             <div className="px-1.5 pt-0.5 pb-1 text-[11.5px] font-medium uppercase tracking-wider text-text-muted">
@@ -267,10 +267,10 @@ export const MessagesPage: React.FC = () => {
           as="section"
           noPadding
           aria-label="Канал DevTeam"
-          className="flex flex-col h-[540px] overflow-hidden"
+          className="order-1 lg:order-2 flex flex-col h-[min(460px,62vh)] lg:h-[540px] overflow-hidden"
         >
           {/* Chat Header */}
-          <div className="px-5 py-3.5 border-b border-border-divider flex items-center justify-between gap-3">
+          <div className="px-3.5 sm:px-5 py-3 sm:py-3.5 border-b border-border-divider flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <span className="w-9 h-9 rounded-full bg-accent-surface border border-border-accent flex items-center justify-center text-accent shrink-0">
                 <Megaphone className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
@@ -353,7 +353,7 @@ export const MessagesPage: React.FC = () => {
           )}
 
           {/* Update Posts Feed */}
-          <div className="flex-1 overflow-y-auto px-5 py-5 space-y-3.5">
+          <div className="flex-1 overflow-y-auto px-3.5 sm:px-5 py-3.5 sm:py-5 space-y-3 sm:space-y-3.5">
             {loading ? (
               <div className="h-full flex items-center justify-center gap-2 text-[13px] text-text-muted">
                 <Loader2 className="w-4 h-4 animate-spin text-accent-text" />

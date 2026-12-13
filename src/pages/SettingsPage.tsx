@@ -123,7 +123,7 @@ export const SettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 sm:space-y-5">
       <PageHeader
         title="Настройки"
         description="Настройте свой аккаунт и предпочтения"
@@ -135,7 +135,7 @@ export const SettingsPage: React.FC = () => {
         breadcrumbs={[{label: 'Главная', to: '/'}, {label: 'Настройки'}]}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 items-stretch">
         {/* Card 1: Аккаунт */}
         <Card
           as="section"

@@ -10,6 +10,19 @@ import {PieceColor} from './types';
 export type EngineSourceMode = 'auto' | 'server' | 'wasm';
 export type ActiveEngineBackend = 'local_preview' | 'wasm' | 'server';
 
+export function isAbortError(err: unknown): boolean {
+  if (err instanceof DOMException && err.name === 'AbortError') return true;
+  if (
+    err !== null &&
+    typeof err === 'object' &&
+    'name' in err &&
+    (err as {name?: unknown}).name === 'AbortError'
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export type MoveClassification =
   | 'best'
   | 'good'
@@ -177,7 +190,7 @@ export function parseUciInfoLine(
 export function uciPvToCandidateLine(
   fen: string,
   parsed: ParsedUciLine,
-  maxSanMoves = 4
+  maxSanMoves = 10
 ): EngineCandidateLine | null {
   try {
     const chess = new Chess(fen);
@@ -230,9 +243,40 @@ export function uciPvToCandidateLine(
   }
 }
 
+export function formatCandidateLineMoves(
+  pvSan: string[],
+  fen: string
+): string {
+  if (pvSan.length === 0) return '';
+  const parts = (fen.trim() || STANDARD_INITIAL_FEN).split(/\s+/);
+  const turn: PieceColor = parts[1] === 'b' ? 'b' : 'w';
+  const parsedMoveNum = Number.parseInt(parts[5] ?? '1', 10);
+  let moveNumber = Number.isFinite(parsedMoveNum) && parsedMoveNum >= 1 ? parsedMoveNum : 1;
+  let currentTurn: PieceColor = turn;
+
+  const formatted: string[] = [];
+  for (let i = 0; i < pvSan.length; i += 1) {
+    const san = pvSan[i];
+    if (currentTurn === 'w') {
+      formatted.push(`${moveNumber}. ${san}`);
+      currentTurn = 'b';
+    } else {
+      if (i === 0) {
+        formatted.push(`${moveNumber}... ${san}`);
+      } else {
+        formatted.push(san);
+      }
+      currentTurn = 'w';
+      moveNumber += 1;
+    }
+  }
+  return formatted.join(' ');
+}
+
 export function buildPositionEvaluationFromUciMap(
   fen: string,
-  linesByMultiPv: Map<number, ParsedUciLine>
+  linesByMultiPv: Map<number, ParsedUciLine>,
+  maxSanMoves = 10
 ): {evaluation: PositionEvaluation; depth: number} | null {
   try {
     const chess = new Chess(fen.trim() || STANDARD_INITIAL_FEN);
@@ -282,7 +326,7 @@ export function buildPositionEvaluationFromUciMap(
     const topLines: EngineCandidateLine[] = [];
 
     for (const item of sorted.slice(0, 3)) {
-      const candidate = uciPvToCandidateLine(fen, item, 4);
+      const candidate = uciPvToCandidateLine(fen, item, maxSanMoves);
       if (candidate) topLines.push(candidate);
     }
 
@@ -414,8 +458,18 @@ interface SearchOptions {
 class StockfishWasmManager {
   private worker: Worker | null = null;
   private readyPromise: Promise<void> | null = null;
+  private readyReject: ((reason?: unknown) => void) | null = null;
+  private readyTimeoutId: number | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private activeListener: ((line: string) => void) | null = null;
+
+  private clearReadyInitState(): void {
+    if (this.readyTimeoutId !== null) {
+      window.clearTimeout(this.readyTimeoutId);
+      this.readyTimeoutId = null;
+    }
+    this.readyReject = null;
+  }
 
   private ensureWorkerReady(): Promise<void> {
     if (typeof window === 'undefined' || typeof Worker === 'undefined') {
@@ -424,18 +478,26 @@ class StockfishWasmManager {
     if (this.readyPromise) return this.readyPromise;
 
     this.readyPromise = new Promise<void>((resolve, reject) => {
+      this.readyReject = reject;
       try {
         const worker = new Worker('/engine/stockfish-19-lite-single.js');
         this.worker = worker;
 
         let uciOk = false;
+        let settled = false;
         const timeout = window.setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          this.clearReadyInitState();
           reject(new Error('Таймаут инициализации Stockfish WASM.'));
           this.terminate();
         }, 15000);
+        this.readyTimeoutId = timeout;
 
         worker.onerror = () => {
-          window.clearTimeout(timeout);
+          if (settled) return;
+          settled = true;
+          this.clearReadyInitState();
           reject(new Error('Не удалось загрузить движок Stockfish WASM.'));
           this.terminate();
         };
@@ -451,7 +513,9 @@ class StockfishWasmManager {
             return;
           }
           if (line === 'readyok') {
-            window.clearTimeout(timeout);
+            if (settled) return;
+            settled = true;
+            this.clearReadyInitState();
             worker.onmessage = (ev: MessageEvent) => {
               const msg = typeof ev.data === 'string' ? ev.data : String(ev.data ?? '');
               this.activeListener?.(msg);
@@ -462,6 +526,7 @@ class StockfishWasmManager {
 
         worker.postMessage('uci');
       } catch (err) {
+        this.clearReadyInitState();
         reject(err instanceof Error ? err : new Error('Ошибка запуска Stockfish WASM.'));
         this.terminate();
       }
@@ -499,8 +564,8 @@ class StockfishWasmManager {
       const worker = this.worker;
       const sideToMove = chess.turn();
       const multiPv = Math.max(1, Math.min(3, options.multiPv ?? 3));
-      const movetimeMs = Math.max(40, Math.min(5000, options.movetimeMs ?? 550));
-      const maxDepth = options.depth ?? 16;
+      const movetimeMs = Math.max(40, Math.min(5000, options.movetimeMs ?? 1600));
+      const maxDepth = options.depth ?? 18;
 
       return await new Promise<EnginePositionResult>((resolve, reject) => {
         const linesByMultiPv = new Map<number, ParsedUciLine>();
@@ -563,7 +628,11 @@ class StockfishWasmManager {
             if (!prev || parsed.depth >= prev.depth) {
               linesByMultiPv.set(parsed.multiPv, parsed);
               if (parsed.depth > bestDepth) bestDepth = parsed.depth;
-              if (parsed.multiPv === 1 && parsed.depth >= 6) {
+              if (
+                parsed.depth >= 6 &&
+                (parsed.multiPv === multiPv ||
+                  (parsed.multiPv === 1 && linesByMultiPv.size === 1))
+              ) {
                 const built = buildPositionEvaluationFromUciMap(fen, linesByMultiPv);
                 if (built) {
                   options.onUpdate?.({
@@ -594,12 +663,15 @@ class StockfishWasmManager {
   }
 
   public terminate(): void {
+    const pendingReject = this.readyReject;
+    this.clearReadyInitState();
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;
     }
     this.activeListener = null;
     this.readyPromise = null;
+    pendingReject?.(new DOMException('Aborted', 'AbortError'));
   }
 }
 
@@ -733,7 +805,7 @@ export async function analyzePositionOnServer(
       },
     };
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
+    if (isAbortError(err)) {
       throw err;
     }
     return {
@@ -851,7 +923,7 @@ export async function analyzeGameWithRemoteStream(
 
     return {ok: true};
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
+    if (isAbortError(err)) {
       throw err;
     }
     return {

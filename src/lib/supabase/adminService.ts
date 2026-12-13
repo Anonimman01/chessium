@@ -1,6 +1,10 @@
 import type {SupabaseClient} from '@supabase/supabase-js';
 import {
   CustomPuzzleRecord,
+  MAX_CUSTOM_PUZZLE_DESCRIPTION_LENGTH,
+  MAX_CUSTOM_PUZZLE_FEN_LENGTH,
+  MAX_CUSTOM_PUZZLE_HINTS_BYTES,
+  MAX_CUSTOM_PUZZLE_SOLUTION_PLIES,
   PuzzleDifficulty,
   PuzzleTopicCategory,
   TimeControlConfig,
@@ -9,7 +13,10 @@ import {
   TournamentResult,
   TournamentRound,
   TournamentStandingRow,
+  VALID_PUZZLE_DIFFICULTIES,
+  VALID_PUZZLE_TOPIC_CATEGORIES,
   isValidCustomPuzzleRecord,
+  sanitizeSourcePgnForStorage,
 } from '../../chess';
 import {translateAuthError} from './authErrors';
 import type {
@@ -22,6 +29,104 @@ import type {
 export type AdminServiceResult<T> =
   | {ok: true; data: T}
   | {ok: false; error: string};
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isValidUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID_REGEX.test(value.trim());
+}
+
+interface PostgrestErrorLike {
+  code?: string;
+  status?: number;
+  message?: string;
+  details?: string;
+  hint?: string;
+}
+
+export function translateAdminDbError(error: unknown): string {
+  if (error && typeof error === 'object') {
+    const err = error as PostgrestErrorLike;
+    const code = (err.code ?? '').toUpperCase();
+    const message = (err.message ?? '').toLowerCase();
+    const details = (err.details ?? '').toLowerCase();
+
+    if (code === '42501' || message.includes('row-level security') || message.includes('permission denied')) {
+      return 'Недостаточно прав для выполнения операции (требуется роль администратора).';
+    }
+
+    if (code === '23514') {
+      if (message.includes('custom_puzzles_source_pgn_chk')) {
+        return 'Исходный PGN превышает допустимый размер для сохранения в базе.';
+      }
+      if (message.includes('custom_puzzles_solution_chk')) {
+        return `Линия решения должна содержать нечётное число ходов (от 1 до ${MAX_CUSTOM_PUZZLE_SOLUTION_PLIES} полуходов).`;
+      }
+      if (message.includes('custom_puzzles_description_chk')) {
+        return `Описание задачи не должно превышать ${MAX_CUSTOM_PUZZLE_DESCRIPTION_LENGTH} символов.`;
+      }
+      if (message.includes('custom_puzzles_title_chk')) {
+        return 'Название задачи должно содержать от 2 до 160 символов.';
+      }
+      if (message.includes('custom_puzzles_fen_chk')) {
+        return 'Некорректная длина или формат FEN позиции.';
+      }
+      if (message.includes('custom_puzzles_hints_obj_chk')) {
+        return 'Текст подсказок превышает допустимый размер.';
+      }
+      if (message.includes('custom_puzzles_rating_chk')) {
+        return 'Рейтинг задачи должен быть в диапазоне от 100 до 3500.';
+      }
+      if (message.includes('tournaments_name_chk')) {
+        return 'Название турнира должно содержать от 3 до 48 символов.';
+      }
+      return 'Данные не прошли проверку ограничений базы данных.';
+    }
+
+    if (code === '22P02') {
+      return 'Некорректный формат одного из полей запроса (например, идентификатора).';
+    }
+
+    if (code === '22001') {
+      return 'Одно из текстовых полей превышает максимальную длину.';
+    }
+
+    if (code === '23503') {
+      return 'Связанная запись в базе данных не найдена.';
+    }
+
+    if (code === '23505') {
+      return 'Запись с таким идентификатором уже существует.';
+    }
+
+    if (code === 'PGRST204' || code === '42703') {
+      return 'Структура таблицы в Supabase устарела: примените актуальные SQL-миграции.';
+    }
+
+    if (code === 'PGRST205' || code === '42P01') {
+      return 'Таблица в Supabase не найдена: примените SQL-миграцию для CRM-модуля.';
+    }
+
+    if (
+      message.includes('failed to fetch') ||
+      message.includes('networkerror') ||
+      message.includes('network request failed') ||
+      message.includes('fetch failed')
+    ) {
+      return 'Не удалось подключиться к Supabase. Проверьте интернет-соединение.';
+    }
+
+    if (code || err.message) {
+      const suffix = code ? ` [${code}]` : '';
+      const detailText =
+        err.details && !details.includes('key') ? ` (${err.details})` : '';
+      return `Ошибка базы данных${suffix}: ${err.message ?? 'неизвестная ошибка'}${detailText}`;
+    }
+  }
+
+  return translateAuthError(error);
+}
 
 function normalizeHints(raw: Json): {
   theme: string;
@@ -131,7 +236,7 @@ export async function fetchPublishedCustomPuzzles(
       .order('created_at', {ascending: false});
 
     if (error) {
-      return {ok: false, error: translateAuthError(error)};
+      return {ok: false, error: translateAdminDbError(error)};
     }
 
     const mapped = (data ?? [])
@@ -139,7 +244,7 @@ export async function fetchPublishedCustomPuzzles(
       .filter((item): item is CustomPuzzleRecord => item !== null);
     return {ok: true, data: mapped};
   } catch (err) {
-    return {ok: false, error: translateAuthError(err)};
+    return {ok: false, error: translateAdminDbError(err)};
   }
 }
 
@@ -153,7 +258,7 @@ export async function fetchAdminCustomPuzzles(
       .order('updated_at', {ascending: false});
 
     if (error) {
-      return {ok: false, error: translateAuthError(error)};
+      return {ok: false, error: translateAdminDbError(error)};
     }
 
     const mapped = (data ?? [])
@@ -161,7 +266,7 @@ export async function fetchAdminCustomPuzzles(
       .filter((item): item is CustomPuzzleRecord => item !== null);
     return {ok: true, data: mapped};
   } catch (err) {
-    return {ok: false, error: translateAuthError(err)};
+    return {ok: false, error: translateAdminDbError(err)};
   }
 }
 
@@ -170,25 +275,102 @@ export async function saveCustomPuzzleToCloud(
   record: CustomPuzzleRecord,
   userId: string
 ): Promise<AdminServiceResult<CustomPuzzleRecord>> {
+  const id = (record.id ?? '').trim();
+  if (!/^[a-zA-Z0-9_-]{3,64}$/.test(id)) {
+    return {ok: false, error: 'Некорректный идентификатор задачи.'};
+  }
+
+  const title = (record.title ?? '')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, 160);
+  if (title.length < 2) {
+    return {ok: false, error: 'Название задачи должно содержать не менее 2 символов.'};
+  }
+
+  const description = (record.description ?? '')
+    .trim()
+    .slice(0, MAX_CUSTOM_PUZZLE_DESCRIPTION_LENGTH);
+
+  const fen = (record.fen ?? '').trim();
+  if (fen.length < 12 || fen.length > MAX_CUSTOM_PUZZLE_FEN_LENGTH) {
+    return {ok: false, error: 'Некорректная длина FEN позиции.'};
+  }
+
+  const sideToMove = record.sideToMove === 'b' ? 'b' : 'w';
+  const solutionMoves = Array.isArray(record.solutionMoves)
+    ? record.solutionMoves.map((m) => String(m).trim()).filter(Boolean)
+    : [];
+  if (
+    solutionMoves.length === 0 ||
+    solutionMoves.length > MAX_CUSTOM_PUZZLE_SOLUTION_PLIES ||
+    solutionMoves.length % 2 === 0
+  ) {
+    return {
+      ok: false,
+      error: `Линия решения должна содержать нечётное число ходов (от 1 до ${MAX_CUSTOM_PUZZLE_SOLUTION_PLIES} полуходов).`,
+    };
+  }
+
+  const category = VALID_PUZZLE_TOPIC_CATEGORIES.includes(record.category)
+    ? record.category
+    : 'tactics';
+  const difficulty = VALID_PUZZLE_DIFFICULTIES.includes(record.difficulty)
+    ? record.difficulty
+    : 'medium';
+
+  const parsedRating = Number(record.rating);
+  const rating = Number.isFinite(parsedRating)
+    ? Math.max(100, Math.min(3500, Math.round(parsedRating)))
+    : 1400;
+
+  const themes = Array.isArray(record.themes)
+    ? Array.from(
+        new Set(
+          record.themes
+            .map((t) => String(t).trim().slice(0, 64))
+            .filter(Boolean)
+        )
+      ).slice(0, 10)
+    : [];
+
+  const hints = normalizeHints(record.hints as unknown as Json);
+  const hintsJson = JSON.stringify(hints);
+  const hintsBytes =
+    typeof TextEncoder !== 'undefined'
+      ? new TextEncoder().encode(hintsJson).length
+      : hintsJson.length * 3;
+  if (hintsBytes > MAX_CUSTOM_PUZZLE_HINTS_BYTES) {
+    return {ok: false, error: 'Текст подсказок превышает допустимый размер.'};
+  }
+
+  const createdByUuid = isValidUuid(record.createdBy)
+    ? record.createdBy.trim()
+    : isValidUuid(userId)
+      ? userId.trim()
+      : null;
+
+  const safeSourcePgn = sanitizeSourcePgnForStorage(record.sourcePgn);
+
   try {
     const {data, error} = await client
       .from('custom_puzzles')
       .upsert(
         {
-          id: record.id,
-          title: record.title,
-          description: record.description,
-          fen: record.fen,
-          side_to_move: record.sideToMove,
-          solution_moves: record.solutionMoves,
-          rating: record.rating,
-          category: record.category,
-          difficulty: record.difficulty,
-          themes: record.themes,
-          hints: record.hints as unknown as Json,
-          source_pgn: record.sourcePgn ?? null,
-          is_published: record.isPublished,
-          created_by: record.createdBy ?? userId,
+          id,
+          title,
+          description,
+          fen,
+          side_to_move: sideToMove,
+          solution_moves: solutionMoves,
+          rating,
+          category,
+          difficulty,
+          themes,
+          hints: hints as unknown as Json,
+          source_pgn: safeSourcePgn,
+          is_published: Boolean(record.isPublished),
+          created_by: createdByUuid,
           updated_at: new Date().toISOString(),
         },
         {onConflict: 'id'}
@@ -197,7 +379,7 @@ export async function saveCustomPuzzleToCloud(
       .single();
 
     if (error) {
-      return {ok: false, error: translateAuthError(error)};
+      return {ok: false, error: translateAdminDbError(error)};
     }
 
     const mapped = mapCustomPuzzleRowToRecord(data);
@@ -206,7 +388,7 @@ export async function saveCustomPuzzleToCloud(
     }
     return {ok: true, data: mapped};
   } catch (err) {
-    return {ok: false, error: translateAuthError(err)};
+    return {ok: false, error: translateAdminDbError(err)};
   }
 }
 
@@ -220,11 +402,11 @@ export async function deleteCustomPuzzleFromCloud(
       .delete()
       .eq('id', puzzleId);
     if (error) {
-      return {ok: false, error: translateAuthError(error)};
+      return {ok: false, error: translateAdminDbError(error)};
     }
     return {ok: true, data: null};
   } catch (err) {
-    return {ok: false, error: translateAuthError(err)};
+    return {ok: false, error: translateAdminDbError(err)};
   }
 }
 
@@ -238,7 +420,7 @@ export async function fetchSharedTournaments(
       .order('created_at', {ascending: false});
 
     if (error) {
-      return {ok: false, error: translateAuthError(error)};
+      return {ok: false, error: translateAdminDbError(error)};
     }
 
     return {
@@ -246,7 +428,7 @@ export async function fetchSharedTournaments(
       data: (data ?? []).map(mapTournamentRowToTournament),
     };
   } catch (err) {
-    return {ok: false, error: translateAuthError(err)};
+    return {ok: false, error: translateAdminDbError(err)};
   }
 }
 
@@ -278,7 +460,7 @@ export async function createSharedTournament(
         rounds: tournament.rounds as unknown as Json,
         standings: tournament.standings as unknown as Json,
         result: tournament.result as unknown as Json | null,
-        created_by: userId,
+        created_by: isValidUuid(userId) ? userId.trim() : null,
         started_at: tournament.startedAt,
         completed_at: tournament.completedAt,
       })
@@ -286,11 +468,11 @@ export async function createSharedTournament(
       .single();
 
     if (error) {
-      return {ok: false, error: translateAuthError(error)};
+      return {ok: false, error: translateAdminDbError(error)};
     }
     return {ok: true, data: mapTournamentRowToTournament(data)};
   } catch (err) {
-    return {ok: false, error: translateAuthError(err)};
+    return {ok: false, error: translateAdminDbError(err)};
   }
 }
 
@@ -319,11 +501,11 @@ export async function updateSharedTournament(
       .single();
 
     if (error) {
-      return {ok: false, error: translateAuthError(error)};
+      return {ok: false, error: translateAdminDbError(error)};
     }
     return {ok: true, data: mapTournamentRowToTournament(data)};
   } catch (err) {
-    return {ok: false, error: translateAuthError(err)};
+    return {ok: false, error: translateAdminDbError(err)};
   }
 }
 
@@ -337,11 +519,11 @@ export async function deleteSharedTournament(
       .delete()
       .eq('id', tournamentId);
     if (error) {
-      return {ok: false, error: translateAuthError(error)};
+      return {ok: false, error: translateAdminDbError(error)};
     }
     return {ok: true, data: null};
   } catch (err) {
-    return {ok: false, error: translateAuthError(err)};
+    return {ok: false, error: translateAdminDbError(err)};
   }
 }
 
@@ -354,14 +536,14 @@ export async function joinSharedTournament(
       p_tournament_id: tournamentId,
     });
     if (error) {
-      return {ok: false, error: translateAuthError(error)};
+      return {ok: false, error: translateAdminDbError(error)};
     }
     if (!data) {
       return {ok: false, error: 'Не удалось получить данные турнира.'};
     }
     return {ok: true, data: mapTournamentRowToTournament(data)};
   } catch (err) {
-    return {ok: false, error: translateAuthError(err)};
+    return {ok: false, error: translateAdminDbError(err)};
   }
 }
 
@@ -374,13 +556,13 @@ export async function leaveSharedTournament(
       p_tournament_id: tournamentId,
     });
     if (error) {
-      return {ok: false, error: translateAuthError(error)};
+      return {ok: false, error: translateAdminDbError(error)};
     }
     if (!data) {
       return {ok: false, error: 'Не удалось получить данные турнира.'};
     }
     return {ok: true, data: mapTournamentRowToTournament(data)};
   } catch (err) {
-    return {ok: false, error: translateAuthError(err)};
+    return {ok: false, error: translateAdminDbError(err)};
   }
 }

@@ -18,7 +18,7 @@ const SideAvatar: React.FC<{color: PieceColor}> = ({color}) => {
   return (
     <div
       aria-hidden="true"
-      className={`w-8 h-8 rounded-[6px] flex items-center justify-center shrink-0 border ${
+      className={`w-7 h-7 sm:w-8 sm:h-8 rounded-[6px] flex items-center justify-center shrink-0 border ${
         isWhite
           ? 'bg-[#e5e7eb] border-[#cbd5e1] text-[#64748b]'
           : 'bg-[#2a2d35] border-[#3a3f4b] text-[#6b7280]'
@@ -56,10 +56,10 @@ export const PuzzleBoardPanel: React.FC<PuzzleBoardPanelProps> = ({
   return (
     <section
       aria-label="Доска для решения задачи"
-      className="w-full max-w-[min(600px,calc(100vh-196px))] min-w-0 mx-auto lg:mx-0 flex flex-col gap-2"
+      className="w-full max-w-[540px] lg:max-w-[min(600px,calc(100vh-196px))] min-w-0 mx-auto lg:mx-0 flex flex-col gap-1.5 sm:gap-2"
     >
       {/* Top Side Bar matching Analysis & Play */}
-      <div className="h-[32px] flex items-center justify-between gap-2 px-0.5">
+      <div className="h-[28px] sm:h-[32px] flex items-center justify-between gap-2 px-0.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <SideAvatar color={topColor} />
           <span className="text-[13.5px] font-semibold text-text-primary truncate">
@@ -123,7 +123,7 @@ export const PuzzleBoardPanel: React.FC<PuzzleBoardPanelProps> = ({
       </div>
 
       {/* Bottom Side Bar */}
-      <div className="h-[32px] flex items-center justify-between gap-2 px-0.5">
+      <div className="h-[28px] sm:h-[32px] flex items-center justify-between gap-2 px-0.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <SideAvatar color={bottomColor} />
           <span className="text-[13.5px] font-semibold text-text-primary truncate">

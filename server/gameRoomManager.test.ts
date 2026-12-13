@@ -99,7 +99,7 @@ test('ChessGameServerManager supports private invite rooms, resignation, and rem
     JSON.stringify({
       type: 'join_room',
       roomId,
-      identity: {id: 'guest-1', username: 'Guest'},
+      identity: {id: 'friend-1', username: 'FriendPlayer'},
     })
   );
 
@@ -123,3 +123,83 @@ test('ChessGameServerManager supports private invite rooms, resignation, and rem
   assert.ok(rematchHost);
   assert.equal(rematchHost.myColor, 'b');
 });
+
+test('ChessGameServerManager rejects guest connections from matchmaking, rooms, and moves', () => {
+  const manager = new ChessGameServerManager();
+  const anon = createMockSocket();
+  const flaggedGuest = createMockSocket();
+  const host = createMockSocket();
+
+  const anonId = manager.registerConnection(anon.fakeWs);
+  const flaggedGuestId = manager.registerConnection(flaggedGuest.fakeWs);
+  const hostId = manager.registerConnection(host.fakeWs);
+
+  manager.handleMessage(
+    hostId,
+    JSON.stringify({
+      type: 'create_room',
+      preferredColor: 'w',
+      timeControl: {presetId: 'blitz-3-0'},
+      identity: {id: 'auth-user-1', username: 'AuthHost'},
+    })
+  );
+  const created = host.sent.find((m) => m.type === 'room_created');
+  assert.ok(created);
+  const roomId = created.roomId as string;
+
+  // Unauthenticated socket without identity cannot queue or create/join rooms
+  manager.handleMessage(
+    anonId,
+    JSON.stringify({
+      type: 'join_queue',
+      preferredColor: 'random',
+      timeControl: {presetId: 'blitz-3-0'},
+    })
+  );
+  manager.handleMessage(
+    anonId,
+    JSON.stringify({
+      type: 'create_room',
+      preferredColor: 'w',
+      timeControl: {presetId: 'blitz-3-0'},
+    })
+  );
+  manager.handleMessage(
+    anonId,
+    JSON.stringify({
+      type: 'join_room',
+      roomId,
+      identity: {id: 'guest-tab-1', username: 'Гость'},
+    })
+  );
+
+  // Explicit isGuest flag is also rejected even with non-guest looking ID
+  manager.handleMessage(
+    flaggedGuestId,
+    JSON.stringify({
+      type: 'join_queue',
+      preferredColor: 'random',
+      timeControl: {presetId: 'blitz-3-0'},
+      identity: {id: 'spoofed-id', username: 'Гость', isGuest: true},
+    })
+  );
+  manager.handleMessage(
+    flaggedGuestId,
+    JSON.stringify({
+      type: 'make_move',
+      move: {from: 'e2', to: 'e4'},
+      identity: {id: 'spoofed-id', username: 'Гость', isGuest: true},
+    })
+  );
+
+  assert.equal(anon.sent.filter((m) => m.type === 'error').length, 3);
+  assert.equal(anon.sent.some((m) => m.type === 'queue_joined'), false);
+  assert.equal(anon.sent.some((m) => m.type === 'room_created'), false);
+  assert.equal(anon.sent.some((m) => m.type === 'match_started'), false);
+
+  assert.equal(flaggedGuest.sent.filter((m) => m.type === 'error').length, 2);
+  assert.equal(flaggedGuest.sent.some((m) => m.type === 'queue_joined'), false);
+  assert.equal(manager.getStats().queuedPlayers, 0);
+  assert.equal(manager.getStats().activeGames, 0);
+});
+

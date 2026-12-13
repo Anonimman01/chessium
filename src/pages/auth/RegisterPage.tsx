@@ -10,7 +10,7 @@ import {
   Mail,
   User,
 } from 'lucide-react';
-import {Link, useNavigate} from 'react-router-dom';
+import {Link, useLocation, useNavigate} from 'react-router-dom';
 import {ChessiumLogoIcon} from '../../components/Icons';
 import {Button, Card, Input} from '../../components/ui';
 import {useAuth} from '../../contexts/AuthContext';
@@ -21,7 +21,11 @@ import {
 
 export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const {authStatus, isConfigured, signUp} = useAuth();
+
+  const redirectTo =
+    (location.state as {from?: string} | null)?.from ?? '/profile';
 
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
@@ -36,9 +40,9 @@ export const RegisterPage: React.FC = () => {
 
   useEffect(() => {
     if (authStatus === 'authenticated') {
-      navigate('/profile', {replace: true});
+      navigate(redirectTo, {replace: true});
     }
-  }, [authStatus, navigate]);
+  }, [authStatus, navigate, redirectTo]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,7 +85,7 @@ export const RegisterPage: React.FC = () => {
       return;
     }
 
-    navigate('/profile', {replace: true});
+    navigate(redirectTo, {replace: true});
   };
 
   return (
@@ -136,7 +140,7 @@ export const RegisterPage: React.FC = () => {
                 variant="primary"
                 size="lg"
                 fullWidth
-                onClick={() => navigate('/login')}
+                onClick={() => navigate('/login', {state: location.state})}
               >
                 Перейти ко входу
               </Button>
@@ -258,6 +262,7 @@ export const RegisterPage: React.FC = () => {
             <span>Уже есть аккаунт?</span>
             <Link
               to="/login"
+              state={location.state}
               className="font-semibold text-accent-text hover:underline rounded-sm focus-ring"
             >
               Войти

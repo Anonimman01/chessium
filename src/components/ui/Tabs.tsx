@@ -58,7 +58,7 @@ export function Tabs<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`flex flex-wrap items-center gap-2 ${
+      className={`flex flex-wrap items-center gap-1.5 sm:gap-2 ${
         variant === 'segmented'
           ? 'p-1 rounded-subcard bg-sidebar border border-border-subtle inline-flex max-w-full'
           : ''
@@ -79,7 +79,7 @@ export function Tabs<T extends string>({
             disabled={item.disabled}
             onClick={() => onChange(item.id)}
             onKeyDown={(e) => handleKeyDown(e, index)}
-            className={`min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-control text-[12.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-ring disabled:opacity-45 disabled:pointer-events-none ${
+            className={`min-h-[34px] px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-control text-[12px] sm:text-[12.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-ring disabled:opacity-45 disabled:pointer-events-none ${
               isActive
                 ? 'bg-accent-surface border border-border-accent text-text-primary'
                 : variant === 'segmented'

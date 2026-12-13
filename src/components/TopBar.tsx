@@ -42,6 +42,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const routeMeta = resolveTopBarRouteMeta(pathname);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const profile = usePlayerProfile();
   const {authStatus, user, signOut} = useAuth();
   const isAuthenticated = authStatus === 'authenticated';
@@ -52,6 +53,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const notificationsContainerRef = useRef<HTMLDivElement>(null);
   const notificationsTriggerRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     document.title =
@@ -63,6 +65,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   useEffect(() => {
     setAccountMenuOpen(false);
     setNotificationsOpen(false);
+    setMobileSearchOpen(false);
   }, [pathname]);
 
   useEffect(() => {
@@ -162,53 +165,32 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-30 h-[60px] bg-canvas/95 backdrop-blur-sm border-b border-border-divider px-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2.5 sm:gap-4">
-      {/* Left: Mobile Brand Mark + Desktop/Tablet Section Breadcrumb */}
-      <div className="flex items-center gap-2.5 min-w-0 shrink-0 sm:shrink">
-        <Link
-          to="/"
-          aria-label="Chessium — Главная"
-          className="md:hidden w-9 h-9 rounded-control flex items-center justify-center hover:bg-elevated transition-colors shrink-0 focus-ring"
-        >
-          <ChessiumLogoIcon className="w-[24px] h-[24px]" />
-        </Link>
-
-        <div className="hidden md:flex items-center gap-1.5 text-[13px] min-w-0">
-          {routeMeta.path === '/' ? (
-            <span className="font-semibold text-text-primary truncate">{routeMeta.title}</span>
-          ) : (
-            <>
-              <span className="text-text-muted truncate hidden lg:inline">{routeMeta.group}</span>
-              <ChevronRight
-                className="w-3.5 h-3.5 text-text-muted/70 shrink-0 hidden lg:block"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              <span className="font-semibold text-text-primary truncate">{routeMeta.title}</span>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Right: Global Player Search + Notifications + Account Menu */}
-      <div className="flex items-center gap-2 sm:gap-2.5 flex-1 md:flex-initial justify-end min-w-0">
+    <header className="sticky top-0 z-30 h-[52px] sm:h-[60px] bg-canvas/95 backdrop-blur-sm border-b border-border-divider px-2.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4">
+      {mobileSearchOpen ? (
         <form
           role="search"
-          onSubmit={handleSearchSubmit}
-          className="flex-1 md:flex-initial min-w-0 max-w-[260px] md:w-[240px] lg:w-[290px] xl:w-[320px]"
+          onSubmit={(e) => {
+            handleSearchSubmit(e);
+            setMobileSearchOpen(false);
+          }}
+          className="md:hidden flex items-center gap-2 flex-1 min-w-0"
         >
           <Input
-            ref={searchInputRef}
-            id="player-search-input"
+            ref={mobileSearchInputRef}
             type="text"
             label="Поиск игроков"
             hideLabel
+            size="sm"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Escape' && searchQuery) {
+              if (e.key === 'Escape') {
                 e.preventDefault();
-                onSearchChange('');
+                if (searchQuery) {
+                  onSearchChange('');
+                } else {
+                  setMobileSearchOpen(false);
+                }
               }
             }}
             placeholder="Поиск игроков..."
@@ -219,7 +201,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   type="button"
                   onClick={() => {
                     onSearchChange('');
-                    searchInputRef.current?.focus();
+                    mobileSearchInputRef.current?.focus();
                   }}
                   aria-label="Очистить поиск"
                   className="w-6 h-6 rounded-sm flex items-center justify-center text-text-muted hover:text-text-primary cursor-pointer focus-ring touch-target"
@@ -229,43 +211,148 @@ export const TopBar: React.FC<TopBarProps> = ({
               ) : undefined
             }
           />
-        </form>
-
-        {/* Notifications Popover */}
-        <div ref={notificationsContainerRef} className="relative shrink-0">
           <button
-            ref={notificationsTriggerRef}
             type="button"
-            onClick={() => {
-              setAccountMenuOpen(false);
-              setNotificationsOpen((prev) => !prev);
-            }}
-            aria-label={
-              hasUnreadNotifications
-                ? 'Уведомления (есть непрочитанное)'
-                : 'Уведомления'
-            }
-            aria-expanded={notificationsOpen}
-            aria-controls="topbar-notifications-popover"
-            aria-haspopup="dialog"
-            className="relative w-9 h-9 rounded-control flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-elevated transition-colors cursor-pointer shrink-0 focus-ring touch-target"
+            onClick={() => setMobileSearchOpen(false)}
+            aria-label="Закрыть поиск"
+            className="w-9 h-9 rounded-control flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-elevated transition-colors cursor-pointer shrink-0 focus-ring touch-target"
           >
-            <Bell className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
-            {hasUnreadNotifications && (
-              <span
-                aria-hidden="true"
-                className="absolute top-[7px] right-[7px] w-[6px] h-[6px] rounded-full bg-danger ring-2 ring-canvas"
-              />
-            )}
+            <X className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
           </button>
-
-          {notificationsOpen && (
-            <div
-              id="topbar-notifications-popover"
-              role="dialog"
-              aria-label="Уведомления"
-              className="absolute right-0 mt-1.5 w-[290px] sm:w-[320px] rounded-card bg-surface border border-border-subtle shadow-xl p-3.5 space-y-3 z-50"
+        </form>
+      ) : (
+        <>
+          {/* Left: Mobile Brand Mark + Title / Desktop Section Breadcrumb */}
+          <div className="flex items-center gap-2 min-w-0">
+            <Link
+              to="/"
+              aria-label="Chessium — Главная"
+              className="md:hidden w-8 h-8 rounded-control flex items-center justify-center hover:bg-elevated transition-colors shrink-0 focus-ring"
             >
+              <ChessiumLogoIcon className="w-[22px] h-[22px]" />
+            </Link>
+
+            <span className="md:hidden text-[14.5px] font-semibold text-text-primary truncate">
+              {routeMeta.path === '/' ? 'Chessium' : routeMeta.title}
+            </span>
+
+            <div className="hidden md:flex items-center gap-1.5 text-[13px] min-w-0">
+              {routeMeta.path === '/' ? (
+                <span className="font-semibold text-text-primary truncate">{routeMeta.title}</span>
+              ) : (
+                <>
+                  <span className="text-text-muted truncate hidden lg:inline">{routeMeta.group}</span>
+                  <ChevronRight
+                    className="w-3.5 h-3.5 text-text-muted/70 shrink-0 hidden lg:block"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span className="font-semibold text-text-primary truncate">{routeMeta.title}</span>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Right: Global Player Search + Notifications + Account Menu */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setAccountMenuOpen(false);
+                setNotificationsOpen(false);
+                setMobileSearchOpen(true);
+                window.setTimeout(() => mobileSearchInputRef.current?.focus(), 0);
+              }}
+              aria-label="Поиск игроков"
+              className={`md:hidden relative w-9 h-9 rounded-control flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-ring touch-target ${
+                searchQuery.trim()
+                  ? 'text-accent-text bg-accent-surface'
+                  : 'text-text-secondary hover:text-text-primary hover:bg-elevated'
+              }`}
+            >
+              <Search className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
+              {searchQuery.trim() && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-[7px] right-[7px] w-[6px] h-[6px] rounded-full bg-accent ring-2 ring-canvas"
+                />
+              )}
+            </button>
+
+            <form
+              role="search"
+              onSubmit={handleSearchSubmit}
+              className="hidden md:block w-[240px] lg:w-[290px] xl:w-[320px]"
+            >
+              <Input
+                ref={searchInputRef}
+                id="player-search-input"
+                type="text"
+                label="Поиск игроков"
+                hideLabel
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && searchQuery) {
+                    e.preventDefault();
+                    onSearchChange('');
+                  }
+                }}
+                placeholder="Поиск игроков..."
+                leftIcon={<Search className="w-[15px] h-[15px]" strokeWidth={1.75} />}
+                rightAction={
+                  searchQuery ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSearchChange('');
+                        searchInputRef.current?.focus();
+                      }}
+                      aria-label="Очистить поиск"
+                      className="w-6 h-6 rounded-sm flex items-center justify-center text-text-muted hover:text-text-primary cursor-pointer focus-ring touch-target"
+                    >
+                      <X className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  ) : undefined
+                }
+              />
+            </form>
+
+            {/* Notifications Popover */}
+            <div ref={notificationsContainerRef} className="sm:relative shrink-0">
+              <button
+                ref={notificationsTriggerRef}
+                type="button"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  setNotificationsOpen((prev) => !prev);
+                }}
+                aria-label={
+                  hasUnreadNotifications
+                    ? 'Уведомления (есть непрочитанное)'
+                    : 'Уведомления'
+                }
+                aria-expanded={notificationsOpen}
+                aria-controls="topbar-notifications-popover"
+                aria-haspopup="dialog"
+                className="relative w-9 h-9 rounded-control flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-elevated transition-colors cursor-pointer shrink-0 focus-ring touch-target"
+              >
+                <Bell className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
+                {hasUnreadNotifications && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-[7px] right-[7px] w-[6px] h-[6px] rounded-full bg-danger ring-2 ring-canvas"
+                  />
+                )}
+              </button>
+
+              {notificationsOpen && (
+                <div
+                  id="topbar-notifications-popover"
+                  role="dialog"
+                  aria-label="Уведомления"
+                  className="absolute left-2.5 right-2.5 top-full mt-1.5 sm:left-auto sm:right-0 sm:w-[330px] rounded-card bg-surface border border-border-subtle shadow-xl p-3.5 space-y-3 z-50"
+                >
               <div className="flex items-center justify-between gap-2 pb-2 border-b border-border-divider">
                 <span className="text-[13.5px] font-semibold text-text-primary">
                   Уведомления
@@ -373,7 +460,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 role="menu"
                 aria-label="Аккаунт"
                 onKeyDown={handleMenuKeyDown}
-                className="absolute right-0 mt-1.5 w-[224px] rounded-card bg-surface border border-border-subtle shadow-xl py-1.5 z-50"
+                className="absolute right-0 mt-1.5 w-[min(224px,calc(100vw-20px))] rounded-card bg-surface border border-border-subtle shadow-xl py-1.5 z-50"
               >
                 <div className="px-3 py-2 border-b border-border-divider space-y-0.5">
                   <div className="text-[13px] font-semibold text-text-primary truncate">
@@ -451,13 +538,16 @@ export const TopBar: React.FC<TopBarProps> = ({
         ) : authStatus !== 'loading' ? (
           <Link
             to="/register"
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-control text-[13px] font-semibold bg-accent hover:bg-accent-hover text-[#0C0D10] transition-colors shrink-0 whitespace-nowrap focus-ring"
+            className="inline-flex items-center gap-1.5 h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-control text-[12.5px] sm:text-[13px] font-semibold bg-accent hover:bg-accent-hover text-[#0C0D10] transition-colors shrink-0 whitespace-nowrap focus-ring"
           >
-            <LogIn className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
-            <span>Войти в аккаунт</span>
+            <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+            <span className="sm:hidden">Войти</span>
+            <span className="hidden sm:inline">Войти в аккаунт</span>
           </Link>
         ) : null}
       </div>
+        </>
+      )}
     </header>
   );
 };

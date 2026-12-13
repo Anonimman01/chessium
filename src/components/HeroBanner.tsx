@@ -35,7 +35,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
       as="section"
       noPadding
       aria-label="Приветствие Chessium"
-      className="relative overflow-hidden min-h-[250px] lg:h-[292px] flex flex-col justify-center"
+      className="relative overflow-hidden min-h-[168px] sm:min-h-[250px] lg:h-[292px] flex flex-col justify-center"
     >
       {/* Right-aligned Chess Scene Artwork */}
       <div
@@ -53,8 +53,8 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
       </div>
 
       {/* Left Typography & CTAs */}
-      <div className="relative z-10 px-5 sm:px-7 pt-6 pb-10 sm:py-6 max-w-[490px]">
-        <h1 className="text-[23px] sm:text-[30px] xl:text-[34px] font-semibold leading-[1.15] tracking-[-0.025em] text-text-primary text-balance">
+      <div className="relative z-10 px-4 sm:px-7 pt-4 pb-8 sm:py-6 max-w-[490px]">
+        <h1 className="text-[20px] sm:text-[30px] xl:text-[34px] font-semibold leading-[1.15] tracking-[-0.025em] text-text-primary text-balance">
           {slide.titleTop}
           <br />
           <span>в </span>
@@ -62,26 +62,28 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
           <span>{slide.titleSuffix}</span>
         </h1>
 
-        <p className="mt-2.5 text-[14px] text-text-secondary font-normal">
+        <p className="mt-1.5 sm:mt-2.5 text-[12.5px] sm:text-[14px] text-text-secondary font-normal line-clamp-2 sm:line-clamp-none">
           {slide.subtitle}
         </p>
 
-        <div className="mt-6 flex flex-wrap items-center gap-3">
+        <div className="mt-3.5 sm:mt-6 flex flex-wrap items-center gap-2 sm:gap-3">
           <Button
             variant="primary"
-            size="lg"
+            size="md"
             onClick={() => onAction(slide.primaryTarget)}
             leftIcon={renderPrimaryIcon(slide.primaryTarget)}
             rightIcon={<ChevronRight className="w-4 h-4 -mr-0.5 opacity-90" strokeWidth={2} />}
+            className="sm:h-[42px] sm:px-5 sm:text-[14px]"
           >
             {slide.primaryLabel}
           </Button>
 
           <Button
             variant="secondary"
-            size="lg"
+            size="md"
             onClick={() => onAction(slide.secondaryTarget)}
             leftIcon={<BarChart3 className="w-4 h-4 text-text-secondary" strokeWidth={1.75} />}
+            className="sm:h-[42px] sm:px-5 sm:text-[14px]"
           >
             {slide.secondaryLabel}
           </Button>

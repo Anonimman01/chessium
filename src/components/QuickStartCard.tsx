@@ -35,7 +35,7 @@ export const QuickStartCard: React.FC<QuickStartCardProps> = ({
       className="flex flex-col justify-between flex-1"
     >
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 mb-3.5">
+      <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-3.5">
         <div className="flex items-center gap-2 min-w-0">
           <Zap className="w-4 h-4 text-gold shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <h2 className="text-[15px] font-semibold text-text-primary tracking-[-0.01em] whitespace-nowrap">
@@ -54,7 +54,7 @@ export const QuickStartCard: React.FC<QuickStartCardProps> = ({
       </div>
 
       {/* 4 Mode Tiles */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-2.5 flex-1">
+      <div className="grid grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-1.5 sm:gap-2.5 flex-1">
         {TIME_CONTROLS.map((mode) => {
           const isSelected = selectedMode === mode.id;
           return (
@@ -63,19 +63,21 @@ export const QuickStartCard: React.FC<QuickStartCardProps> = ({
               type="button"
               aria-pressed={isSelected}
               onClick={() => onSelectMode(mode.id)}
-              className={`rounded-subcard border px-2 py-3.5 flex flex-col items-center justify-center transition-colors cursor-pointer focus-ring ${
+              className={`rounded-subcard border px-1 sm:px-2 py-2 sm:py-3.5 flex flex-col items-center justify-center transition-colors cursor-pointer focus-ring ${
                 isSelected
                   ? 'bg-accent-surface border-border-accent'
                   : 'bg-elevated border-border-subtle hover:border-border-strong'
               }`}
             >
-              <div aria-hidden="true" className="mb-2 flex items-center justify-center h-6">
+              <div aria-hidden="true" className="mb-1 sm:mb-2 flex items-center justify-center h-5 sm:h-6">
                 {renderModeIcon(mode.id)}
               </div>
-              <div className="text-[18px] font-semibold text-text-primary leading-tight tabular-nums tracking-[-0.02em]">
+              <div className="text-[15px] sm:text-[18px] font-semibold text-text-primary leading-tight tabular-nums tracking-[-0.02em]">
                 {mode.time}
               </div>
-              <div className="mt-0.5 text-[12px] text-text-muted font-normal">{mode.label}</div>
+              <div className="mt-0.5 text-[11px] sm:text-[12px] text-text-muted font-normal truncate max-w-full">
+                {mode.label}
+              </div>
             </button>
           );
         })}

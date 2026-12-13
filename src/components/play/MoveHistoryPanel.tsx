@@ -61,7 +61,7 @@ export const MoveHistoryPanel: React.FC<MoveHistoryPanelProps> = ({
       <div
         ref={scrollContainerRef}
         aria-label="Список ходов партии"
-        className="flex-1 min-h-[72px] max-h-[340px] lg:max-h-none overflow-y-auto bg-sidebar"
+        className="flex-1 min-h-[72px] max-h-[168px] sm:max-h-[260px] lg:max-h-none overflow-y-auto bg-sidebar"
       >
         {moves.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center px-5 py-5 text-center">

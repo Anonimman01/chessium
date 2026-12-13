@@ -31,7 +31,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   const hasRightZone = Boolean(secondaryAction || action || rightContent);
 
   return (
-    <div className={`space-y-2 ${className}`}>
+    <div className={`space-y-1.5 sm:space-y-2 ${className}`}>
       {breadcrumbs && breadcrumbs.length > 0 && (
         <nav aria-label="Хлебные крошки">
           <ol className="flex flex-wrap items-center gap-1.5 text-[12px] text-text-muted">
@@ -75,8 +75,8 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
         </nav>
       )}
 
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
+        <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
           {icon && (
             <span
               aria-hidden="true"
@@ -86,9 +86,13 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
             </span>
           )}
           <div className="min-w-0">
-            <h1 className="text-h1 text-text-primary leading-tight">{title}</h1>
+            <h1 className="text-[22px] sm:text-h1 font-semibold tracking-tight text-text-primary leading-tight">
+              {title}
+            </h1>
             {description && (
-              <p className="mt-1 text-small text-text-muted max-w-[68ch]">{description}</p>
+              <p className="mt-0.5 sm:mt-1 text-[12.5px] sm:text-small text-text-muted max-w-[68ch]">
+                {description}
+              </p>
             )}
           </div>
         </div>

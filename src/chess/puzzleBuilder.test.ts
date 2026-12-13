@@ -3,6 +3,7 @@ import {describe, it} from 'node:test';
 import {
   buildCustomPuzzleDefinition,
   parsePgnTimeline,
+  sanitizeSourcePgnForStorage,
   splitPgnGames,
   suggestPuzzleCategoryFromMoves,
 } from './puzzleBuilder';
@@ -120,5 +121,29 @@ describe('puzzleBuilder — building and validating custom puzzles', () => {
     });
 
     assert.equal(built.ok, false);
+  });
+
+  it('rejects descriptions longer than 500 characters and sanitizes oversized sourcePgn', () => {
+    const built = buildCustomPuzzleDefinition({
+      title: 'Длинное описание',
+      description: 'а'.repeat(501),
+      fen: '6k1/5ppp/8/8/8/5P2/r5PP/4R1K1 w - - 0 1',
+      solutionMoves: ['Re8#'],
+      category: 'mate1',
+      difficulty: 'beginner',
+      rating: 900,
+      themes: [],
+      hintTheme: '',
+      hintPiece: '',
+    });
+
+    assert.equal(built.ok, false);
+
+    const commentedPgn = `1. e4 {${'x'.repeat(35000)}} e5 2. Nf3 Nc6`;
+    const stripped = sanitizeSourcePgnForStorage(commentedPgn);
+    assert.equal(stripped, '1. e4 e5 2. Nf3 Nc6');
+
+    const hugeUnstrippable = '1. e4 '.repeat(7000);
+    assert.equal(sanitizeSourcePgnForStorage(hugeUnstrippable), null);
   });
 });

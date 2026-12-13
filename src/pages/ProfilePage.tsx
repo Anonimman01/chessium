@@ -291,7 +291,7 @@ export const ProfilePage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 sm:space-y-5">
       <PageHeader
         title="Профиль игрока"
         description={
@@ -359,7 +359,7 @@ export const ProfilePage: React.FC = () => {
             puzzleStats={puzzleStats}
           />
 
-          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.9fr)] gap-4 items-start">
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.9fr)] gap-3 sm:gap-4 items-start">
             <ProfileRecentGames games={recentGames} />
             <ProfileAchievements />
           </div>

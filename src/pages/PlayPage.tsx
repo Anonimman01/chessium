@@ -2,21 +2,30 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
   Copy,
+  Crown,
   Globe,
   Link2,
   Loader2,
+  Lock,
   LogIn,
   Microscope,
+  Palette,
   Puzzle,
   RefreshCw,
   Search,
+  Settings,
+  ShieldCheck,
+  Shuffle,
   Trophy,
   UserPlus,
   WifiOff,
   X,
 } from 'lucide-react';
-import {useNavigate, useSearchParams} from 'react-router-dom';
+import {useLocation, useNavigate, useSearchParams} from 'react-router-dom';
 import {
   CUSTOM_TIME_LIMITS,
   RatingPool,
@@ -67,9 +76,11 @@ function formatPresetTitle(tc: TimeControlConfig): string {
 
 export const PlayPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCategory = searchParams.get('mode') as TimeControlCategory | null;
   const urlRoomCode = searchParams.get('room');
+  const authRedirectPath = `${location.pathname}${location.search}`;
 
   const initialPreset = useMemo(() => {
     if (
@@ -99,6 +110,7 @@ export const PlayPage: React.FC = () => {
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
   const [confirmResign, setConfirmResign] = useState(false);
+  const [mobileBoardMenuOpen, setMobileBoardMenuOpen] = useState(false);
   const [resultModalOpen, setResultModalOpen] = useState(false);
 
   const selectedPreset =
@@ -143,20 +155,25 @@ export const PlayPage: React.FC = () => {
       setResultModalOpen(false);
       if (online.matchPhase !== 'playing') {
         setConfirmResign(false);
+        setMobileBoardMenuOpen(false);
       }
     }
   }, [online.matchPhase, online.game]);
 
-  // Keep ?room=CODE in sync while waiting in invite room, clear when back to lobby
+  // Keep ?room=CODE in sync while waiting in invite room, clear only for authenticated lobby return
   useEffect(() => {
     if (online.matchPhase === 'waiting_friend' && online.roomId) {
       if (searchParams.get('room') !== online.roomId) {
         setSearchParams({room: online.roomId}, {replace: true});
       }
-    } else if (online.matchPhase === 'lobby' && searchParams.has('room')) {
+    } else if (
+      isAuthenticated &&
+      online.matchPhase === 'lobby' &&
+      searchParams.has('room')
+    ) {
       setSearchParams({}, {replace: true});
     }
-  }, [online.matchPhase, online.roomId, searchParams, setSearchParams]);
+  }, [isAuthenticated, online.matchPhase, online.roomId, searchParams, setSearchParams]);
 
   useEffect(() => {
     if (!dropdownOpen) return;
@@ -259,7 +276,8 @@ export const PlayPage: React.FC = () => {
   const bottomColor = boardOrientation;
 
   const isBoardInteractive = Boolean(
-    activeGame &&
+    isAuthenticated &&
+      activeGame &&
       online.matchPhase === 'playing' &&
       !online.isViewingHistory &&
       online.myColor &&
@@ -282,9 +300,9 @@ export const PlayPage: React.FC = () => {
     }
   }, [online.connectionStatus, online.lobbyStats.onlinePlayers]);
 
-  const selfPreviewName = profile
-    ? profile.displayName || profile.username
-    : 'Гость';
+  const selfPreviewName = isAuthenticated
+    ? profile?.displayName || profile?.username || 'Игрок'
+    : 'Гостевой режим (вход не выполнен)';
   const previewTopName =
     previewOrientation === 'w' ? 'Соперник (онлайн)' : selfPreviewName;
   const previewBottomName =
@@ -300,17 +318,68 @@ export const PlayPage: React.FC = () => {
     myColor && online.rematchBy[myColor === 'w' ? 'b' : 'w']
   );
 
+  const showPlayingScreen = Boolean(
+    isAuthenticated &&
+      activeGame &&
+      (online.matchPhase === 'playing' || online.matchPhase === 'finished')
+  );
+  const activeTimeControlBadge = activeGame
+    ? `${activeGame.timeControl.displayTime} · ${
+        activeGame.timeControl.category === 'classical'
+          ? 'Rapid'
+          : activeGame.timeControl.label
+      }`
+    : undefined;
+
   return (
-    <div className="w-full space-y-3">
+    <div className="w-full space-y-2.5 sm:space-y-3">
       <h1 className="sr-only">Играть онлайн — Chessium</h1>
 
-      <div className="max-w-[1160px] mx-auto flex flex-col lg:flex-row lg:items-stretch lg:justify-center gap-4 xl:gap-5">
-        {/* Left: Board + Player Clocks + Utility Rail */}
+      <div className="max-w-[1160px] mx-auto flex flex-col lg:flex-row lg:items-stretch lg:justify-center gap-3 sm:gap-4 xl:gap-5">
+        {/* Left: Board + Player Clocks + Utility Rail (hidden on mobile before opponent is found) */}
         <section
           aria-label="Шахматная доска"
-          className="flex items-stretch justify-center gap-2 lg:gap-2.5 min-w-0 lg:flex-1"
+          className={`${
+            showPlayingScreen ? 'flex order-1' : 'hidden lg:flex order-2 lg:order-1'
+          } items-stretch justify-center gap-2 lg:gap-2.5 min-w-0 lg:flex-1`}
         >
-          <div className="w-full max-w-[min(600px,calc(100vh-204px))] min-w-0 flex flex-col gap-2">
+          <div className="w-full max-w-[540px] lg:max-w-[min(600px,calc(100vh-204px))] min-w-0 flex flex-col gap-1.5 sm:gap-2">
+            {/* Mobile-only inline alerts when playing (error / draw offer) */}
+            {showPlayingScreen && online.errorMessage && (
+              <div
+                role="alert"
+                className="lg:hidden px-3 py-2 rounded-subcard bg-danger/15 border border-danger/40 flex items-center justify-between gap-2 text-[12.5px] text-[#f4a4a4]"
+              >
+                <span>{online.errorMessage}</span>
+                <button
+                  type="button"
+                  onClick={online.clearError}
+                  aria-label="Скрыть ошибку"
+                  className="p-1 rounded hover:bg-white/10 text-[#f4a4a4] cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {showPlayingScreen &&
+              online.matchPhase === 'playing' &&
+              opponentRequestedDraw && (
+                <div className="lg:hidden p-2.5 rounded-subcard bg-accent-surface border border-border-accent flex items-center justify-between gap-2">
+                  <span className="text-[12.5px] font-medium text-accent-text">
+                    Соперник предлагает ничью
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button variant="primary" size="sm" onClick={online.acceptDraw}>
+                      Принять
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={online.declineDraw}>
+                      Отклонить
+                    </Button>
+                  </div>
+                </div>
+              )}
+
             {/* Top Player Bar */}
             {activeGame ? (
               <PlayerClockBar
@@ -332,9 +401,15 @@ export const PlayPage: React.FC = () => {
                   activeGame.clock.activeColor === topColor
                 }
                 isWinner={activeGame.winner === topColor}
+                isConnected={
+                  topColor === myColor
+                    ? online.connectionStatus === 'connected'
+                    : online.opponentConnected
+                }
+                timeControlLabel={activeTimeControlBadge}
               />
             ) : (
-              <div className="h-[48px] px-3 rounded-[10px] bg-surface border border-border-subtle flex items-center justify-between gap-2">
+              <div className="h-[40px] sm:h-[48px] px-2.5 sm:px-3 rounded-[10px] bg-surface border border-border-subtle flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Avatar
                     src={previewOrientation === 'w' ? 'knight-emblem' : profile?.avatarUrl}
@@ -392,9 +467,14 @@ export const PlayPage: React.FC = () => {
                   activeGame.clock.activeColor === bottomColor
                 }
                 isWinner={activeGame.winner === bottomColor}
+                isConnected={
+                  bottomColor === myColor
+                    ? online.connectionStatus === 'connected'
+                    : online.opponentConnected
+                }
               />
             ) : (
-              <div className="h-[48px] px-3 rounded-[10px] bg-surface border border-border-subtle flex items-center justify-between gap-2">
+              <div className="h-[40px] sm:h-[48px] px-2.5 sm:px-3 rounded-[10px] bg-surface border border-border-subtle flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Avatar
                     src={previewOrientation === 'w' ? profile?.avatarUrl : 'knight-emblem'}
@@ -412,10 +492,186 @@ export const PlayPage: React.FC = () => {
                 </span>
               </div>
             )}
+
+            {/* Mobile 5-button in-game dock (Screen 2) */}
+            {showPlayingScreen && activeGame && (
+              <div className="lg:hidden space-y-2 pt-0.5">
+                <div className="grid grid-cols-5 gap-1.5 p-1.5 rounded-[10px] bg-surface border border-border-subtle">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      online.setViewPly(Math.max(0, online.activePly - 1))
+                    }
+                    disabled={online.activePly === 0}
+                    title="Предыдущий ход"
+                    aria-label="Предыдущий ход"
+                    className="h-[38px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer focus-ring"
+                  >
+                    <ChevronLeft className="w-[18px] h-[18px]" strokeWidth={1.9} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = Math.min(
+                        activeGame.moves.length,
+                        online.activePly + 1
+                      );
+                      online.setViewPly(
+                        next >= activeGame.moves.length ? null : next
+                      );
+                    }}
+                    disabled={!online.isViewingHistory}
+                    title="Следующий ход"
+                    aria-label="Следующий ход"
+                    className="h-[38px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer focus-ring"
+                  >
+                    <ChevronRight className="w-[18px] h-[18px]" strokeWidth={1.9} />
+                  </button>
+
+                  {online.matchPhase === 'playing' ? (
+                    <button
+                      type="button"
+                      onClick={online.offerDraw}
+                      disabled={
+                        activeGame.moves.length === 0 || online.drawOfferBy !== null
+                      }
+                      title="Предложить ничью"
+                      aria-label="Предложить ничью"
+                      className="h-[38px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer focus-ring"
+                    >
+                      <DrawHandshakeIcon className="w-[18px] h-[18px]" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleAnalyzeGame}
+                      disabled={activeGame.moves.length === 0}
+                      title="Разобрать партию"
+                      aria-label="Разобрать партию"
+                      className="h-[38px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-accent-text disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer focus-ring"
+                    >
+                      <Microscope className="w-[17px] h-[17px]" strokeWidth={1.85} />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    aria-expanded={mobileBoardMenuOpen}
+                    onClick={() => setMobileBoardMenuOpen((prev) => !prev)}
+                    title="Доска и звук"
+                    aria-label="Доска и звук"
+                    className={`h-[38px] rounded-control border flex items-center justify-center transition-colors cursor-pointer focus-ring ${
+                      mobileBoardMenuOpen
+                        ? 'bg-accent-surface border-border-accent text-accent-text'
+                        : 'bg-elevated hover:bg-[#222630] border-border-subtle text-text-secondary hover:text-text-primary'
+                    }`}
+                  >
+                    <Settings className="w-[17px] h-[17px]" strokeWidth={1.85} />
+                  </button>
+
+                  {online.matchPhase === 'playing' ? (
+                    <button
+                      type="button"
+                      aria-expanded={confirmResign}
+                      onClick={() => setConfirmResign((prev) => !prev)}
+                      title="Сдаться"
+                      aria-label="Сдаться"
+                      className={`h-[38px] rounded-control border flex items-center justify-center transition-colors cursor-pointer focus-ring ${
+                        confirmResign
+                          ? 'bg-danger/15 border-danger/45 text-[#f4a4a4]'
+                          : 'bg-elevated hover:bg-[#222630] border-border-subtle text-text-secondary hover:text-text-primary'
+                      }`}
+                    >
+                      <ResignFlagIcon className="w-[17px] h-[17px]" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleLeaveToLobby}
+                      title="Вернуться в лобби"
+                      aria-label="Вернуться в лобби"
+                      className="h-[38px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-secondary hover:text-text-primary flex items-center justify-center transition-colors cursor-pointer focus-ring"
+                    >
+                      <RefreshCw className="w-[17px] h-[17px]" strokeWidth={1.85} />
+                    </button>
+                  )}
+                </div>
+
+                {mobileBoardMenuOpen && (
+                  <div className="grid grid-cols-3 gap-1.5 p-2 rounded-[10px] bg-surface border border-border-subtle">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        online.flipBoard();
+                        setMobileBoardMenuOpen(false);
+                      }}
+                      leftIcon={<FlipBoardIcon className="w-4 h-4" />}
+                    >
+                      Перевернуть
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => online.setSoundEnabled((prev) => !prev)}
+                      leftIcon={
+                        online.soundEnabled ? (
+                          <SoundOnIcon className="w-4 h-4" />
+                        ) : (
+                          <SoundOffIcon className="w-4 h-4" />
+                        )
+                      }
+                    >
+                      {online.soundEnabled ? 'Звук вкл' : 'Без звука'}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setMobileBoardMenuOpen(false);
+                        document
+                          .getElementById('mobile-match-panel')
+                          ?.scrollIntoView({behavior: 'smooth', block: 'start'});
+                      }}
+                    >
+                      Ходы ({activeGame.moves.length})
+                    </Button>
+                  </div>
+                )}
+
+                {online.matchPhase === 'playing' && confirmResign && (
+                  <div className="flex items-center justify-between gap-2 rounded-[10px] bg-danger/10 border border-danger/35 px-3 py-2">
+                    <span className="text-[12.5px] font-medium text-[#f4a4a4]">
+                      Сдаться в этой партии?
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => {
+                          setConfirmResign(false);
+                          online.resign();
+                        }}
+                      >
+                        Да
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setConfirmResign(false)}
+                      >
+                        Нет
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Utility Rail */}
-          <div className="hidden sm:flex flex-col items-center gap-1.5 pt-1 shrink-0">
+          {/* Desktop Utility Rail */}
+          <div className="hidden lg:flex flex-col items-center gap-1.5 pt-1 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -451,13 +707,22 @@ export const PlayPage: React.FC = () => {
           </div>
         </section>
 
-        {/* Right: Online Match Panel */}
+        {/* Right: Online Match Panel (Screen 1 on mobile before opponent is found) */}
         <aside
+          id="mobile-match-panel"
           aria-label="Панель онлайн-партии"
-          className="w-full lg:w-[390px] xl:w-[420px] lg:h-[min(680px,calc(100vh-100px))] shrink-0 rounded-card bg-surface border border-border-subtle flex flex-col overflow-hidden"
+          className={`${
+            showPlayingScreen
+              ? 'order-2 w-full'
+              : 'order-1 lg:order-2 w-full max-w-[460px] mx-auto lg:mx-0'
+          } lg:w-[390px] xl:w-[420px] lg:h-[min(680px,calc(100vh-100px))] shrink-0 rounded-card bg-surface border border-border-subtle flex flex-col overflow-hidden`}
         >
           {/* Panel Header */}
-          <div className="px-4 py-3.5 border-b border-border-divider bg-sidebar/60 flex items-center justify-between gap-2 shrink-0">
+          <div
+            className={`${
+              showPlayingScreen ? 'hidden lg:flex' : 'flex'
+            } px-3.5 sm:px-4 py-3 sm:py-3.5 border-b border-border-divider bg-sidebar/60 items-center justify-between gap-2 shrink-0`}
+          >
             <div className="flex items-center gap-2 min-w-0">
               <Globe
                 className="w-4 h-4 text-accent-text shrink-0"
@@ -470,9 +735,47 @@ export const PlayPage: React.FC = () => {
                   : 'Онлайн-игра'}
               </h2>
             </div>
-            <Badge variant={connectionBadge.variant} size="sm">
-              {connectionBadge.label}
-            </Badge>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {showPlayingScreen && (
+                <div className="flex sm:hidden items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isInRoom) {
+                        online.flipBoard();
+                      } else {
+                        setPreviewOrientation((prev) => (prev === 'w' ? 'b' : 'w'));
+                      }
+                    }}
+                    title="Перевернуть доску"
+                    aria-label="Перевернуть доску"
+                    className="w-7 h-7 rounded-control bg-elevated border border-border-subtle text-text-secondary hover:text-text-primary flex items-center justify-center transition-colors cursor-pointer focus-ring touch-target"
+                  >
+                    <span aria-hidden="true" className="inline-flex">
+                      <FlipBoardIcon className="w-[16px] h-[16px]" />
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => online.setSoundEnabled((prev) => !prev)}
+                    title={online.soundEnabled ? 'Выключить звук' : 'Включить звук'}
+                    aria-label={online.soundEnabled ? 'Выключить звук' : 'Включить звук'}
+                    className="w-7 h-7 rounded-control bg-elevated border border-border-subtle text-text-secondary hover:text-text-primary flex items-center justify-center transition-colors cursor-pointer focus-ring touch-target"
+                  >
+                    <span aria-hidden="true" className="inline-flex">
+                      {online.soundEnabled ? (
+                        <SoundOnIcon className="w-[16px] h-[16px]" />
+                      ) : (
+                        <SoundOffIcon className="w-[16px] h-[16px]" />
+                      )}
+                    </span>
+                  </button>
+                </div>
+              )}
+              <Badge variant={connectionBadge.variant} size="sm">
+                {connectionBadge.label}
+              </Badge>
+            </div>
           </div>
 
           {/* Error Banner */}
@@ -494,9 +797,114 @@ export const PlayPage: React.FC = () => {
           )}
 
           {/* PHASE: LOBBY */}
-          {online.matchPhase === 'lobby' && (
+          {online.matchPhase === 'lobby' && authStatus === 'loading' && (
+            <div className="flex-1 p-5 flex flex-col items-center justify-center text-center space-y-3">
+              <Loader2 className="w-6 h-6 text-accent-text animate-spin" />
+              <p className="text-[13px] text-text-secondary">
+                Проверка авторизации...
+              </p>
+            </div>
+          )}
+
+          {online.matchPhase === 'lobby' &&
+            authStatus !== 'loading' &&
+            !isAuthenticated && (
+              <>
+                <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 flex flex-col justify-between gap-4">
+                  <div className="space-y-4">
+                    <div className="rounded-subcard bg-sidebar border border-border-subtle px-3.5 py-2.5 flex items-center justify-between gap-3 text-[12px] text-text-secondary tabular-nums">
+                      <span>Активных партий: {online.lobbyStats.activeGames}</span>
+                      <span>В поиске: {online.lobbyStats.queuedPlayers}</span>
+                    </div>
+
+                    <div className="rounded-subcard bg-sidebar border border-border-subtle p-4 sm:p-5 text-center space-y-3.5">
+                      <div className="w-11 h-11 mx-auto rounded-full bg-accent-surface border border-border-accent flex items-center justify-center">
+                        <Lock className="w-5 h-5 text-accent-text" strokeWidth={1.9} />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <h3 className="text-[16px] font-semibold text-text-primary">
+                          {urlRoomCode
+                            ? `Войдите, чтобы присоединиться к комнате #${urlRoomCode.trim().toUpperCase()}`
+                            : 'Игра доступна только с аккаунтом'}
+                        </h3>
+                        <p className="text-[12.5px] text-text-secondary leading-relaxed">
+                          В гостевом режиме игра отключена. Войдите в аккаунт или зарегистрируйтесь, чтобы искать соперников, играть с друзьями и получать рейтинг Elo.
+                        </p>
+                      </div>
+
+                      {isConfigured ? (
+                        <div className="space-y-2 pt-1">
+                          <Button
+                            variant="primary"
+                            size="md"
+                            fullWidth
+                            onClick={() =>
+                              navigate('/login', {state: {from: authRedirectPath}})
+                            }
+                            leftIcon={<LogIn className="w-4 h-4" strokeWidth={1.75} />}
+                          >
+                            Войти в аккаунт
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="md"
+                            fullWidth
+                            onClick={() =>
+                              navigate('/register', {state: {from: authRedirectPath}})
+                            }
+                            leftIcon={<UserPlus className="w-4 h-4" strokeWidth={1.75} />}
+                          >
+                            Создать аккаунт
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="rounded-control bg-elevated border border-border-strong px-3 py-2.5 text-[12px] text-text-muted leading-relaxed">
+                          Сервер аккаунтов не настроен в этом окружении, поэтому запуск партий недоступен.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="hidden lg:grid pt-2 border-t border-border-divider grid-cols-3 gap-1.5">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => navigate('/puzzles')}
+                      leftIcon={<Puzzle className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                    >
+                      Задачи
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => navigate('/analysis')}
+                      leftIcon={<Microscope className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                    >
+                      Анализ
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => navigate('/tournaments')}
+                      leftIcon={
+                        <Trophy className="w-3.5 h-3.5 text-gold" strokeWidth={1.75} />
+                      }
+                    >
+                      Турниры
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="px-4 py-2.5 bg-sidebar/70 border-t border-border-divider flex items-center justify-between gap-2 text-[11.5px] text-text-muted shrink-0">
+                  <span className="truncate">Требуется авторизация игрока</span>
+                </div>
+              </>
+            )}
+
+          {online.matchPhase === 'lobby' && isAuthenticated && (
             <>
-              <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3.5 sm:space-y-4">
                 {/* Live Server Info */}
                 <div className="rounded-subcard bg-sidebar border border-border-subtle px-3.5 py-2.5 flex items-center justify-between gap-3 text-[12px] text-text-secondary tabular-nums">
                   <span>Активных партий: {online.lobbyStats.activeGames}</span>
@@ -505,8 +913,9 @@ export const PlayPage: React.FC = () => {
 
                 {/* Time Control Selector */}
                 <div ref={dropdownRef} className="space-y-2">
-                  <div className="text-[12.5px] font-medium text-text-secondary">
-                    Контроль времени
+                  <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-text-secondary">
+                    <Clock className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Контроль времени</span>
                   </div>
                   <button
                     type="button"
@@ -639,10 +1048,11 @@ export const PlayPage: React.FC = () => {
 
                 {/* Preferred Color */}
                 <div className="space-y-2">
-                  <div className="text-[12.5px] font-medium text-text-secondary">
-                    Предпочтительный цвет
+                  <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-text-secondary">
+                    <Palette className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Предпочтительный цвет</span>
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-3 gap-2">
                     {(
                       [
                         {id: 'w', label: 'Белые'},
@@ -662,13 +1072,22 @@ export const PlayPage: React.FC = () => {
                               setPreviewOrientation(item.id);
                             }
                           }}
-                          className={`h-[38px] px-2 rounded-control border text-[12.5px] font-medium transition-colors cursor-pointer focus-ring ${
+                          className={`py-2.5 px-2 rounded-subcard border text-[12px] font-medium flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer focus-ring ${
                             selected
                               ? 'bg-accent-surface border-border-accent text-accent-text'
                               : 'bg-elevated border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-strong'
                           }`}
                         >
-                          {item.label}
+                          <span aria-hidden="true" className="inline-flex items-center justify-center h-5">
+                            {item.id === 'w' ? (
+                              <Crown className="w-[18px] h-[18px] text-[#f2f4f8] fill-[#f2f4f8]/25" strokeWidth={1.75} />
+                            ) : item.id === 'b' ? (
+                              <Crown className="w-[18px] h-[18px] text-[#9aa2b1] fill-[#111318]" strokeWidth={1.75} />
+                            ) : (
+                              <Shuffle className="w-[18px] h-[18px]" strokeWidth={1.9} />
+                            )}
+                          </span>
+                          <span>{item.label}</span>
                         </button>
                       );
                     })}
@@ -733,7 +1152,7 @@ export const PlayPage: React.FC = () => {
                 </form>
 
                 {/* Quick Navigation */}
-                <div className="pt-2 border-t border-border-divider grid grid-cols-3 gap-1.5">
+                <div className="hidden lg:grid pt-2 border-t border-border-divider grid-cols-3 gap-1.5">
                   <Button
                     variant="ghost"
                     size="sm"
@@ -761,22 +1180,13 @@ export const PlayPage: React.FC = () => {
                     Турниры
                   </Button>
                 </div>
-
-                {!isAuthenticated && isConfigured && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    fullWidth
-                    onClick={() => navigate('/login')}
-                    leftIcon={<LogIn className="w-4 h-4" strokeWidth={1.75} />}
-                  >
-                    Войти в аккаунт
-                  </Button>
-                )}
               </div>
 
-              <div className="px-4 py-2.5 bg-sidebar/70 border-t border-border-divider flex items-center justify-between gap-2 text-[11.5px] text-text-muted shrink-0">
-                <span className="truncate">Серверная проверка ходов и времени</span>
+              <div className="px-4 py-2.5 bg-sidebar/70 border-t border-border-divider flex items-center justify-center lg:justify-between gap-2 text-[11.5px] text-text-muted shrink-0">
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <ShieldCheck className="w-3.5 h-3.5 text-accent-text shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="truncate">Серверная проверка ходов и времени</span>
+                </span>
               </div>
             </>
           )}

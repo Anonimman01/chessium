@@ -12,7 +12,7 @@ export const AnalyzeBannerCard: React.FC<AnalyzeBannerCardProps> = ({onAnalyzeCl
       as="section"
       noPadding
       aria-label="Анализируйте свои партии"
-      className="relative overflow-hidden min-h-[172px] h-full flex items-center"
+      className="relative overflow-hidden min-h-[132px] sm:min-h-[172px] h-full flex items-center"
     >
       {/* Right-aligned Chess Artwork */}
       <div
@@ -29,14 +29,14 @@ export const AnalyzeBannerCard: React.FC<AnalyzeBannerCardProps> = ({onAnalyzeCl
       </div>
 
       {/* Left Copy & Action */}
-      <div className="relative z-10 px-5 sm:px-6 py-5 max-w-[280px]">
-        <h2 className="text-[18px] font-semibold leading-[1.22] tracking-[-0.015em] text-text-primary">
+      <div className="relative z-10 px-4 sm:px-6 py-3.5 sm:py-5 max-w-[280px]">
+        <h2 className="text-[17px] sm:text-[18px] font-semibold leading-[1.22] tracking-[-0.015em] text-text-primary">
           Анализируйте
           <br />
           свои партии
         </h2>
 
-        <p className="mt-2 text-[12.5px] leading-[1.45] text-text-secondary">
+        <p className="mt-1.5 sm:mt-2 text-[12px] sm:text-[12.5px] leading-[1.45] text-text-secondary">
           Разбор ошибок по нотации PGN и позициям FEN
         </p>
 
@@ -44,7 +44,7 @@ export const AnalyzeBannerCard: React.FC<AnalyzeBannerCardProps> = ({onAnalyzeCl
           variant="secondary"
           size="md"
           onClick={onAnalyzeClick}
-          className="mt-4"
+          className="mt-3 sm:mt-4"
           rightIcon={<ArrowRight className="w-3.5 h-3.5" strokeWidth={2} />}
         >
           Анализировать

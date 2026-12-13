@@ -136,7 +136,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
   const trimmedSearch = searchQuery.trim();
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 sm:space-y-5">
       <PageHeader
         title="Друзья"
         description="Ваши друзья и заявки"
@@ -222,7 +222,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
         variant="segmented"
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.45fr)_300px] gap-4 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.45fr)_300px] gap-3 sm:gap-4 items-start">
         {/* Left Card: Friends List */}
         <Card
           as="section"

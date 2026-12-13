@@ -163,7 +163,7 @@ export default function App() {
           <main
             id="main-content"
             tabIndex={-1}
-            className="flex-1 px-4 sm:px-6 lg:px-8 pt-5 pb-[calc(76px+env(safe-area-inset-bottom))] md:pb-8 focus:outline-none"
+            className="flex-1 px-2 sm:px-6 lg:px-8 pt-2.5 sm:pt-5 pb-[calc(68px+env(safe-area-inset-bottom))] md:pb-8 focus:outline-none"
           >
             <PageContainer>
               <Routes>

@@ -56,9 +56,9 @@ export const HomePage: React.FC<HomePageProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(0,1.42fr)_minmax(0,1fr)_300px] gap-4 items-stretch">
+    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(0,1.42fr)_minmax(0,1fr)_300px] gap-3 sm:gap-4 items-stretch">
       {/* Row 1 Left+Center: Hero Banner */}
-      <div className="md:col-span-2 xl:col-span-2 xl:row-start-1 min-w-0">
+      <div className="order-1 md:order-none md:col-span-2 xl:col-span-2 xl:row-start-1 min-w-0">
         <HeroBanner
           slides={HERO_SLIDES}
           activeSlideIndex={activeSlideIndex}
@@ -68,7 +68,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       </div>
 
       {/* Row 1+2 Right Column: Online Players + Local Tournaments */}
-      <div className="md:col-span-2 md:grid md:grid-cols-2 md:gap-4 xl:col-span-1 xl:col-start-3 xl:row-start-1 xl:row-span-2 xl:flex xl:flex-col flex flex-col gap-4 min-w-0">
+      <div className="order-4 md:order-none md:col-span-2 md:grid md:grid-cols-2 md:gap-4 xl:col-span-1 xl:col-start-3 xl:row-start-1 xl:row-span-2 xl:flex xl:flex-col flex flex-col gap-3 sm:gap-4 min-w-0">
         <OnlinePlayersCard
           players={filteredOnlinePlayers}
           searchQuery={searchQuery}
@@ -80,7 +80,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       </div>
 
       {/* Row 2 Left: Quick Start */}
-      <div className="md:col-span-2 lg:col-span-1 xl:col-start-1 xl:row-start-2 flex min-w-0">
+      <div className="order-2 md:order-none md:col-span-2 lg:col-span-1 xl:col-start-1 xl:row-start-2 flex min-w-0">
         <QuickStartCard
           selectedMode={selectedMode}
           onSelectMode={onSelectMode}
@@ -89,17 +89,17 @@ export const HomePage: React.FC<HomePageProps> = ({
       </div>
 
       {/* Row 2 Center: Your Rating */}
-      <div className="md:col-span-2 lg:col-span-1 xl:col-start-2 xl:row-start-2 flex min-w-0">
+      <div className="order-3 md:order-none md:col-span-2 lg:col-span-1 xl:col-start-2 xl:row-start-2 flex min-w-0">
         <RatingCard onAllRatingsClick={() => navigate('/rating')} />
       </div>
 
       {/* Row 3 Left: Recent Games */}
-      <div className="md:col-span-2 xl:col-span-1 xl:col-start-1 xl:row-start-3 min-w-0">
+      <div className="order-5 md:order-none md:col-span-2 xl:col-span-1 xl:col-start-1 xl:row-start-3 min-w-0">
         <RecentGamesCard onSelectTarget={handleSelectRecentTarget} />
       </div>
 
       {/* Row 3 Center+Right: Analyze Your Games */}
-      <div className="md:col-span-2 xl:col-start-2 xl:col-span-2 xl:row-start-3 min-w-0">
+      <div className="order-6 md:order-none md:col-span-2 xl:col-start-2 xl:col-span-2 xl:row-start-3 min-w-0">
         <AnalyzeBannerCard onAnalyzeClick={() => navigate('/analysis')} />
       </div>
     </div>

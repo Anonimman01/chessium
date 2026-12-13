@@ -12,6 +12,7 @@ import {
   evaluatePosition,
   fetchRemoteStockfishStatus,
   getConfiguredStockfishServerUrl,
+  isAbortError,
   stockfishWasm,
 } from '../chess';
 
@@ -148,8 +149,8 @@ export function useHybridStockfishAnalysis(
     const runWasmEvaluation = async () => {
       try {
         const res = await stockfishWasm.analyzeFen(targetFen, {
-          movetimeMs: 450,
-          depth: 15,
+          movetimeMs: 1600,
+          depth: 18,
           multiPv: 3,
           signal: controller.signal,
           onUpdate: (partial) => {
@@ -172,12 +173,10 @@ export function useHybridStockfishAnalysis(
         });
         setQueuePrompt((prev) => (prev?.context === 'position' ? null : prev));
       } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        if (!cancelled) {
-          setEngineError(
-            err instanceof Error ? err.message : 'Не удалось запустить Stockfish WASM.'
-          );
-        }
+        if (cancelled || controller.signal.aborted || isAbortError(err)) return;
+        setEngineError(
+          err instanceof Error ? err.message : 'Не удалось запустить Stockfish WASM.'
+        );
       } finally {
         if (!cancelled && !controller.signal.aborted) {
           setIsEvaluatingPosition(false);
@@ -186,66 +185,70 @@ export function useHybridStockfishAnalysis(
     };
 
     const runEvaluation = async () => {
-      const shouldTryServer =
-        Boolean(serverUrl) && (engineMode === 'auto' || engineMode === 'server');
+      try {
+        const shouldTryServer =
+          Boolean(serverUrl) && (engineMode === 'auto' || engineMode === 'server');
 
-      if (shouldTryServer && serverUrl) {
-        const status = await fetchRemoteStockfishStatus(serverUrl, controller.signal);
-        if (cancelled || controller.signal.aborted) return;
-
-        if (status.online && status.overloaded) {
-          setQueuePrompt({
-            queueLength: status.queueLength,
-            estimatedWaitSeconds: status.estimatedWaitSeconds,
-            context: 'position',
-          });
-          if (engineMode === 'auto') {
-            // While offering or if user chooses faster WASM, keep waiting only if explicit server mode;
-            // in auto mode still show the queue prompt and let user trigger WASM or wait for server
-          }
-        }
-
-        if (status.online) {
-          const remoteRes = await analyzePositionOnServer(serverUrl, targetFen, {
-            movetimeMs: 450,
-            depth: 16,
-            multiPv: 3,
-            signal: controller.signal,
-          });
+        if (shouldTryServer && serverUrl) {
+          const status = await fetchRemoteStockfishStatus(serverUrl, controller.signal);
           if (cancelled || controller.signal.aborted) return;
 
-          if (remoteRes.ok) {
-            cacheFenResult(targetFen, remoteRes.result);
-            setLiveEval({
-              fen: targetFen,
-              evaluation: remoteRes.result.evaluation,
-              depth: remoteRes.result.depth,
-              source: 'server',
-            });
-            setQueuePrompt((prev) => (prev?.context === 'position' ? null : prev));
-            setIsEvaluatingPosition(false);
-            return;
-          }
-
-          if (remoteRes.overloaded) {
+          if (status.online && status.overloaded) {
             setQueuePrompt({
-              queueLength: remoteRes.queueLength ?? Math.max(2, status.queueLength),
-              estimatedWaitSeconds: remoteRes.estimatedWaitSeconds ?? 15,
+              queueLength: status.queueLength,
+              estimatedWaitSeconds: status.estimatedWaitSeconds,
               context: 'position',
             });
-            if (engineMode === 'server') {
+          }
+
+          if (status.online) {
+            const remoteRes = await analyzePositionOnServer(serverUrl, targetFen, {
+              movetimeMs: 450,
+              depth: 16,
+              multiPv: 3,
+              signal: controller.signal,
+            });
+            if (cancelled || controller.signal.aborted) return;
+
+            if (remoteRes.ok) {
+              cacheFenResult(targetFen, remoteRes.result);
+              setLiveEval({
+                fen: targetFen,
+                evaluation: remoteRes.result.evaluation,
+                depth: remoteRes.result.depth,
+                source: 'server',
+              });
+              setQueuePrompt((prev) => (prev?.context === 'position' ? null : prev));
               setIsEvaluatingPosition(false);
               return;
             }
-          }
-        } else if (engineMode === 'server') {
-          setEngineError('Внешний сервер Stockfish сейчас недоступен.');
-          setIsEvaluatingPosition(false);
-          return;
-        }
-      }
 
-      await runWasmEvaluation();
+            if (remoteRes.overloaded) {
+              setQueuePrompt({
+                queueLength: remoteRes.queueLength ?? Math.max(2, status.queueLength),
+                estimatedWaitSeconds: remoteRes.estimatedWaitSeconds ?? 15,
+                context: 'position',
+              });
+              if (engineMode === 'server') {
+                setIsEvaluatingPosition(false);
+                return;
+              }
+            }
+          } else if (engineMode === 'server') {
+            setEngineError('Внешний сервер Stockfish сейчас недоступен.');
+            setIsEvaluatingPosition(false);
+            return;
+          }
+        }
+
+        await runWasmEvaluation();
+      } catch (err) {
+        if (cancelled || controller.signal.aborted || isAbortError(err)) return;
+        setEngineError(
+          err instanceof Error ? err.message : 'Не удалось оценить позицию.'
+        );
+        setIsEvaluatingPosition(false);
+      }
     };
 
     const timer = window.setTimeout(() => {
@@ -345,15 +348,15 @@ export function useHybridStockfishAnalysis(
 
             const fen = fens[i];
             const cached = fenCacheRef.current.get(fen);
-            if (cached && cached.source === 'wasm' && cached.depth >= 10) {
+            if (cached && cached.source === 'wasm' && cached.depth >= 12) {
               evaluations[i] = {
                 evaluation: cached.evaluation,
                 depth: cached.depth,
               };
             } else {
               const res = await stockfishWasm.analyzeFen(fen, {
-                movetimeMs: 95,
-                depth: 13,
+                movetimeMs: 120,
+                depth: 14,
                 multiPv: 1,
                 signal: controller.signal,
               });
@@ -377,7 +380,7 @@ export function useHybridStockfishAnalysis(
             finalizeReport('wasm');
           }
         } catch (err) {
-          if (err instanceof DOMException && err.name === 'AbortError') return;
+          if (controller.signal.aborted || isAbortError(err)) return;
           setEngineError(
             err instanceof Error
               ? err.message
@@ -493,7 +496,7 @@ export function useHybridStockfishAnalysis(
           });
           return;
         } catch (err) {
-          if (err instanceof DOMException && err.name === 'AbortError') return;
+          if (controller.signal.aborted || isAbortError(err)) return;
           if (engineMode === 'auto') {
             await runWasmGame();
             return;

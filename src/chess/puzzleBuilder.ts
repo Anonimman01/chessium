@@ -228,10 +228,46 @@ export function suggestPuzzleCategoryFromMoves(
   return 'tactics';
 }
 
+export const MAX_CUSTOM_PUZZLE_DESCRIPTION_LENGTH = 500;
+export const MAX_CUSTOM_PUZZLE_FEN_LENGTH = 160;
+export const MAX_CUSTOM_PUZZLE_SOLUTION_PLIES = 21;
+export const MAX_CUSTOM_PUZZLE_SOURCE_PGN_LENGTH = 32768;
+export const MAX_CUSTOM_PUZZLE_HINTS_BYTES = 4096;
+
+function utf8ByteLength(value: string): number {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(value).length;
+  }
+  return value.length * 3;
+}
+
+export function sanitizeSourcePgnForStorage(
+  raw: string | null | undefined
+): string | null {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return null;
+  if (trimmed.length <= MAX_CUSTOM_PUZZLE_SOURCE_PGN_LENGTH) {
+    return trimmed;
+  }
+
+  // Strip PGN brace/line comments so long annotated games still fit safely.
+  const stripped = trimmed
+    .replace(/\{[^}]*\}/g, ' ')
+    .replace(/;[^\n]*/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+
+  if (stripped.length > 0 && stripped.length <= MAX_CUSTOM_PUZZLE_SOURCE_PGN_LENGTH) {
+    return stripped;
+  }
+
+  return null;
+}
+
 export function buildCustomPuzzleDefinition(
   input: CustomPuzzleBuildInput
 ): {ok: true; puzzle: PuzzleDefinition} | {ok: false; error: string} {
-  const title = input.title.trim();
+  const title = input.title.replace(/[\u0000-\u001f\u007f]/g, '').trim();
   if (title.length < 3 || title.length > 96) {
     return {
       ok: false,
@@ -240,12 +276,25 @@ export function buildCustomPuzzleDefinition(
   }
 
   const description = input.description.trim();
+  if (description.length > MAX_CUSTOM_PUZZLE_DESCRIPTION_LENGTH) {
+    return {
+      ok: false,
+      error: `Описание задачи не должно превышать ${MAX_CUSTOM_PUZZLE_DESCRIPTION_LENGTH} символов.`,
+    };
+  }
+
   const fen = input.fen.trim();
   const fenCheck = validateFenString(fen);
   if (!fenCheck.valid || !fenCheck.turn) {
     return {
       ok: false,
       error: `Некорректный FEN позиции: ${fenCheck.error ?? 'ошибка формата'}.`,
+    };
+  }
+  if (fen.length < 12 || fen.length > MAX_CUSTOM_PUZZLE_FEN_LENGTH) {
+    return {
+      ok: false,
+      error: 'Длина FEN позиции выходит за допустимые пределы.',
     };
   }
 
@@ -256,6 +305,12 @@ export function buildCustomPuzzleDefinition(
     return {
       ok: false,
       error: 'Сделайте на доске хотя бы один ход решения.',
+    };
+  }
+  if (solutionMoves.length > MAX_CUSTOM_PUZZLE_SOLUTION_PLIES) {
+    return {
+      ok: false,
+      error: `Линия решения слишком длинная: максимум ${MAX_CUSTOM_PUZZLE_SOLUTION_PLIES} полуходов.`,
     };
   }
   if (solutionMoves.length % 2 === 0) {
@@ -295,6 +350,21 @@ export function buildCustomPuzzleDefinition(
     input.hintPiece.trim() ||
     'Обратите внимание на активность ваших фигур в выбранном секторе доски.';
 
+  const hints = {
+    theme: hintTheme,
+    piece: hintPiece,
+    ...(input.hintMoveNote?.trim()
+      ? {moveNote: input.hintMoveNote.trim()}
+      : {}),
+  };
+
+  if (utf8ByteLength(JSON.stringify(hints)) > MAX_CUSTOM_PUZZLE_HINTS_BYTES) {
+    return {
+      ok: false,
+      error: 'Текст подсказок слишком длинный. Сократите формулировку подсказок.',
+    };
+  }
+
   const puzzle: PuzzleDefinition = {
     id,
     title,
@@ -307,13 +377,7 @@ export function buildCustomPuzzleDefinition(
     category: input.category,
     difficulty: input.difficulty,
     themes: themes.length > 0 ? themes : ['Авторская задача'],
-    hints: {
-      theme: hintTheme,
-      piece: hintPiece,
-      ...(input.hintMoveNote?.trim()
-        ? {moveNote: input.hintMoveNote.trim()}
-        : {}),
-    },
+    hints,
   };
 
   const validation = validatePuzzleDefinition(puzzle);

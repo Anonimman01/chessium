@@ -371,7 +371,7 @@ export const TournamentsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 sm:space-y-5">
       {selectedTournament ? (
         <TournamentDetails
           tournament={selectedTournament}
@@ -428,7 +428,7 @@ export const TournamentsPage: React.FC = () => {
               onResetFilters={handleResetFilters}
             />
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4 items-stretch">
               {filteredTournaments.map((tournament) => (
                 <TournamentCard
                   key={tournament.id}
