@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import type {SupabaseClient} from '@supabase/supabase-js';
 import {
   PUZZLE_DATASET,
   PuzzleAttemptDraft,
@@ -31,26 +32,37 @@ import {
 import {ChessMovePayload} from '../components/chess';
 import {useAuth} from '../contexts/AuthContext';
 import {supabase} from '../lib/supabase/client';
+import type {Database} from '../lib/supabase/database.types';
 import {
   createClientAttemptPayload,
   enqueuePendingPuzzleAttempt,
   fetchCloudPuzzleState,
   flushPendingPuzzleAttempts,
   getPuzzleScopeKey,
+  isTimestampAtOrBeforeReset,
+  loadCloudPuzzleDraft,
   loadInitialScopedPuzzleState,
   mapCloudPuzzleRowsToStats,
   persistScopedPuzzleDraft,
   persistScopedPuzzleStats,
   recordCloudPuzzleAttempt,
   resetCloudPuzzleStats,
+  resolveCloudAndLocalDraft,
+  saveCloudActivePuzzleDraft,
 } from '../lib/supabase/puzzleService';
 
 const OPPONENT_REPLY_DELAY_MS = 420;
 
-export function usePuzzleSession() {
+export interface UsePuzzleSessionOptions {
+  client?: SupabaseClient<Database> | null;
+}
+
+export function usePuzzleSession(options?: UsePuzzleSessionOptions) {
   const {authStatus, user} = useAuth();
+  const activeClient =
+    options && 'client' in options ? (options.client ?? null) : supabase;
   const isAuthenticated =
-    authStatus === 'authenticated' && Boolean(user) && Boolean(supabase);
+    authStatus === 'authenticated' && Boolean(user) && Boolean(activeClient);
   const scopeKey = getPuzzleScopeKey(authStatus, user?.id ?? null);
 
   const validPuzzles = useMemo(() => getValidPuzzles(PUZZLE_DATASET), []);
@@ -121,9 +133,13 @@ export function usePuzzleSession() {
   );
   const cloudLoadSeqRef = useRef(0);
   const resetSeqRef = useRef(0);
+  const draftSyncSeqRef = useRef(0);
   const activeScopeKeyRef = useRef(scopeKey);
   const prevScopeKeyRef = useRef(scopeKey);
   const userInteractedDuringLoadingRef = useRef(false);
+  const restoredDraftPuzzleIdRef = useRef<string | null>(
+    initialRestored ? initialScoped.draft?.puzzleId ?? null : null
+  );
 
   activeScopeKeyRef.current = scopeKey;
 
@@ -139,11 +155,39 @@ export function usePuzzleSession() {
     }
   }, []);
 
+  const syncDraftToCloud = useCallback(
+    (draftToSync: PuzzleAttemptDraft | null) => {
+      if (!isAuthenticated || !user || !activeClient) return;
+      const targetUserId = user.id;
+      const targetScopeKey = getPuzzleScopeKey('authenticated', targetUserId);
+      const opSeq = ++draftSyncSeqRef.current;
+      const opResetSeq = resetSeqRef.current;
+
+      void saveCloudActivePuzzleDraft(activeClient, draftToSync).then(() => {
+        if (
+          opSeq !== draftSyncSeqRef.current ||
+          opResetSeq !== resetSeqRef.current ||
+          activeScopeKeyRef.current !== targetScopeKey
+        ) {
+          return;
+        }
+      });
+    },
+    [isAuthenticated, user, activeClient]
+  );
+
   const updateActiveDraftFromSession = useCallback(
-    (nextSession: PuzzleSessionState | null, targetScopeKey: string) => {
+    (
+      nextSession: PuzzleSessionState | null,
+      targetScopeKey: string,
+      options?: {syncCloud?: boolean}
+    ) => {
       if (!nextSession) {
         setDraftState({scopeKey: targetScopeKey, draft: null});
         persistScopedPuzzleDraft(targetScopeKey, targetScopeKey, null);
+        if (options?.syncCloud) {
+          syncDraftToCloud(null);
+        }
         return;
       }
       const elapsed = Math.max(
@@ -153,8 +197,11 @@ export function usePuzzleSession() {
       const nextDraft = createPuzzleAttemptDraft(nextSession, elapsed);
       setDraftState({scopeKey: targetScopeKey, draft: nextDraft});
       persistScopedPuzzleDraft(targetScopeKey, targetScopeKey, nextDraft);
+      if (options?.syncCloud) {
+        syncDraftToCloud(nextDraft);
+      }
     },
-    []
+    [syncDraftToCloud]
   );
 
   // Persist committed stats only when state scope matches the active auth scope
@@ -183,6 +230,8 @@ export function usePuzzleSession() {
 
     if (scopeKey === 'loading' || scopeKey === 'error') {
       cloudLoadSeqRef.current += 1;
+      draftSyncSeqRef.current += 1;
+      restoredDraftPuzzleIdRef.current = null;
       setCommittedState({scopeKey, stats: createEmptyPuzzleStats()});
       setDraftState({scopeKey, draft: null});
       setCloudSyncError(null);
@@ -208,6 +257,7 @@ export function usePuzzleSession() {
         if (restored && scoped.draft) {
           sessionTokenRef.current += 1;
           outcomeRecordedRef.current = false;
+          restoredDraftPuzzleIdRef.current = scoped.draft.puzzleId;
           puzzleStartedAtRef.current =
             Date.now() - scoped.draft.elapsedSeconds * 1000;
           setCategory('all');
@@ -220,6 +270,7 @@ export function usePuzzleSession() {
           if (scoped.draft) {
             persistScopedPuzzleDraft(scopeKey, scopeKey, null);
           }
+          restoredDraftPuzzleIdRef.current = null;
           setDraftState({scopeKey, draft: null});
           if (prevScope !== 'loading') {
             sessionTokenRef.current += 1;
@@ -239,13 +290,13 @@ export function usePuzzleSession() {
       }
     }
 
-    if (!isAuthenticated || !user || !supabase) {
+    if (!isAuthenticated || !user || !activeClient) {
       cloudLoadSeqRef.current += 1;
       setCloudSyncError(null);
       return;
     }
 
-    const client = supabase;
+    const client = activeClient;
     const userId = user.id;
 
     const loadCloud = async () => {
@@ -267,6 +318,71 @@ export function usePuzzleSession() {
         setCloudSyncError(
           flushRes.remainingCount > 0 ? flushRes.lastError ?? null : null
         );
+
+        const localDraft = loadCloudPuzzleDraft(userId);
+        const draftResolution = resolveCloudAndLocalDraft({
+          localDraft,
+          cloudDraft: res.activeDraft,
+          lastResetAt: res.lastResetAt,
+          recentAttempts: res.recentAttempts,
+          cloudUpdatedAt: res.cloudUpdatedAt,
+          hasActiveDraftColumn: res.hasActiveDraftColumn,
+        });
+
+        if (draftResolution.shouldClearLocal) {
+          persistScopedPuzzleDraft(scopeKey, scopeKey, null);
+          setDraftState({scopeKey, draft: null});
+          if (restoredDraftPuzzleIdRef.current) {
+            restoredDraftPuzzleIdRef.current = null;
+            cancelPendingReply();
+            sessionTokenRef.current += 1;
+            outcomeRecordedRef.current = false;
+            puzzleStartedAtRef.current = Date.now();
+            setSession(
+              validPuzzles.length > 0 ? createPuzzleSession(validPuzzles[0]) : null
+            );
+            setInitialElapsedSeconds(0);
+            setSessionRevision((r) => r + 1);
+          }
+        } else if (draftResolution.resolvedDraft) {
+          const nextDraft = draftResolution.resolvedDraft;
+          const isDifferentFromLocal =
+            !localDraft ||
+            localDraft.puzzleId !== nextDraft.puzzleId ||
+            localDraft.updatedAt !== nextDraft.updatedAt;
+
+          if (
+            isDifferentFromLocal &&
+            (!userInteractedDuringLoadingRef.current || Boolean(localDraft))
+          ) {
+            const draftPuzzle = validPuzzles.find(
+              (p) => p.id === nextDraft.puzzleId
+            );
+            const restored = draftPuzzle
+              ? restorePuzzleSessionFromDraft(draftPuzzle, nextDraft)
+              : null;
+
+            if (restored) {
+              persistScopedPuzzleDraft(scopeKey, scopeKey, nextDraft);
+              setDraftState({scopeKey, draft: nextDraft});
+              cancelPendingReply();
+              sessionTokenRef.current += 1;
+              outcomeRecordedRef.current = false;
+              restoredDraftPuzzleIdRef.current = nextDraft.puzzleId;
+              puzzleStartedAtRef.current =
+                Date.now() - nextDraft.elapsedSeconds * 1000;
+              setCategory('all');
+              setDifficulty('all');
+              setSession(restored);
+              setInitialElapsedSeconds(nextDraft.elapsedSeconds);
+              setSessionRevision((r) => r + 1);
+            }
+          }
+
+          if (draftResolution.needsCloudPush) {
+            void saveCloudActivePuzzleDraft(client, nextDraft);
+          }
+        }
       } else {
         setCloudSyncError(res.error);
       }
@@ -279,7 +395,14 @@ export function usePuzzleSession() {
     };
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
-  }, [scopeKey, isAuthenticated, user, validPuzzles, cancelPendingReply]);
+  }, [
+    scopeKey,
+    isAuthenticated,
+    user,
+    activeClient,
+    validPuzzles,
+    cancelPendingReply,
+  ]);
 
   // Cleanup timer on unmount
   useEffect(() => cancelPendingReply, [cancelPendingReply]);
@@ -292,7 +415,7 @@ export function usePuzzleSession() {
       wrongMovesCount: number,
       hintsUsed: number
     ) => {
-      if (!isAuthenticated || !user || !supabase) return;
+      if (!isAuthenticated || !user || !activeClient) return;
 
       const targetUserId = user.id;
       const targetScopeKey = getPuzzleScopeKey('authenticated', targetUserId);
@@ -313,7 +436,7 @@ export function usePuzzleSession() {
         timeSpentSeconds: elapsedSeconds,
       });
 
-      const res = await recordCloudPuzzleAttempt(supabase, payload);
+      const res = await recordCloudPuzzleAttempt(activeClient, payload);
 
       // If reset succeeded while RPC was in-flight, ignore stale response and do not re-queue
       if (resetSeqRef.current !== opResetSeq) {
@@ -321,6 +444,14 @@ export function usePuzzleSession() {
       }
 
       if (res.ok) {
+        const rowLastResetAt =
+          typeof (res.statsRow as {last_reset_at?: unknown}).last_reset_at ===
+          'string'
+            ? (res.statsRow as {last_reset_at: string}).last_reset_at
+            : null;
+        if (isTimestampAtOrBeforeReset(payload.completedAt, rowLastResetAt)) {
+          return;
+        }
         if (activeScopeKeyRef.current === targetScopeKey) {
           setCloudSyncError(null);
           setCommittedState((prev) => {
@@ -342,7 +473,7 @@ export function usePuzzleSession() {
         }
       }
     },
-    [isAuthenticated, user]
+    [isAuthenticated, user, activeClient]
   );
 
   const loadPuzzleById = useCallback(
@@ -353,18 +484,23 @@ export function usePuzzleSession() {
       cancelPendingReply();
       sessionTokenRef.current += 1;
       outcomeRecordedRef.current = false;
+      restoredDraftPuzzleIdRef.current = null;
       puzzleStartedAtRef.current = Date.now();
 
       const currentScope = activeScopeKeyRef.current;
+      const hadDraft = draftState.draft !== null;
       setDraftState({scopeKey: currentScope, draft: null});
       persistScopedPuzzleDraft(currentScope, currentScope, null);
+      if (hadDraft) {
+        syncDraftToCloud(null);
+      }
 
       const target = pool.find((p) => p.id === puzzleId) ?? pool[0] ?? null;
       setSession(target ? createPuzzleSession(target) : null);
       setInitialElapsedSeconds(0);
       setSessionRevision((r) => r + 1);
     },
-    [cancelPendingReply, validPuzzles]
+    [cancelPendingReply, validPuzzles, draftState.draft, syncDraftToCloud]
   );
 
   const handleSelectCategory = useCallback(
@@ -378,9 +514,14 @@ export function usePuzzleSession() {
         cancelPendingReply();
         sessionTokenRef.current += 1;
         outcomeRecordedRef.current = false;
+        restoredDraftPuzzleIdRef.current = null;
         const currentScope = activeScopeKeyRef.current;
+        const hadDraft = draftState.draft !== null;
         setDraftState({scopeKey: currentScope, draft: null});
         persistScopedPuzzleDraft(currentScope, currentScope, null);
+        if (hadDraft) {
+          syncDraftToCloud(null);
+        }
         setSession(null);
         return;
       }
@@ -388,7 +529,15 @@ export function usePuzzleSession() {
         loadPuzzleById(nextPool[0].id, nextPool);
       }
     },
-    [validPuzzles, difficulty, session, cancelPendingReply, loadPuzzleById]
+    [
+      validPuzzles,
+      difficulty,
+      session,
+      cancelPendingReply,
+      loadPuzzleById,
+      draftState.draft,
+      syncDraftToCloud,
+    ]
   );
 
   const handleSelectDifficulty = useCallback(
@@ -402,9 +551,14 @@ export function usePuzzleSession() {
         cancelPendingReply();
         sessionTokenRef.current += 1;
         outcomeRecordedRef.current = false;
+        restoredDraftPuzzleIdRef.current = null;
         const currentScope = activeScopeKeyRef.current;
+        const hadDraft = draftState.draft !== null;
         setDraftState({scopeKey: currentScope, draft: null});
         persistScopedPuzzleDraft(currentScope, currentScope, null);
+        if (hadDraft) {
+          syncDraftToCloud(null);
+        }
         setSession(null);
         return;
       }
@@ -412,7 +566,15 @@ export function usePuzzleSession() {
         loadPuzzleById(nextPool[0].id, nextPool);
       }
     },
-    [validPuzzles, category, session, cancelPendingReply, loadPuzzleById]
+    [
+      validPuzzles,
+      category,
+      session,
+      cancelPendingReply,
+      loadPuzzleById,
+      draftState.draft,
+      syncDraftToCloud,
+    ]
   );
 
   const handleBoardMove = useCallback(
@@ -429,13 +591,17 @@ export function usePuzzleSession() {
       const currentScope = activeScopeKeyRef.current;
 
       if (result.outcome === 'incorrect') {
-        updateActiveDraftFromSession(result.session, currentScope);
+        updateActiveDraftFromSession(result.session, currentScope, {
+          syncCloud: true,
+        });
         return;
       }
 
       if (result.outcome === 'solved') {
         if (!outcomeRecordedRef.current) {
           outcomeRecordedRef.current = true;
+          draftSyncSeqRef.current += 1;
+          restoredDraftPuzzleIdRef.current = null;
           const pts = result.session.pointsAwarded ?? 0;
 
           setDraftState({scopeKey: currentScope, draft: null});
@@ -469,7 +635,9 @@ export function usePuzzleSession() {
         result.outcome === 'correct_continue' &&
         result.session.pendingOpponentMove
       ) {
-        updateActiveDraftFromSession(result.session, currentScope);
+        updateActiveDraftFromSession(result.session, currentScope, {
+          syncCloud: true,
+        });
         cancelPendingReply();
         const scheduledToken = sessionTokenRef.current;
         const scheduledPuzzleId = result.session.puzzle.id;
@@ -488,7 +656,8 @@ export function usePuzzleSession() {
             const nextAfterReply = applyPendingOpponentMove(prev);
             updateActiveDraftFromSession(
               nextAfterReply,
-              activeScopeKeyRef.current
+              activeScopeKeyRef.current,
+              {syncCloud: true}
             );
             return nextAfterReply;
           });
@@ -511,7 +680,9 @@ export function usePuzzleSession() {
     const {session: nextSession, hintAdded} = advancePuzzleHint(session);
     if (!hintAdded) return;
     setSession(nextSession);
-    updateActiveDraftFromSession(nextSession, activeScopeKeyRef.current);
+    updateActiveDraftFromSession(nextSession, activeScopeKeyRef.current, {
+      syncCloud: true,
+    });
   }, [session, updateActiveDraftFromSession]);
 
   const handleShowSolution = useCallback(() => {
@@ -525,6 +696,8 @@ export function usePuzzleSession() {
 
     if (!outcomeRecordedRef.current && session.status !== 'solved') {
       outcomeRecordedRef.current = true;
+      draftSyncSeqRef.current += 1;
+      restoredDraftPuzzleIdRef.current = null;
       const currentScope = activeScopeKeyRef.current;
 
       setDraftState({scopeKey: currentScope, draft: null});
@@ -564,6 +737,8 @@ export function usePuzzleSession() {
 
     if (!outcomeRecordedRef.current && session.status !== 'solved') {
       outcomeRecordedRef.current = true;
+      draftSyncSeqRef.current += 1;
+      restoredDraftPuzzleIdRef.current = null;
       const currentScope = activeScopeKeyRef.current;
 
       setDraftState({scopeKey: currentScope, draft: null});
@@ -611,15 +786,28 @@ export function usePuzzleSession() {
 
     const currentScope = activeScopeKeyRef.current;
     if (wasFinished) {
+      restoredDraftPuzzleIdRef.current = null;
       puzzleStartedAtRef.current = Date.now();
+      const hadDraft = draftState.draft !== null;
       setDraftState({scopeKey: currentScope, draft: null});
       persistScopedPuzzleDraft(currentScope, currentScope, null);
+      if (hadDraft) {
+        syncDraftToCloud(null);
+      }
       setInitialElapsedSeconds(0);
       setSessionRevision((r) => r + 1);
     } else {
-      updateActiveDraftFromSession(nextSession, currentScope);
+      updateActiveDraftFromSession(nextSession, currentScope, {
+        syncCloud: true,
+      });
     }
-  }, [session, cancelPendingReply, updateActiveDraftFromSession]);
+  }, [
+    session,
+    cancelPendingReply,
+    updateActiveDraftFromSession,
+    draftState.draft,
+    syncDraftToCloud,
+  ]);
 
   const handleFlipOrientation = useCallback(() => {
     setSession((prev) =>
@@ -662,16 +850,18 @@ export function usePuzzleSession() {
       return;
     }
 
-    if (isAuthenticated && user && supabase) {
+    if (isAuthenticated && user && activeClient) {
       const targetUserId = user.id;
       const targetScopeKey = getPuzzleScopeKey('authenticated', targetUserId);
-      const client = supabase;
+      const client = activeClient;
 
       void (async () => {
         const res = await resetCloudPuzzleStats(client, targetUserId);
         if (res.ok) {
           resetSeqRef.current += 1;
           cloudLoadSeqRef.current += 1;
+          draftSyncSeqRef.current += 1;
+          restoredDraftPuzzleIdRef.current = null;
           if (activeScopeKeyRef.current === targetScopeKey) {
             setCommittedState({scopeKey: targetScopeKey, stats: res.stats});
             setDraftState({scopeKey: targetScopeKey, draft: null});
@@ -696,6 +886,7 @@ export function usePuzzleSession() {
     if (currentScope === 'guest') {
       clearPuzzleStats();
       clearGuestPuzzleDraft();
+      restoredDraftPuzzleIdRef.current = null;
       setCommittedState({scopeKey: 'guest', stats: createEmptyPuzzleStats()});
       setDraftState({scopeKey: 'guest', draft: null});
       cancelPendingReply();
@@ -706,7 +897,7 @@ export function usePuzzleSession() {
       setInitialElapsedSeconds(0);
       setSessionRevision((r) => r + 1);
     }
-  }, [isAuthenticated, user, cancelPendingReply]);
+  }, [isAuthenticated, user, activeClient, cancelPendingReply]);
 
   const currentIndex = useMemo(() => {
     if (!session) return -1;

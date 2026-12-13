@@ -88,7 +88,7 @@ export interface AuthContextValue {
   applyProfileRow: (row: ProfileRow) => void;
 }
 
-const AuthContext = createContext<AuthContextValue | null>(null);
+export const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const AuthProvider: React.FC<{children: React.ReactNode}> = ({
   children,

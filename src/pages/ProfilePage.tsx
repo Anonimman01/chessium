@@ -47,10 +47,13 @@ import {
   shouldPromptLocalMigration,
 } from '../lib/supabase/migrationService';
 import {
+  clearCloudPuzzleDraft,
   fetchCloudPuzzleState,
   getPuzzleScopeKey,
   loadCloudPuzzleDraft,
   loadCloudPuzzleStatsCache,
+  resolveCloudAndLocalDraft,
+  saveCloudPuzzleDraft,
   saveCloudPuzzleStatsCache,
 } from '../lib/supabase/puzzleService';
 
@@ -130,11 +133,21 @@ export const ProfilePage: React.FC = () => {
     const res = await fetchCloudPuzzleState(supabase, targetUserId);
     if (res.ok) {
       saveCloudPuzzleStatsCache(targetUserId, res.stats);
+      const resolution = resolveCloudAndLocalDraft({
+        localDraft: loadCloudPuzzleDraft(targetUserId),
+        cloudDraft: res.activeDraft,
+        lastResetAt: res.lastResetAt,
+        recentAttempts: res.recentAttempts,
+        cloudUpdatedAt: res.cloudUpdatedAt,
+        hasActiveDraftColumn: res.hasActiveDraftColumn,
+      });
+      if (resolution.shouldClearLocal) {
+        clearCloudPuzzleDraft(targetUserId);
+      } else if (resolution.resolvedDraft) {
+        saveCloudPuzzleDraft(targetUserId, resolution.resolvedDraft);
+      }
       setPuzzleStats(
-        applyPuzzleAttemptDraftToStats(
-          res.stats,
-          loadCloudPuzzleDraft(targetUserId)
-        )
+        applyPuzzleAttemptDraftToStats(res.stats, resolution.resolvedDraft)
       );
     }
   }, [authStatus, isAuthenticated, cloudProfileRow]);

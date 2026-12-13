@@ -70,8 +70,10 @@ import {
   clearPendingPuzzleAttemptsForUser,
   createClientAttemptPayload,
   enqueuePendingPuzzleAttempt,
+  fetchCloudPuzzleState,
   flushPendingPuzzleAttempts,
   getPuzzleScopeKey,
+  isTimestampAtOrBeforeReset,
   loadCloudPuzzleDraft,
   loadCloudPuzzleStatsCache,
   loadInitialScopedPuzzleState,
@@ -81,6 +83,8 @@ import {
   persistScopedPuzzleStats,
   recordCloudPuzzleAttempt,
   resetCloudPuzzleStats,
+  resolveCloudAndLocalDraft,
+  saveCloudActivePuzzleDraft,
   saveCloudPuzzleDraft,
   saveCloudPuzzleStatsCache,
 } from './puzzleService';
@@ -324,6 +328,53 @@ function createMockSupabase(initial?: Partial<MockSupabaseState>): {
         };
       }
 
+      if (table === 'puzzle_stats') {
+        return {
+          select(_cols?: string) {
+            return {
+              eq(_col: string, val: string) {
+                return {
+                  async maybeSingle() {
+                    if (state.puzzleStats && state.puzzleStats.user_id === val) {
+                      return {data: state.puzzleStats, error: null};
+                    }
+                    return {data: null, error: null};
+                  },
+                };
+              },
+            };
+          },
+        };
+      }
+
+      if (table === 'puzzle_attempts') {
+        return {
+          select(_cols?: string) {
+            return {
+              eq(_col: string, val: string) {
+                return {
+                  order(_orderCol?: string, _opts?: {ascending?: boolean}) {
+                    return {
+                      async limit(count: number) {
+                        const rows = state.puzzleAttempts
+                          .filter((a) => a.user_id === val)
+                          .sort(
+                            (a, b) =>
+                              Date.parse(b.completed_at) -
+                              Date.parse(a.completed_at)
+                          )
+                          .slice(0, count);
+                        return {data: rows, error: null};
+                      },
+                    };
+                  },
+                };
+              },
+            };
+          },
+        };
+      }
+
       throw new Error(`Unexpected mock table: ${table}`);
     },
     async rpc(fnName: string, args: Record<string, unknown> = {}) {
@@ -337,7 +388,68 @@ function createMockSupabase(initial?: Partial<MockSupabaseState>): {
       ) {
         return {data: null, error: {message: 'Failed to fetch'}};
       }
+      if (fnName === 'save_active_puzzle_draft') {
+        const base: PuzzleStatsRow = state.puzzleStats ?? {
+          user_id: state.profile.id,
+          solved_count: 0,
+          correct_solutions: 0,
+          attempted_count: 0,
+          errors_count: 0,
+          current_streak: 0,
+          best_streak: 0,
+          hints_used: 0,
+          session_points: 0,
+          solved_ids: [],
+          active_draft: null,
+          last_reset_at: null,
+          updated_at: '2026-12-12T15:00:00.000Z',
+        };
+        const incoming = (args.p_draft ?? null) as Record<string, unknown> | null;
+        if (!incoming) {
+          const cleared: PuzzleStatsRow = {
+            ...base,
+            active_draft: null,
+            updated_at: new Date().toISOString(),
+          };
+          state.puzzleStats = cleared;
+          return {data: cleared, error: null};
+        }
+        const incomingUpdatedAt =
+          typeof incoming.updatedAt === 'string'
+            ? incoming.updatedAt
+            : new Date().toISOString();
+        if (isTimestampAtOrBeforeReset(incomingUpdatedAt, base.last_reset_at)) {
+          state.puzzleStats = base;
+          return {data: base, error: null};
+        }
+        const existingDraft = base.active_draft as Record<string, unknown> | null;
+        if (
+          existingDraft &&
+          typeof existingDraft.updatedAt === 'string' &&
+          Date.parse(existingDraft.updatedAt) > Date.parse(incomingUpdatedAt)
+        ) {
+          state.puzzleStats = base;
+          return {data: base, error: null};
+        }
+        const nextRow: PuzzleStatsRow = {
+          ...base,
+          active_draft: incoming as Database['public']['Tables']['puzzle_stats']['Row']['active_draft'],
+          updated_at: new Date().toISOString(),
+        };
+        state.puzzleStats = nextRow;
+        return {data: nextRow, error: null};
+      }
       if (fnName === 'record_puzzle_attempt') {
+        const completedAt = String(
+          args.p_completed_at ?? '2026-12-12T15:00:00.000Z'
+        );
+        if (
+          state.puzzleStats &&
+          isTimestampAtOrBeforeReset(completedAt, state.puzzleStats.last_reset_at)
+        ) {
+          return {data: state.puzzleStats, error: null};
+        }
+
         const clientAttemptId = String(args.p_client_attempt_id);
         const existingAttempt = state.puzzleAttempts.find(
           (a) =>
@@ -376,7 +488,7 @@ function createMockSupabase(initial?: Partial<MockSupabaseState>): {
           hints_used: hintsUsed,
           time_spent_seconds: Number(args.p_time_spent_seconds ?? 0),
           points_awarded: points,
-          completed_at: String(args.p_completed_at ?? '2026-12-12T15:00:00.000Z'),
+          completed_at: completedAt,
           created_at: '2026-12-12T15:00:00.000Z',
         });
 
@@ -393,6 +505,27 @@ function createMockSupabase(initial?: Partial<MockSupabaseState>): {
             ]
           : [...(state.puzzleStats?.solved_ids ?? [])];
 
+        const existingDraft = state.puzzleStats?.active_draft as Record<
+          string,
+          unknown
+        > | null;
+        let nextActiveDraft = state.puzzleStats?.active_draft ?? null;
+        if (existingDraft) {
+          const samePuzzle =
+            existingDraft.puzzleId === String(args.p_puzzle_id);
+          const draftUpdatedMs =
+            typeof existingDraft.updatedAt === 'string'
+              ? Date.parse(existingDraft.updatedAt)
+              : NaN;
+          if (
+            samePuzzle ||
+            !Number.isFinite(draftUpdatedMs) ||
+            draftUpdatedMs <= Date.parse(completedAt)
+          ) {
+            nextActiveDraft = null;
+          }
+        }
+
         const nextRow: PuzzleStatsRow = {
           user_id: state.profile.id,
           solved_count: nextSolvedIds.length,
@@ -408,12 +541,15 @@ function createMockSupabase(initial?: Partial<MockSupabaseState>): {
           hints_used: (state.puzzleStats?.hints_used ?? 0) + hintsUsed,
           session_points: (state.puzzleStats?.session_points ?? 0) + points,
           solved_ids: nextSolvedIds,
+          active_draft: nextActiveDraft,
+          last_reset_at: state.puzzleStats?.last_reset_at ?? null,
           updated_at: '2026-12-12T15:00:00.000Z',
         };
         state.puzzleStats = nextRow;
         return {data: nextRow, error: null};
       }
       if (fnName === 'reset_own_puzzle_stats') {
+        const resetAtIso = new Date().toISOString();
         state.puzzleAttempts = state.puzzleAttempts.filter(
           (a) => a.user_id !== state.profile.id
         );
@@ -428,7 +564,9 @@ function createMockSupabase(initial?: Partial<MockSupabaseState>): {
           hints_used: 0,
           session_points: 0,
           solved_ids: [],
-          updated_at: '2026-12-13T01:00:00.000Z',
+          active_draft: null,
+          last_reset_at: resetAtIso,
+          updated_at: resetAtIso,
         };
         state.puzzleStats = resetRow;
         return {data: resetRow, error: null};
@@ -466,6 +604,8 @@ function createMockSupabase(initial?: Partial<MockSupabaseState>): {
             Number(args.p_session_points ?? 0)
           ),
           solved_ids: mergedIds,
+          active_draft: state.puzzleStats?.active_draft ?? null,
+          last_reset_at: state.puzzleStats?.last_reset_at ?? null,
           updated_at: '2026-12-12T15:00:00.000Z',
         };
         state.puzzleStats = nextRow;
@@ -1065,6 +1205,8 @@ describe('Puzzle Statistics Sync — auth loading, scope isolation, reset queue 
         hints_used: 0,
         session_points: 20,
         solved_ids: ['pz-01'],
+        active_draft: null,
+        last_reset_at: null,
         updated_at: '2026-12-13T00:00:00.000Z',
       },
     });
@@ -1202,6 +1344,8 @@ describe('Puzzle Statistics Sync — auth loading, scope isolation, reset queue 
         hints_used: 0,
         session_points: 60,
         solved_ids: ['pz-01', 'pz-02', 'pz-03'],
+        active_draft: null,
+        last_reset_at: null,
         updated_at: '2026-12-13T00:00:00.000Z',
       },
     });
@@ -1253,5 +1397,146 @@ describe('Puzzle Statistics Sync — auth loading, scope isolation, reset queue 
     assert.equal(localAfter.errors, serverAfter.errors);
     assert.equal(localAfter.hintsUsed, serverAfter.hintsUsed);
     assert.equal(localAfter.sessionPoints, serverAfter.sessionPoints);
+  });
+
+  it('syncs unfinished active_draft across devices without creating puzzle_attempts rows and clears it on solve', async () => {
+    const puzzle = PUZZLE_DATASET.find((p) => p.id === 'pz-07')!;
+    let session = createPuzzleSession(puzzle);
+    session = advancePuzzleHint(session).session;
+    session = submitPuzzlePlayerMove(session, {from: 'c6', to: 'a8'}).session;
+
+    const draft = createPuzzleAttemptDraft(
+      session,
+      24,
+      '2026-12-13T01:00:00.000Z'
+    )!;
+    const mock = createMockSupabase();
+
+    // Device A saves unfinished draft to cloud
+    const saveRes = await saveCloudActivePuzzleDraft(mock.client, draft);
+    assert.equal(saveRes.ok, true);
+    assert.equal(mock.state.puzzleAttempts.length, 0);
+    assert.equal(mock.state.puzzleStats?.attempted_count, 0);
+
+    // Device B (fresh browser, empty storage) fetches cloud state and resolves draft
+    const deviceBState = await fetchCloudPuzzleState(mock.client, 'user-1');
+    assert.equal(deviceBState.ok, true);
+    if (!deviceBState.ok) return;
+    assert.equal(deviceBState.activeDraft?.puzzleId, 'pz-07');
+    assert.equal(deviceBState.activeDraft?.wrongMoves, 1);
+    assert.equal(deviceBState.activeDraft?.hintsUsed, 1);
+    assert.equal(deviceBState.activeDraft?.elapsedSeconds, 24);
+
+    // Completing the puzzle atomically clears active_draft on the server
+    const attemptPayload = createClientAttemptPayload({
+      userId: 'user-1',
+      puzzle,
+      outcome: 'solved',
+      attemptsCount: 2,
+      wrongMovesCount: 1,
+      hintsUsed: 1,
+      timeSpentSeconds: 35,
+      completedAt: '2026-12-13T01:01:00.000Z',
+    });
+    const commitRes = await recordCloudPuzzleAttempt(mock.client, attemptPayload);
+    assert.equal(commitRes.ok, true);
+    assert.equal(mock.state.puzzleStats?.active_draft, null);
+
+    // Device C with a stale older local draft discards it when cloud shows newer completion
+    const staleLocalDraft = createPuzzleAttemptDraft(
+      session,
+      10,
+      '2026-12-13T00:59:00.000Z'
+    )!;
+    const afterState = await fetchCloudPuzzleState(mock.client, 'user-1');
+    assert.equal(afterState.ok, true);
+    if (!afterState.ok) return;
+    const resolution = resolveCloudAndLocalDraft({
+      localDraft: staleLocalDraft,
+      cloudDraft: afterState.activeDraft,
+      lastResetAt: afterState.lastResetAt,
+      recentAttempts: afterState.recentAttempts,
+      cloudUpdatedAt: afterState.cloudUpdatedAt,
+      hasActiveDraftColumn: afterState.hasActiveDraftColumn,
+    });
+    assert.equal(resolution.resolvedDraft, null);
+    assert.equal(resolution.shouldClearLocal, true);
+  });
+
+  it('blocks cross-device pre-reset offline queue replay and stale drafts using server last_reset_at', async () => {
+    const mock = createMockSupabase();
+    const deviceBStorage = createMemoryStorage();
+
+    // Device B solves offline at T1 and queues the attempt + saves an old draft
+    const oldAttempt = createClientAttemptPayload({
+      userId: 'user-1',
+      puzzle: PUZZLE_DATASET[0],
+      outcome: 'solved',
+      attemptsCount: 1,
+      wrongMovesCount: 0,
+      hintsUsed: 0,
+      timeSpentSeconds: 14,
+      completedAt: '2026-12-13T01:00:00.000Z',
+    });
+    enqueuePendingPuzzleAttempt(oldAttempt, deviceBStorage);
+    const oldDraft = createPuzzleAttemptDraft(
+      advancePuzzleHint(createPuzzleSession(PUZZLE_DATASET[1])).session,
+      12,
+      '2026-12-13T01:00:30.000Z'
+    )!;
+    saveCloudPuzzleDraft('user-1', oldDraft, deviceBStorage);
+
+    // Device A resets stats at T2 > T1
+    const resetRes = await resetCloudPuzzleStats(mock.client, 'user-1');
+    assert.equal(resetRes.ok, true);
+    const resetTimestamp = mock.state.puzzleStats?.last_reset_at;
+    assert.ok(resetTimestamp);
+    const afterResetMs = Date.parse(resetTimestamp!) + 60_000;
+
+    // Even if a pre-reset attempt were sent directly to RPC, server ignores it
+    const directOldAttempt = {
+      ...oldAttempt,
+      completedAt: new Date(Date.parse(resetTimestamp!) - 10_000).toISOString(),
+    };
+    const directRes = await recordCloudPuzzleAttempt(mock.client, directOldAttempt);
+    assert.equal(directRes.ok, true);
+    assert.equal(mock.state.puzzleStats?.solved_count, 0);
+    assert.equal(mock.state.puzzleAttempts.length, 0);
+
+    // Re-seed queue with pre-reset timestamp relative to resetTimestamp
+    const deviceBStorage2 = createMemoryStorage();
+    enqueuePendingPuzzleAttempt(directOldAttempt, deviceBStorage2);
+    saveCloudPuzzleDraft(
+      'user-1',
+      {
+        ...oldDraft,
+        updatedAt: new Date(Date.parse(resetTimestamp!) - 5_000).toISOString(),
+      },
+      deviceBStorage2
+    );
+    // Also enqueue a genuinely new post-reset attempt at T3 > T2
+    const postResetAttempt = createClientAttemptPayload({
+      userId: 'user-1',
+      puzzle: PUZZLE_DATASET[2],
+      outcome: 'solved',
+      attemptsCount: 1,
+      wrongMovesCount: 0,
+      hintsUsed: 0,
+      timeSpentSeconds: 9,
+      completedAt: new Date(afterResetMs).toISOString(),
+    });
+    enqueuePendingPuzzleAttempt(postResetAttempt, deviceBStorage2);
+
+    const flushRes = await flushPendingPuzzleAttempts(
+      mock.client,
+      'user-1',
+      deviceBStorage2
+    );
+    assert.equal(flushRes.droppedPreResetCount, 1);
+    assert.equal(flushRes.flushedCount, 1);
+    assert.equal(flushRes.remainingCount, 0);
+    assert.equal(mock.state.puzzleStats?.solved_count, 1);
+    assert.deepEqual(mock.state.puzzleStats?.solved_ids, [PUZZLE_DATASET[2].id]);
+    assert.equal(loadCloudPuzzleDraft('user-1', deviceBStorage2), null);
   });
 });

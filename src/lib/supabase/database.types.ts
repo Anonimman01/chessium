@@ -156,6 +156,8 @@ export interface Database {
           hints_used: number;
           session_points: number;
           solved_ids: string[];
+          active_draft: Json | null;
+          last_reset_at: string | null;
           updated_at: string;
         };
         Insert: {
@@ -169,6 +171,8 @@ export interface Database {
           hints_used?: number;
           session_points?: number;
           solved_ids?: string[];
+          active_draft?: Json | null;
+          last_reset_at?: string | null;
           updated_at?: string;
         };
         Update: {
@@ -182,6 +186,8 @@ export interface Database {
           hints_used?: number;
           session_points?: number;
           solved_ids?: string[];
+          active_draft?: Json | null;
+          last_reset_at?: string | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -196,6 +202,12 @@ export interface Database {
           candidate_username: string;
         };
         Returns: boolean;
+      };
+      save_active_puzzle_draft: {
+        Args: {
+          p_draft?: Json | null;
+        };
+        Returns: Database['public']['Tables']['puzzle_stats']['Row'];
       };
       record_puzzle_attempt: {
         Args: {
