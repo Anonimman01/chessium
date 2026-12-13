@@ -51,6 +51,7 @@
 
 @layer base {
   :root {
+    color-scheme: dark;
     --bg-canvas: #0c0d10;
     --bg-sidebar: #101216;
     --bg-surface: #14161b;

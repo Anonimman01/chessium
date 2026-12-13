@@ -1019,13 +1019,13 @@ export const AnalysisPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Compact Live Evaluation & Opening Strip */}
+              {/* Live Evaluation & Opening Strip */}
               {showEvalBar && (
-                <div className="px-3.5 py-2.5 border-b border-border-divider bg-sidebar/35 space-y-2 shrink-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
+                <div className="px-3.5 py-3 border-b border-border-divider bg-sidebar/35 space-y-2.5 shrink-0">
+                  <div className="space-y-2">
+                    <div className="flex items-start gap-2.5 min-w-0">
                       <span
-                        className={`px-2 py-0.5 rounded-[5px] text-[12px] font-mono font-bold tabular-nums shrink-0 ${
+                        className={`px-2 py-0.5 rounded-[5px] text-[12px] font-mono font-bold tabular-nums shrink-0 mt-0.5 ${
                           evaluation.scorePawns >= 0
                             ? 'bg-[#f0f2f5] text-[#14161b]'
                             : 'bg-[#2a2926] text-[#f0f2f5] border border-[#3d3b36]'
@@ -1033,7 +1033,14 @@ export const AnalysisPage: React.FC = () => {
                       >
                         {evaluation.evalLabel}
                       </span>
-                      <span className="text-[12.5px] font-medium text-text-primary truncate">
+                      <span
+                        className="text-[13px] font-medium text-text-primary leading-snug line-clamp-2 min-w-0"
+                        title={
+                          activeOpening
+                            ? `${activeOpening.eco} · ${activeOpening.name}`
+                            : undefined
+                        }
+                      >
                         {activeOpening
                           ? `${activeOpening.eco} · ${activeOpening.name}`
                           : session.moves.length === 0
@@ -1042,8 +1049,8 @@ export const AnalysisPage: React.FC = () => {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] bg-elevated border border-border-subtle text-[10.5px] font-mono text-text-muted tabular-nums">
+                    <div className="flex items-center justify-between gap-3 pt-0.5">
+                      <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[6px] bg-elevated border border-border-subtle text-[11px] font-mono text-text-muted tabular-nums">
                         <Cpu className="w-3 h-3 text-accent-text" strokeWidth={1.75} aria-hidden="true" />
                         <span>
                           {engineSource === 'server'
@@ -1059,9 +1066,9 @@ export const AnalysisPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => void runFullGameAnalysis(session.initialFen, session.moves)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] bg-accent-surface hover:bg-accent-surface-hover border border-border-accent text-[11px] font-medium text-accent-text cursor-pointer transition-colors whitespace-nowrap focus-ring"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-accent-surface hover:bg-accent-surface-hover border border-border-accent text-[11.5px] font-medium text-accent-text cursor-pointer transition-colors whitespace-nowrap focus-ring"
                         >
-                          <BarChart2 className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />
+                          <BarChart2 className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                           <span>{gameReport ? 'Повторить' : 'Разбор партии'}</span>
                         </button>
                       )}
@@ -1176,8 +1183,8 @@ export const AnalysisPage: React.FC = () => {
                     )}
 
                   {evaluation.topLines.length > 0 && (
-                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                      <span className="text-[11px] text-text-muted shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-text-muted shrink-0 mr-0.5">
                         {isEvaluatingPosition ? 'Ищет:' : 'Лучшие:'}
                       </span>
                       {evaluation.topLines.map((line, idx) => (
