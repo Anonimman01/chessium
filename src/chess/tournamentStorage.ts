@@ -143,10 +143,18 @@ function dedupeParticipants(
   return out;
 }
 
+export function getTournamentsStorageKey(scopeKey?: string): string {
+  if (!scopeKey || scopeKey === 'guest') {
+    return TOURNAMENTS_STORAGE_KEY;
+  }
+  return `${TOURNAMENTS_STORAGE_KEY}:${scopeKey}`;
+}
+
 export function saveTournaments(
   tournaments: readonly Tournament[],
   nowMs: number = Date.now(),
-  storage: StorageLike | null = getDefaultStorage()
+  storage: StorageLike | null = getDefaultStorage(),
+  scopeKey?: string
 ): boolean {
   if (!storage) return false;
   try {
@@ -168,7 +176,7 @@ export function saveTournaments(
       savedAt: new Date(nowMs).toISOString(),
       tournaments: sanitized,
     };
-    storage.setItem(TOURNAMENTS_STORAGE_KEY, JSON.stringify(payload));
+    storage.setItem(getTournamentsStorageKey(scopeKey), JSON.stringify(payload));
     return true;
   } catch {
     return false;
@@ -176,24 +184,26 @@ export function saveTournaments(
 }
 
 export function clearTournaments(
-  storage: StorageLike | null = getDefaultStorage()
+  storage: StorageLike | null = getDefaultStorage(),
+  scopeKey?: string
 ): void {
   if (!storage) return;
   try {
-    storage.removeItem(TOURNAMENTS_STORAGE_KEY);
+    storage.removeItem(getTournamentsStorageKey(scopeKey));
   } catch {
     // ignore storage errors
   }
 }
 
 export function loadTournaments(
-  storage: StorageLike | null = getDefaultStorage()
+  storage: StorageLike | null = getDefaultStorage(),
+  scopeKey?: string
 ): Tournament[] {
   if (!storage) return [];
 
   let raw: string | null = null;
   try {
-    raw = storage.getItem(TOURNAMENTS_STORAGE_KEY);
+    raw = storage.getItem(getTournamentsStorageKey(scopeKey));
   } catch {
     return [];
   }
@@ -208,7 +218,7 @@ export function loadTournaments(
       !Array.isArray(parsed.tournaments) ||
       !parsed.tournaments.every(isValidTournament)
     ) {
-      clearTournaments(storage);
+      clearTournaments(storage, scopeKey);
       return [];
     }
 
@@ -233,7 +243,7 @@ export function loadTournaments(
 
     return restored;
   } catch {
-    clearTournaments(storage);
+    clearTournaments(storage, scopeKey);
     return [];
   }
 }

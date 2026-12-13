@@ -44,15 +44,11 @@ export const HomePage: React.FC<HomePageProps> = ({
   };
 
   const handleSelectRecentTarget = (target: RecentGameNavigationTarget) => {
-    if (target.kind === 'local_game') {
-      navigate('/analysis?source=local_game');
-      return;
-    }
     if (target.kind === 'saved') {
       navigate(`/analysis?saved=${encodeURIComponent(target.savedId)}`);
       return;
     }
-    navigate(`/analysis?game=${encodeURIComponent(target.game.id)}`);
+    navigate('/analysis');
   };
 
   return (

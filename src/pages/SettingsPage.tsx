@@ -1,7 +1,6 @@
-import React, {useMemo, useState} from 'react';
+import React, {useState} from 'react';
 import {
   ArrowRight,
-  CloudUpload,
   Crown,
   LogIn,
   LogOut,
@@ -10,31 +9,20 @@ import {
 } from 'lucide-react';
 import {Link, useNavigate} from 'react-router-dom';
 import {PageHeader} from '../components/layout';
-import {LocalMigrationDialog} from '../components/profile';
 import {Avatar, Button, Card} from '../components/ui';
 import {useAuth} from '../contexts/AuthContext';
 import {useChessiumSettings, usePlayerProfile} from '../hooks';
-import {shouldPromptLocalMigration} from '../lib/supabase/migrationService';
 
 export const SettingsPage: React.FC = () => {
   const navigate = useNavigate();
   const {settings, syncError, updateSetting} = useChessiumSettings();
   const profile = usePlayerProfile();
-  const {authStatus, user, profile: cloudProfileRow, isConfigured, signOut} =
-    useAuth();
+  const {authStatus, user, isConfigured, signOut} = useAuth();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
-  const [migrationOpen, setMigrationOpen] = useState(false);
-  const [migrationTick, setMigrationTick] = useState(0);
   const {boardTheme, soundEnabled, confirmMove, showLegalMoves} = settings;
 
   const isAuthenticated = authStatus === 'authenticated';
-
-  const migrationCheck = useMemo(() => {
-    if (!isAuthenticated || !cloudProfileRow) return null;
-    void migrationTick;
-    return shouldPromptLocalMigration(cloudProfileRow.id);
-  }, [isAuthenticated, cloudProfileRow, migrationTick]);
 
   const handleSignOut = async () => {
     setSignOutError(null);
@@ -190,7 +178,7 @@ export const SettingsPage: React.FC = () => {
                       ? 'Проверка сессии...'
                       : isAuthenticated
                       ? 'Аккаунт подключён'
-                      : 'Локальный профиль'}
+                      : 'Гостевой профиль'}
                   </div>
                   {isAuthenticated && user?.email && (
                     <div className="text-[11.5px] text-text-muted truncate">
@@ -217,27 +205,6 @@ export const SettingsPage: React.FC = () => {
               </p>
             )}
 
-            {isAuthenticated && cloudProfileRow && migrationCheck?.shouldPrompt && (
-              <div className="rounded-subcard bg-accent-surface/35 border border-border-accent/60 p-3 space-y-2">
-                <div className="text-[12.5px] font-medium text-text-primary">
-                  Обнаружены локальные данные браузера
-                </div>
-                <p className="text-[12px] text-text-secondary">
-                  Вы можете перенести настройки, анализы и статистику задач в свой аккаунт.
-                </p>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => setMigrationOpen(true)}
-                  leftIcon={<CloudUpload className="w-3.5 h-3.5" strokeWidth={1.75} />}
-                >
-                  {migrationCheck.accountStatus === 'failed'
-                    ? 'Повторить перенос'
-                    : 'Перенести в облако'}
-                </Button>
-              </div>
-            )}
-
             {authStatus === 'loading' ? (
               <div className="text-[12.5px] text-text-muted">
                 Загрузка состояния авторизации...
@@ -257,7 +224,7 @@ export const SettingsPage: React.FC = () => {
             ) : isConfigured ? (
               <div className="space-y-3">
                 <p className="text-[12.5px] text-text-secondary leading-relaxed">
-                  Войдите или создайте аккаунт Chessium для сохранения профиля в базе данных. Игра, задачи и анализ доступны и без входа.
+                  Войдите или создайте аккаунт Chessium для сохранения профиля в базе данных. Задачи, анализ и подбор дебютов доступны и без входа.
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
@@ -301,17 +268,6 @@ export const SettingsPage: React.FC = () => {
           </div>
         </Card>
       </div>
-
-      {isAuthenticated && cloudProfileRow && (
-        <LocalMigrationDialog
-          open={migrationOpen}
-          userId={cloudProfileRow.id}
-          cloudProfile={cloudProfileRow}
-          onClose={() => setMigrationOpen(false)}
-          onCompleted={() => setMigrationTick((t) => t + 1)}
-          onDismissed={() => setMigrationTick((t) => t + 1)}
-        />
-      )}
     </div>
   );
 };

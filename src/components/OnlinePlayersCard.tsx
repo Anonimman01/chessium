@@ -1,7 +1,7 @@
 import React from 'react';
 import {ArrowRight, Crown, Users} from 'lucide-react';
 import {OnlinePlayer} from '../utils/dashboardLogic';
-import {Avatar, Badge, Card} from './ui';
+import {Avatar, Card} from './ui';
 
 interface OnlinePlayersCardProps {
   players: OnlinePlayer[];
@@ -22,7 +22,7 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
     <Card
       as="section"
       padding="sm"
-      aria-label="Игроки (демо)"
+      aria-label="Игроки в сети"
       className="flex flex-col justify-between"
     >
       <div>
@@ -34,24 +34,25 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
               В сети
             </h2>
           </div>
-          <Badge variant="default" size="sm">
-            Демо
-          </Badge>
         </div>
 
         {/* Players List */}
         {players.length === 0 ? (
           <div className="py-5 text-center">
             <p className="text-[12.5px] text-text-muted">
-              Игроки по запросу «{searchQuery}» не найдены
+              {searchQuery.trim()
+                ? `Игроки по запросу «${searchQuery}» не найдены`
+                : 'Сейчас нет игроков в сети'}
             </p>
-            <button
-              type="button"
-              onClick={onClearSearch}
-              className="mt-2 min-h-[24px] px-2 py-0.5 inline-flex items-center justify-center text-[12px] font-medium text-accent-text hover:underline cursor-pointer focus-ring rounded-sm touch-target"
-            >
-              Сбросить поиск
-            </button>
+            {searchQuery.trim() && (
+              <button
+                type="button"
+                onClick={onClearSearch}
+                className="mt-2 min-h-[24px] px-2 py-0.5 inline-flex items-center justify-center text-[12px] font-medium text-accent-text hover:underline cursor-pointer focus-ring rounded-sm touch-target"
+              >
+                Сбросить поиск
+              </button>
+            )}
           </div>
         ) : (
           <div className="space-y-1.5">

@@ -77,10 +77,18 @@ function isValidHistoryEntry(value: unknown): value is RatingHistoryEntry {
   );
 }
 
+export function getRatingStorageKey(scopeKey?: string): string {
+  if (!scopeKey || scopeKey === 'guest') {
+    return RATING_STORAGE_KEY;
+  }
+  return `${RATING_STORAGE_KEY}:${scopeKey}`;
+}
+
 export function saveRatingStore(
   data: RatingStoreState,
   nowMs: number = Date.now(),
-  storage: StorageLike | null = getDefaultStorage()
+  storage: StorageLike | null = getDefaultStorage(),
+  scopeKey?: string
 ): boolean {
   if (!storage) return false;
   try {
@@ -89,7 +97,7 @@ export function saveRatingStore(
       savedAt: new Date(nowMs).toISOString(),
       data,
     };
-    storage.setItem(RATING_STORAGE_KEY, JSON.stringify(payload));
+    storage.setItem(getRatingStorageKey(scopeKey), JSON.stringify(payload));
     return true;
   } catch {
     return false;
@@ -97,24 +105,26 @@ export function saveRatingStore(
 }
 
 export function clearRatingStore(
-  storage: StorageLike | null = getDefaultStorage()
+  storage: StorageLike | null = getDefaultStorage(),
+  scopeKey?: string
 ): void {
   if (!storage) return;
   try {
-    storage.removeItem(RATING_STORAGE_KEY);
+    storage.removeItem(getRatingStorageKey(scopeKey));
   } catch {
     // ignore storage errors
   }
 }
 
 export function loadRatingStore(
-  storage: StorageLike | null = getDefaultStorage()
+  storage: StorageLike | null = getDefaultStorage(),
+  scopeKey?: string
 ): RatingStoreState {
   if (!storage) return createEmptyRatingStore();
 
   let raw: string | null = null;
   try {
-    raw = storage.getItem(RATING_STORAGE_KEY);
+    raw = storage.getItem(getRatingStorageKey(scopeKey));
   } catch {
     return createEmptyRatingStore();
   }
@@ -129,7 +139,7 @@ export function loadRatingStore(
       !parsed.data ||
       typeof parsed.data !== 'object'
     ) {
-      clearRatingStore(storage);
+      clearRatingStore(storage, scopeKey);
       return createEmptyRatingStore();
     }
 
@@ -142,14 +152,14 @@ export function loadRatingStore(
       !Array.isArray(d.processedGameIds) ||
       !d.processedGameIds.every((id) => typeof id === 'string')
     ) {
-      clearRatingStore(storage);
+      clearRatingStore(storage, scopeKey);
       return createEmptyRatingStore();
     }
 
     const validatedProfiles: RatingStoreState['profiles'] = {};
     for (const [poolKey, profileVal] of Object.entries(d.profiles)) {
       if (!VALID_POOLS.has(poolKey) || !isValidProfile(profileVal, poolKey)) {
-        clearRatingStore(storage);
+        clearRatingStore(storage, scopeKey);
         return createEmptyRatingStore();
       }
       validatedProfiles[poolKey as RatingPool] = profileVal;
@@ -161,7 +171,7 @@ export function loadRatingStore(
       processedGameIds: [...new Set(d.processedGameIds)],
     };
   } catch {
-    clearRatingStore(storage);
+    clearRatingStore(storage, scopeKey);
     return createEmptyRatingStore();
   }
 }

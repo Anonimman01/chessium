@@ -7,7 +7,7 @@ import {
   ChevronRight,
   LogIn,
   LogOut,
-  Play,
+  Puzzle,
   Search,
   Settings,
   Trophy,
@@ -287,7 +287,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <div className="rounded-subcard bg-elevated border border-border-subtle p-3 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[12.5px] font-semibold text-text-primary">
-                    Локальный режим Chessium
+                    {isAuthenticated ? 'Синхронизация аккаунта' : 'Гостевой режим'}
                   </span>
                   {hasUnreadNotifications && (
                     <span
@@ -297,7 +297,9 @@ export const TopBar: React.FC<TopBarProps> = ({
                   )}
                 </div>
                 <p className="text-[12px] text-text-muted leading-relaxed">
-                  Партии, задачи, турниры и настройки сохраняются локально в браузере. Онлайн-уведомления и приглашения появятся после подключения сервера.
+                  {isAuthenticated
+                    ? 'Профиль, настройки, задачи и сохранённые анализы синхронизируются с вашим аккаунтом. Онлайн-уведомления появятся после подключения матчмейкинга.'
+                    : 'Войдите в аккаунт, чтобы сохранять задачи, профиль, настройки и сохранённые анализы на своих устройствах.'}
                 </p>
               </div>
 
@@ -305,10 +307,10 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => handleNavigate('/play')}
-                  leftIcon={<Play className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                  onClick={() => handleNavigate('/puzzles')}
+                  leftIcon={<Puzzle className="w-3.5 h-3.5 text-accent-text" strokeWidth={1.75} />}
                 >
-                  К игре
+                  Задачи
                 </Button>
                 <Button
                   variant="secondary"
@@ -393,7 +395,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <div className="text-[11px] text-text-muted truncate">
                   {isAuthenticated
                     ? user?.email ?? 'Аккаунт Chessium'
-                    : 'Локальный режим'}
+                    : 'Гостевой профиль'}
                 </div>
               </div>
 

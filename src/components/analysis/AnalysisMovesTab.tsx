@@ -1,5 +1,5 @@
 import React, {useEffect, useMemo, useRef} from 'react';
-import {FileText, GitBranch, Play, Upload, X} from 'lucide-react';
+import {FileText, GitBranch, Upload, X} from 'lucide-react';
 import {
   AnalysisVariation,
   MoveRecord,
@@ -13,14 +13,12 @@ export interface AnalysisMovesTabProps {
   variations: AnalysisVariation[];
   activeVariationId: string | null;
   isCustomFenSource: boolean;
-  hasLocalGameAvailable: boolean;
   onSelectPly: (ply: number) => void;
   onReturnToMainLine: () => void;
   onSelectVariation: (variationId: string) => void;
   onSelectVariationPly: (variationId: string, varPly: number) => void;
   onRemoveVariation?: (variationId: string) => void;
   onOpenImport: () => void;
-  onLoadLocalGame?: () => void;
 }
 
 interface MovePairRow {
@@ -36,14 +34,12 @@ export const AnalysisMovesTab: React.FC<AnalysisMovesTabProps> = ({
   variations,
   activeVariationId,
   isCustomFenSource,
-  hasLocalGameAvailable,
   onSelectPly,
   onReturnToMainLine,
   onSelectVariation,
   onSelectVariationPly,
   onRemoveVariation,
   onOpenImport,
-  onLoadLocalGame,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const activeButtonRef = useRef<HTMLButtonElement>(null);
@@ -124,16 +120,6 @@ export const AnalysisMovesTab: React.FC<AnalysisMovesTabProps> = ({
               >
                 Импорт PGN
               </Button>
-              {hasLocalGameAvailable && onLoadLocalGame && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={onLoadLocalGame}
-                  leftIcon={<Play className="w-3.5 h-3.5" strokeWidth={1.75} />}
-                >
-                  Локальная партия
-                </Button>
-              )}
             </div>
           }
         />

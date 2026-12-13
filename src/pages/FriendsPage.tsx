@@ -1,7 +1,7 @@
 import React, {useState} from 'react';
 import {Crown, Users} from 'lucide-react';
 import {PageHeader} from '../components/layout';
-import {Avatar, Badge, Card, EmptyState, Tabs} from '../components/ui';
+import {Avatar, Card, EmptyState, Tabs} from '../components/ui';
 import {OnlinePlayer} from '../utils/dashboardLogic';
 
 type FriendsTab = 'online' | 'friends' | 'requests';
@@ -13,7 +13,7 @@ interface FriendsPageProps {
 }
 
 const FRIENDS_TABS: Array<{id: FriendsTab; label: string}> = [
-  {id: 'online', label: 'В сети (демо)'},
+  {id: 'online', label: 'В сети'},
   {id: 'friends', label: 'Мои друзья'},
   {id: 'requests', label: 'Заявки'},
 ];
@@ -24,6 +24,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
   onClearSearch,
 }) => {
   const [activeTab, setActiveTab] = useState<FriendsTab>('online');
+  const trimmedSearch = searchQuery.trim();
 
   return (
     <div className="space-y-5">
@@ -43,18 +44,28 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
       {activeTab === 'online' ? (
         <Card as="section" noPadding aria-label="Список игроков" className="px-4 sm:px-5 py-2">
           {players.length === 0 ? (
-            <div className="py-8 text-center">
-              <p className="text-[13.5px] text-text-muted">
-                Игроки по запросу «{searchQuery}» не найдены
-              </p>
-              <button
-                type="button"
-                onClick={onClearSearch}
-                className="touch-target mt-2 text-[12.5px] font-medium text-accent-text hover:underline cursor-pointer focus-ring rounded-sm"
-              >
-                Сбросить поиск
-              </button>
-            </div>
+            trimmedSearch ? (
+              <div className="py-8 text-center">
+                <p className="text-[13.5px] text-text-muted">
+                  Игроки по запросу «{searchQuery}» не найдены
+                </p>
+                <button
+                  type="button"
+                  onClick={onClearSearch}
+                  className="touch-target mt-2 text-[12.5px] font-medium text-accent-text hover:underline cursor-pointer focus-ring rounded-sm"
+                >
+                  Сбросить поиск
+                </button>
+              </div>
+            ) : (
+              <div className="py-6">
+                <EmptyState
+                  icon={<Users className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
+                  title="Сейчас нет игроков в сети"
+                  description="Список игроков в сети и приглашения появятся после подключения онлайн-матчмейкинга."
+                />
+              </div>
+            )
           ) : (
             <div className="divide-y divide-border-divider">
               {players.map((player) => (
@@ -75,8 +86,6 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                       <Crown className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.75} aria-hidden="true" />
                     )}
                   </div>
-
-                  <Badge variant="default">Демо-профиль</Badge>
                 </div>
               ))}
             </div>

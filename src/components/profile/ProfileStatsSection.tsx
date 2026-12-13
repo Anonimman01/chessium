@@ -62,7 +62,7 @@ export const ProfileStatsSection: React.FC<ProfileStatsSectionProps> = ({
           headingAs="h3"
           icon={<Activity className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
           title="Недостаточно данных для статистики"
-          description="В выбранной категории пока нет завершённых рейтинговых партий. Локальные партии без аккаунтов и рейтинга соперника не смешиваются с Elo."
+          description="В выбранной категории пока нет завершённых рейтинговых партий. Рейтинг Elo начнёт учитываться после подключения онлайн-матчмейкинга."
           action={
             <Link to="/rating" className={getButtonClasses({variant: 'secondary', size: 'sm'})}>
               Подробнее о рейтинге

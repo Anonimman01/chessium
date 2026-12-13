@@ -17,19 +17,8 @@ import {
   SETTINGS_STORAGE_KEY,
   type StorageLike,
 } from '../../chess';
-import {translateAuthError} from './authErrors';
 import type {Database, ProfileRow} from './database.types';
-import {
-  fetchCloudSavedAnalyses,
-  upsertCloudSavedAnalysis,
-} from './analysisService';
-import {
-  areChessiumSettingsEqual,
-  saveCloudCachedSettings,
-  saveCloudPreferences,
-  savePreferencesSyncMeta,
-} from './preferencesService';
-import {updateCloudProfile} from './profileService';
+import {areChessiumSettingsEqual} from './preferencesService';
 
 export const MIGRATION_BACKUP_STORAGE_KEY = 'chessium.migration_backup.v1';
 export const MIGRATION_STATE_STORAGE_KEY = 'chessium.migration_state.v1';
@@ -319,271 +308,30 @@ export function shouldPromptLocalMigration(
   const store = loadMigrationStore(storage);
   const accountRecord = store.accounts[userId] ?? null;
 
-  if (!snapshot.hasAnyMigratableData) {
-    return {
-      shouldPrompt: false,
-      claimedByOtherAccount: false,
-      accountStatus: accountRecord?.status ?? null,
-      snapshot,
-    };
-  }
-
-  if (store.claimedByUserId && store.claimedByUserId !== userId) {
-    return {
-      shouldPrompt: false,
-      claimedByOtherAccount: true,
-      accountStatus: accountRecord?.status ?? null,
-      snapshot,
-    };
-  }
-
-  if (
-    accountRecord?.status === 'completed' ||
-    accountRecord?.status === 'dismissed'
-  ) {
-    return {
-      shouldPrompt: false,
-      claimedByOtherAccount: false,
-      accountStatus: accountRecord.status,
-      snapshot,
-    };
-  }
-
   return {
-    shouldPrompt: true,
-    claimedByOtherAccount: false,
+    shouldPrompt: false,
+    claimedByOtherAccount: Boolean(
+      store.claimedByUserId && store.claimedByUserId !== userId
+    ),
     accountStatus: accountRecord?.status ?? null,
     snapshot,
   };
 }
 
-export async function runLocalToCloudMigration(params: {
+export async function runLocalToCloudMigration(_params: {
   client: SupabaseClient<Database>;
   userId: string;
   cloudProfile: ProfileRow;
   options?: MigrationOptions;
   storage?: StorageLike | null;
 }): Promise<MigrationResult> {
-  const {client, userId, cloudProfile} = params;
-  const storage = params.storage ?? getDefaultStorage();
-  const options: Required<MigrationOptions> = {
-    applyLocalProfile: params.options?.applyLocalProfile ?? false,
-    applyLocalSettings: params.options?.applyLocalSettings ?? true,
-    uploadSavedAnalyses: params.options?.uploadSavedAnalyses ?? true,
-    uploadPuzzleStats: params.options?.uploadPuzzleStats ?? true,
-  };
-
-  const store = loadMigrationStore(storage);
-  const existingRecord = store.accounts[userId];
-
-  if (existingRecord?.status === 'completed') {
-    return {
-      ok: true,
-      alreadyMigrated: true,
-      backupCreated: Boolean(loadMigrationBackup(storage)),
-      migratedAnalysesCount: existingRecord.migratedAnalysesCount,
-      migratedPuzzleSolvedCount: existingRecord.migratedPuzzleSolvedCount,
-      migratedPreferences: existingRecord.migratedPreferences,
-      migratedProfile: existingRecord.migratedProfile,
-    };
-  }
-
-  if (store.claimedByUserId && store.claimedByUserId !== userId) {
-    return {
-      ok: false,
-      backupCreated: Boolean(loadMigrationBackup(storage)),
-      migratedAnalysesCount: 0,
-      migratedPuzzleSolvedCount: 0,
-      migratedPreferences: false,
-      migratedProfile: false,
-      error: 'Локальные данные этого браузера уже привязаны к другому аккаунту.',
-    };
-  }
-
-  const snapshot = detectMigratableLocalData(storage);
-  const backupRes = createMigrationBackup(userId, snapshot, storage);
-  if (!backupRes.ok) {
-    return {
-      ok: false,
-      backupCreated: false,
-      migratedAnalysesCount: 0,
-      migratedPuzzleSolvedCount: 0,
-      migratedPreferences: false,
-      migratedProfile: false,
-      error: backupRes.error,
-    };
-  }
-
-  const nowIso = new Date().toISOString();
-  store.accounts[userId] = {
-    status: 'in_progress',
-    updatedAt: nowIso,
-    backupCreatedAt: backupRes.backup.createdAt,
-    verifiedAt: null,
-    lastError: null,
+  return {
+    ok: false,
+    backupCreated: false,
     migratedAnalysesCount: 0,
     migratedPuzzleSolvedCount: 0,
     migratedPreferences: false,
     migratedProfile: false,
+    error: 'Перенос локальных данных в аккаунт отключён.',
   };
-  saveMigrationStore(store, storage);
-
-  let migratedProfile = false;
-  let migratedPreferences = false;
-  let migratedAnalysesCount = 0;
-  let migratedPuzzleSolvedCount = 0;
-
-  try {
-    // 1. Optional profile migration (never blindly overwrites cloud unless opted-in)
-    if (options.applyLocalProfile && snapshot.hasCustomProfile) {
-      const profRes = await updateCloudProfile(client, userId, {
-        username: snapshot.profile.username,
-        displayName: snapshot.profile.displayName,
-        bio: snapshot.profile.bio,
-        avatarUrl: snapshot.profile.avatarUrl,
-      });
-      if (!profRes.ok) {
-        throw new Error(profRes.error ?? 'Не удалось перенести профиль.');
-      }
-      migratedProfile = true;
-    }
-
-    // 2. Preferences migration into profiles.preferences (pass undefined to merge with freshest DB row)
-    if (options.applyLocalSettings && snapshot.hasCustomSettings) {
-      const prefRes = await saveCloudPreferences(
-        client,
-        userId,
-        snapshot.settings,
-        undefined,
-        nowIso
-      );
-      if (!prefRes.ok) {
-        throw new Error(prefRes.error);
-      }
-      saveCloudCachedSettings(userId, snapshot.settings, storage);
-      savePreferencesSyncMeta(
-        {
-          localUpdatedAt: nowIso,
-          pendingUserId: null,
-          pendingSettings: null,
-          lastSyncedAt: nowIso,
-        },
-        storage
-      );
-      migratedPreferences = true;
-    }
-
-    // 3. Saved analyses idempotent upload (matched by client_sync_id)
-    if (options.uploadSavedAnalyses && snapshot.savedAnalyses.length > 0) {
-      for (const entry of snapshot.savedAnalyses) {
-        const upRes = await upsertCloudSavedAnalysis(client, userId, entry);
-        if (!upRes.ok) {
-          throw new Error(upRes.error);
-        }
-        migratedAnalysesCount += 1;
-      }
-
-      // Verify cloud persistence readback
-      const verifyAnalyses = await fetchCloudSavedAnalyses(client, userId);
-      if (!verifyAnalyses.ok) {
-        throw new Error(verifyAnalyses.error);
-      }
-      const cloudIds = new Set(verifyAnalyses.entries.map((e) => e.id));
-      for (const entry of snapshot.savedAnalyses) {
-        if (!cloudIds.has(entry.id)) {
-          throw new Error(
-            'Не удалось подтвердить сохранение всех анализов в облаке.'
-          );
-        }
-      }
-    }
-
-    // 4. Puzzle stats & recent history transactional RPC migration
-    if (options.uploadPuzzleStats && snapshot.hasPuzzleStats) {
-      const attemptsPayload = snapshot.puzzleStats.recentHistory.map((item, idx) => ({
-        clientAttemptId: `migrated-${item.puzzleId}-${Date.parse(item.completedAt) || 0}-${idx}`,
-        puzzleId: item.puzzleId,
-        title: item.title,
-        category: item.category,
-        rating: item.rating,
-        outcome: item.outcome,
-        attempts: item.attempts,
-        hintsUsed: item.hintsUsed,
-        completedAt: item.completedAt,
-      }));
-
-      const {data: rpcStats, error: rpcErr} = await client.rpc(
-        'migrate_local_puzzle_stats',
-        {
-          p_solved_ids: snapshot.puzzleStats.solvedIds,
-          p_correct_solutions: snapshot.puzzleStats.correctSolutions,
-          p_errors: snapshot.puzzleStats.errors,
-          p_current_streak: snapshot.puzzleStats.currentStreak,
-          p_best_streak: snapshot.puzzleStats.bestStreak,
-          p_hints_used: snapshot.puzzleStats.hintsUsed,
-          p_session_points: snapshot.puzzleStats.sessionPoints,
-          p_attempts: attemptsPayload,
-        }
-      );
-
-      if (rpcErr || !rpcStats) {
-        throw new Error(translateAuthError(rpcErr ?? {message: 'RPC failed'}));
-      }
-
-      migratedPuzzleSolvedCount = rpcStats.solved_count;
-    }
-
-    const verifiedAt = new Date().toISOString();
-    store.claimedByUserId = userId;
-    store.accounts[userId] = {
-      status: 'completed',
-      updatedAt: verifiedAt,
-      backupCreatedAt: backupRes.backup.createdAt,
-      verifiedAt,
-      lastError: null,
-      migratedAnalysesCount,
-      migratedPuzzleSolvedCount,
-      migratedPreferences,
-      migratedProfile,
-    };
-    saveMigrationStore(store, storage);
-
-    return {
-      ok: true,
-      alreadyMigrated: false,
-      backupCreated: true,
-      migratedAnalysesCount,
-      migratedPuzzleSolvedCount,
-      migratedPreferences,
-      migratedProfile,
-    };
-  } catch (err) {
-    const message =
-      err instanceof Error
-        ? err.message
-        : translateAuthError(err);
-
-    store.accounts[userId] = {
-      status: 'failed',
-      updatedAt: new Date().toISOString(),
-      backupCreatedAt: backupRes.backup.createdAt,
-      verifiedAt: null,
-      lastError: message,
-      migratedAnalysesCount,
-      migratedPuzzleSolvedCount,
-      migratedPreferences,
-      migratedProfile,
-    };
-    saveMigrationStore(store, storage);
-
-    return {
-      ok: false,
-      backupCreated: true,
-      migratedAnalysesCount,
-      migratedPuzzleSolvedCount,
-      migratedPreferences,
-      migratedProfile,
-      error: message,
-    };
-  }
 }

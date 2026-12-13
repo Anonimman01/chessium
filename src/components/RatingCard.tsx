@@ -2,13 +2,15 @@ import React, {useEffect, useId, useMemo, useState} from 'react';
 import {ArrowDownRight, ArrowRight, ArrowUpRight, TrendingUp} from 'lucide-react';
 import {
   DEFAULT_RATING_CONFIG,
-  RATING_STORAGE_KEY,
   RatingStoreState,
   buildProfileRatingOverview,
   buildProfileStatsSummary,
+  createEmptyRatingStore,
   filterHistoryByPoolAndPeriod,
+  getRatingStorageKey,
   loadRatingStore,
 } from '../chess';
+import {useAuth} from '../contexts/AuthContext';
 import {Avatar, Card} from './ui';
 
 interface RatingCardProps {
@@ -17,18 +19,36 @@ interface RatingCardProps {
 
 export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
   const gradientId = useId();
-  const [store, setStore] = useState<RatingStoreState>(() => loadRatingStore());
+  const {authStatus, user} = useAuth();
+  const isAuthenticated = authStatus === 'authenticated' && Boolean(user);
+  const ratingScopeKey = useMemo(() => {
+    if (authStatus === 'loading' || authStatus === 'error') return null;
+    if (isAuthenticated && user) return `user:${user.id}`;
+    return 'guest';
+  }, [authStatus, isAuthenticated, user]);
+
+  const [store, setStore] = useState<RatingStoreState>(() =>
+    ratingScopeKey ? loadRatingStore(undefined, ratingScopeKey) : createEmptyRatingStore()
+  );
 
   useEffect(() => {
-    const sync = () => setStore(loadRatingStore());
+    setStore(
+      ratingScopeKey ? loadRatingStore(undefined, ratingScopeKey) : createEmptyRatingStore()
+    );
+  }, [ratingScopeKey]);
+
+  useEffect(() => {
+    if (!ratingScopeKey) return;
+    const expectedKey = getRatingStorageKey(ratingScopeKey);
+    const sync = () => setStore(loadRatingStore(undefined, ratingScopeKey));
     const handleStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key === RATING_STORAGE_KEY) {
+      if (event.key === null || event.key === expectedKey) {
         sync();
       }
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, []);
+  }, [ratingScopeKey]);
 
   const overview = useMemo(() => buildProfileRatingOverview(store), [store]);
   const allStats = useMemo(() => buildProfileStatsSummary(store, 'all'), [store]);
@@ -167,7 +187,8 @@ export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
                 Нет рейтинговых партий
               </div>
               <div className="text-[12px] text-text-muted mt-0.5">
-                Старт Elo: {DEFAULT_RATING_CONFIG.initialRating} · Локальный режим
+                Старт Elo: {DEFAULT_RATING_CONFIG.initialRating} ·{' '}
+                {isAuthenticated ? 'Аккаунт Chessium' : 'Гостевой профиль'}
               </div>
             </div>
           )}

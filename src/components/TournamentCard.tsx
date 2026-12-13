@@ -1,22 +1,21 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {ArrowRight, Check, Clock, Trophy, Users} from 'lucide-react';
 import {
-  TOURNAMENTS_STORAGE_KEY,
   TOURNAMENTS_UPDATED_EVENT,
   TOURNAMENT_STATUS_META,
   Tournament,
   getTournamentFormatMeta,
+  getTournamentsStorageKey,
   loadTournaments,
   registerParticipant,
   saveTournaments,
   unregisterParticipant,
 } from '../chess';
+import {useAuth} from '../contexts/AuthContext';
 import {usePlayerProfile} from '../hooks';
 import {formatParticipantCount} from '../utils/dashboardLogic';
 import {KnightSilhouetteIcon} from './Icons';
 import {Badge, Button, Card} from './ui';
-
-const LOCAL_PLAYER_ID = 'local-player';
 
 interface TournamentCardProps {
   onOpenTournaments: () => void;
@@ -37,15 +36,32 @@ function selectFeaturedTournament(
 export const TournamentCard: React.FC<TournamentCardProps> = ({
   onOpenTournaments,
 }) => {
+  const {authStatus, user} = useAuth();
+  const isAuthenticated = authStatus === 'authenticated' && Boolean(user);
+  const tournamentScopeKey = useMemo(() => {
+    if (authStatus === 'loading' || authStatus === 'error') return null;
+    if (isAuthenticated && user) return `user:${user.id}`;
+    return 'guest';
+  }, [authStatus, isAuthenticated, user]);
+  const currentPlayerId = user?.id ?? 'guest';
+
   const [tournaments, setTournaments] = useState<Tournament[]>(() =>
-    loadTournaments()
+    tournamentScopeKey ? loadTournaments(undefined, tournamentScopeKey) : []
   );
   const profile = usePlayerProfile();
 
   useEffect(() => {
-    const sync = () => setTournaments(loadTournaments());
+    setTournaments(
+      tournamentScopeKey ? loadTournaments(undefined, tournamentScopeKey) : []
+    );
+  }, [tournamentScopeKey]);
+
+  useEffect(() => {
+    if (!tournamentScopeKey) return;
+    const expectedKey = getTournamentsStorageKey(tournamentScopeKey);
+    const sync = () => setTournaments(loadTournaments(undefined, tournamentScopeKey));
     const handleStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key === TOURNAMENTS_STORAGE_KEY) {
+      if (event.key === null || event.key === expectedKey) {
         sync();
       }
     };
@@ -55,7 +71,7 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
       window.removeEventListener(TOURNAMENTS_UPDATED_EVENT, sync);
       window.removeEventListener('storage', handleStorage);
     };
-  }, []);
+  }, [tournamentScopeKey]);
 
   const featured = useMemo(
     () => selectFeaturedTournament(tournaments),
@@ -67,7 +83,7 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
       <Card
         as="section"
         padding="sm"
-        aria-label="Локальные турниры"
+        aria-label="Турниры"
         className="relative overflow-hidden flex flex-col justify-between"
       >
         <div
@@ -84,7 +100,7 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
           </div>
 
           <h2 className="mt-1.5 text-[16px] font-semibold text-text-primary tracking-[-0.015em] leading-snug">
-            Нет локальных турниров
+            Нет активных турниров
           </h2>
 
           <p className="mt-2 text-[12.5px] text-text-muted leading-relaxed">
@@ -108,17 +124,18 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
 
   const statusMeta = TOURNAMENT_STATUS_META[featured.status];
   const formatMeta = getTournamentFormatMeta(featured.format);
-  const isJoined = featured.participants.some((p) => p.id === LOCAL_PLAYER_ID);
+  const isJoined = featured.participants.some((p) => p.id === currentPlayerId);
   const canJoinOrLeave =
     featured.status === 'registration' &&
     featured.allowRegistration &&
     (isJoined || featured.participants.length < featured.maxParticipants);
 
   const handleToggleJoin = () => {
+    if (!tournamentScopeKey) return;
     const res = isJoined
-      ? unregisterParticipant(featured, LOCAL_PLAYER_ID)
+      ? unregisterParticipant(featured, currentPlayerId)
       : registerParticipant(featured, {
-          id: LOCAL_PLAYER_ID,
+          id: currentPlayerId,
           username: profile.username,
           displayName: profile.displayName,
           avatarUrl: profile.avatarUrl,
@@ -129,7 +146,7 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
     const next = tournaments.map((t) =>
       t.id === featured.id ? res.tournament : t
     );
-    if (saveTournaments(next)) {
+    if (saveTournaments(next, Date.now(), undefined, tournamentScopeKey)) {
       setTournaments(next);
       window.dispatchEvent(new Event(TOURNAMENTS_UPDATED_EVENT));
     }
@@ -156,7 +173,7 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
           <div className="flex items-center gap-1.5 min-w-0">
             <Trophy className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <span className="text-[12px] font-medium text-gold truncate">
-              Локальный турнир
+              Турнир
             </span>
           </div>
           <Badge variant={statusMeta.badgeVariant} size="sm">

@@ -4,5 +4,4 @@ export * from './ProfileStatsSection';
 export * from './ProfileRecentGames';
 export * from './ProfileAchievements';
 export * from './EditProfileDialog';
-export * from './LocalMigrationDialog';
 

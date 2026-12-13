@@ -65,7 +65,7 @@ export const ProfileRecentGames: React.FC<ProfileRecentGamesProps> = ({
           headingAs="h3"
           icon={<History className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
           title="История партий пока пуста"
-          description="Здесь будут отображаться завершённые рейтинговые партии. Архив локальных партий станет доступен после подключения сервера."
+          description="Здесь будут отображаться завершённые рейтинговые онлайн-партии после подключения игрового сервера."
           action={
             <Link to="/play" className={getButtonClasses({variant: 'secondary', size: 'sm'})}>
               Перейти к игре
@@ -107,7 +107,7 @@ export const ProfileRecentGames: React.FC<ProfileRecentGamesProps> = ({
                     </td>
                     <td
                       className="py-3 px-3 text-text-muted font-mono"
-                      title="Цвет фигур не фиксируется в локальной истории Elo"
+                      title="Цвет фигур не фиксируется в истории Elo"
                     >
                       —
                     </td>

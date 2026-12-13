@@ -1,15 +1,13 @@
 import React from 'react';
-import {ChevronRight, History, SlidersHorizontal, Upload} from 'lucide-react';
+import {ChevronRight, History, SlidersHorizontal} from 'lucide-react';
 
 export interface AnalysisHubMenuProps {
   savedCount: number;
-  hasLocalGame: boolean;
   hasPreviousSession: boolean;
   hasActiveMoves: boolean;
   onSelectSetup: () => void;
   onSelectNewAnalysis: () => void;
   onOpenImportPgn: () => void;
-  onLoadLocalGame: () => void;
   onSelectDatabase: () => void;
   onSelectSavedAnalyses: () => void;
   onSelectPositionTools: () => void;
@@ -72,13 +70,11 @@ const SavedClipboardIcon: React.FC = () => (
 
 export const AnalysisHubMenu: React.FC<AnalysisHubMenuProps> = ({
   savedCount,
-  hasLocalGame,
   hasPreviousSession,
   hasActiveMoves,
   onSelectSetup,
   onSelectNewAnalysis,
   onOpenImportPgn,
-  onLoadLocalGame,
   onSelectDatabase,
   onSelectSavedAnalyses,
   onSelectPositionTools,
@@ -103,9 +99,7 @@ export const AnalysisHubMenu: React.FC<AnalysisHubMenuProps> = ({
     {
       id: 'import',
       title: 'Импорт PGN и партии',
-      description: hasLocalGame
-        ? 'Загрузи PGN или недавнюю партию из раздела «Играть»'
-        : 'Загрузи файл PGN или вставь нотацию партии',
+      description: 'Загрузи файл PGN или вставь нотацию партии',
       icon: <CollectionsBoardIcon />,
       onClick: onOpenImportPgn,
     },
@@ -128,7 +122,7 @@ export const AnalysisHubMenu: React.FC<AnalysisHubMenuProps> = ({
     },
   ];
 
-  const canLoadPrevious = hasPreviousSession || hasLocalGame;
+  const canLoadPrevious = hasPreviousSession;
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
@@ -193,24 +187,6 @@ export const AnalysisHubMenu: React.FC<AnalysisHubMenuProps> = ({
             />
           </button>
         ))}
-
-        {hasLocalGame && (
-          <button
-            type="button"
-            onClick={onLoadLocalGame}
-            className="w-full text-left rounded-subcard bg-accent-surface/60 hover:bg-accent-surface border border-border-accent px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer focus-ring"
-          >
-            <div className="min-w-0">
-              <div className="text-[13px] font-semibold text-accent-text">
-                Последняя партия из «Играть»
-              </div>
-              <div className="text-[11.5px] text-text-secondary">
-                Открыть локальную партию в режиме анализа
-              </div>
-            </div>
-            <Upload className="w-4 h-4 text-accent-text shrink-0" strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        )}
       </div>
 
       {/* Bottom Footer matching Chess.com "Загрузить предыдущий" */}

@@ -77,118 +77,18 @@ export const TIME_CONTROLS: TimeControlOption[] = [
   {id: 'classical', time: '15+10', label: 'Classical'},
 ];
 
-export const ONLINE_PLAYERS: OnlinePlayer[] = [
-  {
-    id: 'chessmaster',
-    name: 'ChessMaster',
-    avatarUrl: 'knight-emblem',
-    isCrown: true,
-    isOnline: true,
-  },
-  {
-    id: 'knightrider',
-    name: 'KnightRider',
-    avatarUrl: '/assets/chessium/avatar-knightrider.png',
-    isOnline: true,
-  },
-  {
-    id: 'matein1',
-    name: 'MateIn1',
-    avatarUrl: 'knight-emblem',
-    isOnline: true,
-  },
-  {
-    id: 'rookmaster',
-    name: 'RookMaster',
-    avatarUrl: '/assets/chessium/avatar-rookmaster.png',
-    isOnline: true,
-  },
-  {
-    id: 'queendream',
-    name: 'QueenDream',
-    avatarUrl: '/assets/chessium/avatar-queendream.png',
-    isOnline: true,
-  },
-];
+export const ONLINE_PLAYERS: OnlinePlayer[] = [];
 
-export const RECENT_GAMES: RecentGame[] = [
-  {
-    id: 'g1',
-    whiteName: 'ChessPlayer',
-    whiteAvatarUrl: 'knight-emblem',
-    blackName: 'KnightRider',
-    blackAvatarUrl: '/assets/chessium/avatar-knightrider.png',
-    score: '1 - 0',
-    outcome: 'win',
-    timeAgo: 'Демо-партия',
-    pgn: `[Event "Демо-партия Chessium"]
-[Site "Chessium"]
-[Date "2026.12.11"]
-[White "ChessPlayer"]
-[Black "KnightRider"]
-[Result "1-0"]
-[TimeControl "180+0"]
-
-1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 5. Nxe5 Bxd1 6. Bxf7+ Ke7 7. Nd5# 1-0`,
-  },
-  {
-    id: 'g2',
-    whiteName: 'MateIn1',
-    whiteAvatarUrl: 'knight-emblem',
-    blackName: 'ChessPlayer',
-    blackAvatarUrl: 'knight-emblem',
-    score: '0 - 1',
-    outcome: 'loss',
-    timeAgo: 'Демо-партия',
-    pgn: `[Event "Демо-партия Chessium"]
-[Site "Chessium"]
-[Date "2026.12.11"]
-[White "MateIn1"]
-[Black "ChessPlayer"]
-[Result "0-1"]
-[TimeControl "300+0"]
-
-1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5 Qg5 5. Nxf7 Qxg2 6. Rf1 Qxe4+ 7. Be2 Nf3# 0-1`,
-  },
-  {
-    id: 'g3',
-    whiteName: 'ChessPlayer',
-    whiteAvatarUrl: 'knight-emblem',
-    blackName: 'QueenDream',
-    blackAvatarUrl: '/assets/chessium/avatar-queendream.png',
-    score: '½ - ½',
-    outcome: 'draw',
-    timeAgo: 'Демо-партия',
-    pgn: `[Event "Демо-партия Chessium"]
-[Site "Chessium"]
-[Date "2026.12.11"]
-[White "ChessPlayer"]
-[Black "QueenDream"]
-[Result "1/2-1/2"]
-[TimeControl "600+0"]
-
-1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. O-O Nxe4 5. d4 Nd6 6. Bxc6 dxc6 7. dxe5 Nf5 8. Qxd8+ Kxd8 1/2-1/2`,
-  },
-];
-
-export const RATING_CURVE: RatingPoint[] = [
-  {x: 0, y: 78, value: 1212},
-  {x: 16, y: 74, value: 1219},
-  {x: 34, y: 58, value: 1244},
-  {x: 49, y: 63, value: 1236},
-  {x: 68, y: 40, value: 1265},
-  {x: 84, y: 40, value: 1266},
-  {x: 100, y: 20, value: 1287},
-];
+export const RECENT_GAMES: RecentGame[] = [];
 
 export const HERO_SLIDES: HeroSlide[] = [
   {
     id: 0,
-    titleTop: 'Локальные партии',
+    titleTop: 'Играйте в шахматы',
     titleBrand: 'Chessium',
     titleSuffix: '',
-    subtitle: 'Играйте за одной доской с часами, историей ходов и автосохранением.',
-    primaryLabel: 'Начать игру',
+    subtitle: 'Онлайн-матчи с рейтингом и историей ходов появятся после подключения игрового сервера.',
+    primaryLabel: 'К разделу игры',
     primaryTarget: 'play',
     secondaryLabel: 'Задачи',
     secondaryTarget: 'puzzles',
@@ -201,8 +101,8 @@ export const HERO_SLIDES: HeroSlide[] = [
     subtitle: 'Решайте комбинации и матовые атаки с подсказками и статистикой.',
     primaryLabel: 'Решать задачи',
     primaryTarget: 'puzzles',
-    secondaryLabel: 'Быстрая партия',
-    secondaryTarget: 'play',
+    secondaryLabel: 'Анализ',
+    secondaryTarget: 'analysis',
   },
   {
     id: 2,

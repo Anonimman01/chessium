@@ -2,17 +2,13 @@ import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {AlertCircle} from 'lucide-react';
 import {useSearchParams} from 'react-router-dom';
 import {
-  PROFILE_STORAGE_KEY,
-  PROFILE_UPDATED_EVENT,
-  PlayerProfile,
-  TOURNAMENTS_STORAGE_KEY,
   TOURNAMENTS_UPDATED_EVENT,
   Tournament,
   TournamentFilterFormat,
   TournamentFilterStatus,
   cancelTournament,
   filterTournaments,
-  loadPlayerProfile,
+  getTournamentsStorageKey,
   loadTournaments,
   registerParticipant,
   saveTournaments,
@@ -27,13 +23,24 @@ import {
   TournamentFilters,
   TournamentHeader,
 } from '../components/tournaments';
-
-const LOCAL_PLAYER_ID = 'local-player';
+import {useAuth} from '../contexts/AuthContext';
+import {usePlayerProfile} from '../hooks';
 
 export const TournamentsPage: React.FC = () => {
+  const {authStatus, user} = useAuth();
+  const isAuthenticated = authStatus === 'authenticated' && Boolean(user);
+  const tournamentScopeKey = useMemo(() => {
+    if (authStatus === 'loading' || authStatus === 'error') return null;
+    if (isAuthenticated && user) return `user:${user.id}`;
+    return 'guest';
+  }, [authStatus, isAuthenticated, user]);
+  const currentPlayerId = user?.id ?? 'guest';
+
   const [searchParams, setSearchParams] = useSearchParams();
-  const [tournaments, setTournaments] = useState<Tournament[]>(() => loadTournaments());
-  const [profile, setProfile] = useState<PlayerProfile>(() => loadPlayerProfile());
+  const [tournaments, setTournaments] = useState<Tournament[]>(() =>
+    tournamentScopeKey ? loadTournaments(undefined, tournamentScopeKey) : []
+  );
+  const profile = usePlayerProfile();
   const [statusFilter, setStatusFilter] = useState<TournamentFilterStatus>('all');
   const [formatFilter, setFormatFilter] = useState<TournamentFilterFormat>('all');
   const selectedId = searchParams.get('id');
@@ -48,41 +55,45 @@ export const TournamentsPage: React.FC = () => {
   }, [selectedId]);
 
   useEffect(() => {
+    setTournaments(
+      tournamentScopeKey ? loadTournaments(undefined, tournamentScopeKey) : []
+    );
+  }, [tournamentScopeKey]);
+
+  useEffect(() => {
+    if (!tournamentScopeKey) return;
+    const expectedKey = getTournamentsStorageKey(tournamentScopeKey);
     const syncTournaments = () => {
-      setTournaments(loadTournaments());
-    };
-    const syncProfile = () => {
-      setProfile(loadPlayerProfile());
+      setTournaments(loadTournaments(undefined, tournamentScopeKey));
     };
     const handleStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key === TOURNAMENTS_STORAGE_KEY) {
+      if (event.key === null || event.key === expectedKey) {
         syncTournaments();
-      }
-      if (event.key === null || event.key === PROFILE_STORAGE_KEY) {
-        syncProfile();
       }
     };
 
     window.addEventListener('storage', handleStorage);
     window.addEventListener(TOURNAMENTS_UPDATED_EVENT, syncTournaments);
-    window.addEventListener(PROFILE_UPDATED_EVENT, syncProfile);
     return () => {
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener(TOURNAMENTS_UPDATED_EVENT, syncTournaments);
-      window.removeEventListener(PROFILE_UPDATED_EVENT, syncProfile);
     };
-  }, []);
+  }, [tournamentScopeKey]);
 
-  const persistTournaments = useCallback((next: Tournament[]): boolean => {
-    const ok = saveTournaments(next);
-    if (!ok) {
-      return false;
-    }
-    setTournaments(next);
-    setGlobalError(null);
-    window.dispatchEvent(new Event(TOURNAMENTS_UPDATED_EVENT));
-    return true;
-  }, []);
+  const persistTournaments = useCallback(
+    (next: Tournament[]): boolean => {
+      if (!tournamentScopeKey) return false;
+      const ok = saveTournaments(next, Date.now(), undefined, tournamentScopeKey);
+      if (!ok) {
+        return false;
+      }
+      setTournaments(next);
+      setGlobalError(null);
+      window.dispatchEvent(new Event(TOURNAMENTS_UPDATED_EVENT));
+      return true;
+    },
+    [tournamentScopeKey]
+  );
 
   const statusCounts = useMemo<Record<TournamentFilterStatus, number>>(() => {
     const byFormat =
@@ -98,16 +109,16 @@ export const TournamentsPage: React.FC = () => {
       completed: byFormat.filter((t) => t.status === 'completed').length,
       mine: byFormat.filter(
         (t) =>
-          t.createdBy === LOCAL_PLAYER_ID ||
-          t.participants.some((p) => p.id === LOCAL_PLAYER_ID)
+          t.createdBy === currentPlayerId ||
+          t.participants.some((p) => p.id === currentPlayerId)
       ).length,
     };
-  }, [tournaments, formatFilter]);
+  }, [tournaments, formatFilter, currentPlayerId]);
 
   const filteredTournaments = useMemo(
     () =>
-      filterTournaments(tournaments, statusFilter, formatFilter, LOCAL_PLAYER_ID),
-    [tournaments, statusFilter, formatFilter]
+      filterTournaments(tournaments, statusFilter, formatFilter, currentPlayerId),
+    [tournaments, statusFilter, formatFilter, currentPlayerId]
   );
 
   const selectedTournament = useMemo(
@@ -180,18 +191,18 @@ export const TournamentsPage: React.FC = () => {
     updateSelectedTournament(
       (current) =>
         registerParticipant(current, {
-          id: LOCAL_PLAYER_ID,
+          id: currentPlayerId,
           username: profile.username,
           displayName: profile.displayName,
           avatarUrl: profile.avatarUrl,
         }),
-      'Вы зарегистрированы в этом локальном турнире.'
+      'Вы зарегистрированы в турнире.'
     );
   };
 
   const handleUnregister = () => {
     updateSelectedTournament(
-      (current) => unregisterParticipant(current, LOCAL_PLAYER_ID),
+      (current) => unregisterParticipant(current, currentPlayerId),
       'Регистрация отменена.'
     );
   };
@@ -220,7 +231,7 @@ export const TournamentsPage: React.FC = () => {
       {selectedTournament ? (
         <TournamentDetails
           tournament={selectedTournament}
-          currentUserId={LOCAL_PLAYER_ID}
+          currentUserId={currentPlayerId}
           actionError={actionError}
           actionNotice={actionNotice}
           onBack={handleBackToList}
@@ -270,7 +281,7 @@ export const TournamentsPage: React.FC = () => {
                   key={tournament.id}
                   tournament={tournament}
                   isRegistered={tournament.participants.some(
-                    (p) => p.id === LOCAL_PLAYER_ID
+                    (p) => p.id === currentPlayerId
                   )}
                   onSelect={handleSelectTournament}
                 />
@@ -282,7 +293,7 @@ export const TournamentsPage: React.FC = () => {
 
       <CreateTournamentDialog
         open={createOpen}
-        creatorId={LOCAL_PLAYER_ID}
+        creatorId={currentPlayerId}
         onClose={() => setCreateOpen(false)}
         onCreate={handleCreateTournament}
       />

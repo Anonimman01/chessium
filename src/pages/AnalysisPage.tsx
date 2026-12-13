@@ -21,10 +21,10 @@ import {
 } from 'lucide-react';
 import {useSearchParams} from 'react-router-dom';
 import {
+  ANALYSIS_UPDATED_EVENT,
   AnalysisSessionState,
   BoardOrientation,
   BoardPiece,
-  ChessGameState,
   DatabaseGameEntry,
   PieceColor,
   STANDARD_INITIAL_FEN,
@@ -32,7 +32,6 @@ import {
   applyAnalysisBoardMove,
   buildEngineSlotPlaceholder,
   buildPgnExportFilename,
-  createAnalysisFromLocalGame,
   createEmptyAnalysisState,
   deleteSavedAnalysis,
   detectOpeningFromMoves,
@@ -51,7 +50,6 @@ import {
   listSavedAnalyses,
   loadFenForAnalysis,
   loadLastAnalysisSession,
-  loadSavedLocalGame,
   parseFenPosition,
   removeAnalysisVariation,
   resolveAnalysisKeyboardAction,
@@ -91,7 +89,6 @@ import {
   upsertCloudSavedAnalysis,
 } from '../lib/supabase/analysisService';
 import {supabase} from '../lib/supabase/client';
-import {RECENT_GAMES} from '../utils/dashboardLogic';
 
 type AnalysisPanelTab = 'moves' | 'info' | 'position';
 type AnalysisPanelView = 'menu' | 'workspace' | 'setup' | 'database' | 'saved';
@@ -127,42 +124,39 @@ const PlayerSilhouetteAvatar: React.FC<{color: PieceColor}> = ({color}) => {
 };
 
 interface ResolvedAnalysisEntry {
-  savedLocalMatch: ChessGameState | null;
   previousSession: AnalysisSessionState | null;
   savedAnalyses: SavedAnalysisEntry[];
   session: AnalysisSessionState;
   panelView: AnalysisPanelView;
 }
 
-function resolveAnalysisFromUrl(searchParams: URLSearchParams): ResolvedAnalysisEntry {
-  const savedLocalResult = loadSavedLocalGame();
-  const savedLocalMatch =
-    savedLocalResult.ok && savedLocalResult.data.game.moves.length > 0
-      ? savedLocalResult.data.game
-      : null;
-  const savedAnalyses = listSavedAnalyses();
-  const previousSession = loadLastAnalysisSession();
-
-  const sourceParam = searchParams.get('source');
-  const savedParam = searchParams.get('saved');
-  const gameParam = searchParams.get('game');
-  const hasExplicitParam = Boolean(sourceParam || savedParam || gameParam);
-
-  if (sourceParam === 'local_game' && savedLocalMatch) {
+function resolveAnalysisFromUrl(
+  searchParams: URLSearchParams,
+  scopeKey: string | null
+): ResolvedAnalysisEntry {
+  if (!scopeKey) {
     return {
-      savedLocalMatch,
-      previousSession,
-      savedAnalyses,
-      session: createAnalysisFromLocalGame(savedLocalMatch),
-      panelView: 'workspace',
+      previousSession: null,
+      savedAnalyses: [],
+      session: createEmptyAnalysisState(),
+      panelView: 'menu',
     };
   }
+
+  const savedAnalyses =
+    scopeKey === 'guest'
+      ? listSavedAnalyses()
+      : mergeSavedAnalysesLists(
+          loadCloudAnalysesCache(scopeKey.slice('user:'.length)),
+          loadAnalysisSyncQueue(scopeKey.slice('user:'.length))
+        );
+  const previousSession = loadLastAnalysisSession(scopeKey);
+  const savedParam = searchParams.get('saved');
 
   if (savedParam) {
     const savedEntry = savedAnalyses.find((entry) => entry.id === savedParam);
     if (savedEntry) {
       return {
-        savedLocalMatch,
         previousSession,
         savedAnalyses,
         session: savedEntry.session,
@@ -171,59 +165,7 @@ function resolveAnalysisFromUrl(searchParams: URLSearchParams): ResolvedAnalysis
     }
   }
 
-  if (gameParam) {
-    const linkedGame = RECENT_GAMES.find((g) => g.id === gameParam) ?? null;
-    if (linkedGame) {
-      const imported = importPgnForAnalysis(linkedGame.pgn);
-      if (imported.ok) {
-        return {
-          savedLocalMatch,
-          previousSession,
-          savedAnalyses,
-          session: {
-            ...imported.state,
-            source: 'linked_record',
-            metadata: {
-              ...imported.state.metadata,
-              sourceLabel: 'Демо-партия',
-            },
-          },
-          panelView: 'workspace',
-        };
-      }
-
-      return {
-        savedLocalMatch,
-        previousSession,
-        savedAnalyses,
-        session: createEmptyAnalysisState({
-          source: 'linked_record',
-          metadata: {
-            white: linkedGame.whiteName,
-            black: linkedGame.blackName,
-            result: linkedGame.score,
-            date: linkedGame.timeAgo,
-            timeControl: 'Не указан',
-            sourceLabel: 'Демо-партия',
-          },
-        }),
-        panelView: 'workspace',
-      };
-    }
-  }
-
-  if (hasExplicitParam && previousSession) {
-    return {
-      savedLocalMatch,
-      previousSession,
-      savedAnalyses,
-      session: previousSession,
-      panelView: 'workspace',
-    };
-  }
-
   return {
-    savedLocalMatch,
     previousSession,
     savedAnalyses,
     session: createEmptyAnalysisState(),
@@ -237,28 +179,25 @@ export const AnalysisPage: React.FC = () => {
   const isAuthenticated =
     authStatus === 'authenticated' && Boolean(user) && Boolean(supabase);
 
+  const analysisScopeKey = useMemo(() => {
+    if (authStatus === 'loading' || authStatus === 'error') return null;
+    if (authStatus === 'authenticated' && user) return `user:${user.id}`;
+    return 'guest';
+  }, [authStatus, user]);
+
   const [searchParams] = useSearchParams();
   const searchKey = searchParams.toString();
 
   const [initialResolved] = useState<ResolvedAnalysisEntry>(() =>
-    resolveAnalysisFromUrl(searchParams)
+    resolveAnalysisFromUrl(searchParams, analysisScopeKey)
   );
 
-  const [savedLocalMatch, setSavedLocalMatch] = useState<ChessGameState | null>(
-    initialResolved.savedLocalMatch
-  );
   const [previousSession, setPreviousSession] = useState<AnalysisSessionState | null>(
     initialResolved.previousSession
   );
-  const [savedAnalyses, setSavedAnalyses] = useState<SavedAnalysisEntry[]>(() => {
-    if (authStatus === 'authenticated' && user) {
-      return mergeSavedAnalysesLists(
-        loadCloudAnalysesCache(user.id),
-        loadAnalysisSyncQueue(user.id)
-      );
-    }
-    return initialResolved.savedAnalyses;
-  });
+  const [savedAnalyses, setSavedAnalyses] = useState<SavedAnalysisEntry[]>(
+    initialResolved.savedAnalyses
+  );
   const [session, setSession] = useState<AnalysisSessionState>(initialResolved.session);
   const [panelView, setPanelView] = useState<AnalysisPanelView>(initialResolved.panelView);
   const [activeTab, setActiveTab] = useState<AnalysisPanelTab>('moves');
@@ -267,17 +206,21 @@ export const AnalysisPage: React.FC = () => {
   );
   const [analysisSyncError, setAnalysisSyncError] = useState<string | null>(null);
   const isInitialMountRef = useRef(true);
+  const prevScopeKeyRef = useRef<string | null>(analysisScopeKey);
   const cloudSyncSeqRef = useRef(0);
   const cloudMutationChainRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
+    const scopeChanged = prevScopeKeyRef.current !== analysisScopeKey;
+    prevScopeKeyRef.current = analysisScopeKey;
+
     if (isInitialMountRef.current) {
       isInitialMountRef.current = false;
-      return;
+      if (!scopeChanged) return;
     }
+
     const params = new URLSearchParams(searchKey);
-    const next = resolveAnalysisFromUrl(params);
-    setSavedLocalMatch(next.savedLocalMatch);
+    const next = resolveAnalysisFromUrl(params, analysisScopeKey);
     setPreviousSession(next.previousSession);
     if (!isAuthenticated) {
       setSavedAnalyses(next.savedAnalyses);
@@ -286,10 +229,15 @@ export const AnalysisPage: React.FC = () => {
     setPanelView(next.panelView);
     setActiveTab('moves');
     setActiveSavedId(params.get('saved'));
-  }, [searchKey, isAuthenticated]);
+  }, [searchKey, analysisScopeKey, isAuthenticated]);
 
-  // Sync saved analyses with Supabase for authenticated users without overwriting guest localStorage
+  // Sync saved analyses with Supabase for authenticated users without touching guest localStorage
   useEffect(() => {
+    if (authStatus === 'loading' || authStatus === 'error') {
+      setSavedAnalyses([]);
+      setAnalysisSyncError(null);
+      return;
+    }
     if (!isAuthenticated || !user || !supabase) {
       setSavedAnalyses(listSavedAnalyses());
       setAnalysisSyncError(null);
@@ -319,6 +267,7 @@ export const AnalysisPage: React.FC = () => {
         );
         setSavedAnalyses(merged);
         saveCloudAnalysesCache(userId, merged);
+        window.dispatchEvent(new Event(ANALYSIS_UPDATED_EVENT));
         setAnalysisSyncError(flushRes.lastError ?? null);
 
         const requestedSavedId = new URLSearchParams(searchKey).get('saved');
@@ -348,7 +297,7 @@ export const AnalysisPage: React.FC = () => {
     };
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
-  }, [isAuthenticated, user, searchKey]);
+  }, [authStatus, isAuthenticated, user, searchKey]);
 
   const [orientation, setOrientation] = useState<BoardOrientation>('w');
   const [showEvalBar, setShowEvalBar] = useState(true);
@@ -409,13 +358,14 @@ export const AnalysisPage: React.FC = () => {
     return detectOpeningFromMoves(session.moves, session.currentPly);
   }, [session.moves, session.currentPly, activeVariation]);
 
-  // Persist last active analysis session automatically
+  // Persist last active analysis session automatically within active auth scope
   useEffect(() => {
+    if (!analysisScopeKey) return;
     if (session.moves.length > 0 || session.variations.length > 0 || session.source !== 'empty') {
-      saveLastAnalysisSession(session);
+      saveLastAnalysisSession(session, analysisScopeKey);
       setPreviousSession(session);
     }
-  }, [session]);
+  }, [session, analysisScopeKey]);
 
   // Keyboard navigation: ArrowLeft / ArrowRight / Home / End
   useEffect(() => {
@@ -566,14 +516,6 @@ export const AnalysisPage: React.FC = () => {
     []
   );
 
-  const handleLoadLocalGame = useCallback(() => {
-    if (!savedLocalMatch) return;
-    setSession(createAnalysisFromLocalGame(savedLocalMatch));
-    setActiveSavedId(null);
-    setPanelView('workspace');
-    setActiveTab('moves');
-  }, [savedLocalMatch]);
-
   const handleLoadDatabaseEntry = useCallback((entry: DatabaseGameEntry) => {
     const res = importPgnForAnalysis(entry.pgn);
     if (!res.ok) return;
@@ -596,12 +538,8 @@ export const AnalysisPage: React.FC = () => {
       setActiveSavedId(null);
       setPanelView('workspace');
       setActiveTab('moves');
-      return;
     }
-    if (savedLocalMatch) {
-      handleLoadLocalGame();
-    }
-  }, [previousSession, savedLocalMatch, handleLoadLocalGame]);
+  }, [previousSession]);
 
   const handleSaveAnalysis = useCallback(() => {
     const title = activeOpening
@@ -632,6 +570,7 @@ export const AnalysisPage: React.FC = () => {
         saveCloudAnalysesCache(user.id, nextList);
         return nextList;
       });
+      window.dispatchEvent(new Event(ANALYSIS_UPDATED_EVENT));
       setJustSaved(true);
       if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
       savedTimerRef.current = window.setTimeout(() => setJustSaved(false), 1800);
@@ -656,6 +595,7 @@ export const AnalysisPage: React.FC = () => {
 
     const next = saveNamedAnalysis(title, session, activeOpening?.name);
     setSavedAnalyses(next);
+    window.dispatchEvent(new Event(ANALYSIS_UPDATED_EVENT));
     setJustSaved(true);
     if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
     savedTimerRef.current = window.setTimeout(() => setJustSaved(false), 1800);
@@ -882,7 +822,6 @@ export const AnalysisPage: React.FC = () => {
           {panelView === 'menu' && (
             <AnalysisHubMenu
               savedCount={savedAnalyses.length}
-              hasLocalGame={Boolean(savedLocalMatch)}
               hasPreviousSession={Boolean(previousSession)}
               hasActiveMoves={hasContent}
               onSelectSetup={handleOpenSetup}
@@ -892,7 +831,6 @@ export const AnalysisPage: React.FC = () => {
                 setActiveTab('moves');
               }}
               onOpenImportPgn={() => setImportModalOpen(true)}
-              onLoadLocalGame={handleLoadLocalGame}
               onSelectDatabase={() => setPanelView('database')}
               onSelectSavedAnalyses={() => setPanelView('saved')}
               onSelectPositionTools={() => {
@@ -948,6 +886,7 @@ export const AnalysisPage: React.FC = () => {
                     saveCloudAnalysesCache(user.id, nextList);
                     return nextList;
                   });
+                  window.dispatchEvent(new Event(ANALYSIS_UPDATED_EVENT));
                   if (activeSavedId === id) {
                     setActiveSavedId(null);
                   }
@@ -968,6 +907,7 @@ export const AnalysisPage: React.FC = () => {
                   return;
                 }
                 setSavedAnalyses(deleteSavedAnalysis(id));
+                window.dispatchEvent(new Event(ANALYSIS_UPDATED_EVENT));
               }}
               onBack={() => setPanelView('menu')}
             />
@@ -1107,7 +1047,6 @@ export const AnalysisPage: React.FC = () => {
                     variations={session.variations}
                     activeVariationId={session.activeVariationId}
                     isCustomFenSource={session.source === 'fen'}
-                    hasLocalGameAvailable={Boolean(savedLocalMatch)}
                     onSelectPly={(ply) => setSession((prev) => goToAnalysisPly(prev, ply))}
                     onReturnToMainLine={() =>
                       setSession((prev) => returnToMainLine(prev))
@@ -1122,7 +1061,6 @@ export const AnalysisPage: React.FC = () => {
                       setSession((prev) => removeAnalysisVariation(prev, variationId))
                     }
                     onOpenImport={() => setImportModalOpen(true)}
-                    onLoadLocalGame={handleLoadLocalGame}
                   />
                 )}
 

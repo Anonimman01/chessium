@@ -14,22 +14,34 @@ import {
   type StorageLike,
   advancePuzzleHint,
   applyPendingOpponentMove,
+  applyRatedGameResult,
   commitPuzzleAttemptToStats,
   createDefaultProfile,
   createDefaultSettings,
   createEmptyAnalysisState,
   createEmptyPuzzleStats,
+  createEmptyRatingStore,
+  createLocalTournament,
   createPuzzleAttemptDraft,
   createPuzzleSession,
+  getLastAnalysisKey,
+  getRatingStorageKey,
+  getTournamentsStorageKey,
   loadGuestPuzzleDraft,
+  loadLastAnalysisSession,
   loadPlayerProfile,
   loadPuzzleStats,
+  loadRatingStore,
   loadSettings,
+  loadTournaments,
   retryPuzzle,
   saveGuestPuzzleDraft,
+  saveLastAnalysisSession,
   savePlayerProfile,
   savePuzzleStats,
+  saveRatingStore,
   saveSettings,
+  saveTournaments,
   submitPuzzlePlayerMove,
 } from '../../chess';
 import {
@@ -45,10 +57,6 @@ import {
 } from './analysisService';
 import type {Database, ProfileRow, PuzzleAttemptRow, PuzzleStatsRow, SavedAnalysisRow} from './database.types';
 import {
-  MIGRATION_BACKUP_STORAGE_KEY,
-  detectMigratableLocalData,
-  loadMigrationBackup,
-  loadMigrationStore,
   runLocalToCloudMigration,
   shouldPromptLocalMigration,
 } from './migrationService';
@@ -824,8 +832,8 @@ describe('puzzleService — cloud mapping and offline attempt queue', () => {
   });
 });
 
-describe('migrationService — backup, idempotency, failure recovery, and cross-account isolation', () => {
-  it('creates backup before upload, preserves local data, supports idempotency, and blocks second-account auto-claim', async () => {
+describe('migrationService — disabled local-to-cloud transfer across devices and accounts', () => {
+  it('never prompts or transfers browser local progress into user accounts while keeping local state untouched', async () => {
     const storage = createMemoryStorage();
     const localProfile = {
       ...createDefaultProfile(),
@@ -857,24 +865,16 @@ describe('migrationService — backup, idempotency, failure recovery, and cross-
     const localAnalysis = makeSampleAnalysis('local-a1', 'Local Study');
     storage.setItem(ANALYSIS_SAVED_LIST_KEY, JSON.stringify([localAnalysis]));
 
-    const detected = detectMigratableLocalData(storage);
-    assert.equal(detected.hasAnyMigratableData, true);
-    assert.equal(detected.hasCustomProfile, true);
-    assert.equal(detected.hasCustomSettings, true);
-    assert.equal(detected.hasPuzzleStats, true);
-    assert.equal(detected.savedAnalysesCount, 1);
+    const promptCheck = shouldPromptLocalMigration('user-1', storage);
+    assert.equal(promptCheck.shouldPrompt, false);
 
-    // Simulate RPC failure during first attempt
-    const failingMock = createMockSupabase({
-      failOnRpc: 'migrate_local_puzzle_stats',
-    });
-
-    const failedRes = await runLocalToCloudMigration({
-      client: failingMock.client,
+    const mock = createMockSupabase();
+    const migrationRes = await runLocalToCloudMigration({
+      client: mock.client,
       userId: 'user-1',
-      cloudProfile: failingMock.state.profile,
+      cloudProfile: mock.state.profile,
       options: {
-        applyLocalProfile: false,
+        applyLocalProfile: true,
         applyLocalSettings: true,
         uploadSavedAnalyses: true,
         uploadPuzzleStats: true,
@@ -882,72 +882,24 @@ describe('migrationService — backup, idempotency, failure recovery, and cross-
       storage,
     });
 
-    assert.equal(failedRes.ok, false);
-    assert.equal(failedRes.backupCreated, true);
-    assert.ok(loadMigrationBackup(storage));
-    assert.ok(storage.getItem(MIGRATION_BACKUP_STORAGE_KEY));
-    assert.equal(loadMigrationStore(storage).accounts['user-1'].status, 'failed');
-    // Original local data remains untouched
+    assert.equal(migrationRes.ok, false);
+    assert.equal(migrationRes.backupCreated, false);
+    assert.equal(migrationRes.migratedAnalysesCount, 0);
+    assert.equal(migrationRes.migratedPuzzleSolvedCount, 0);
+    assert.equal(migrationRes.migratedPreferences, false);
+    assert.equal(migrationRes.migratedProfile, false);
+    assert.equal(mock.state.rpcCalls.length, 0);
+    assert.equal(mock.state.analyses.length, 0);
+    assert.equal(mock.state.profile.username, 'alex_chess');
     assert.equal(loadPuzzleStats(storage).totalSolved, 2);
-
-    // Retry cleanly without RPC failure
-    const retryMock = createMockSupabase({
-      analyses: failingMock.state.analyses,
-      profile: failingMock.state.profile,
-    });
-
-    const retryRes = await runLocalToCloudMigration({
-      client: retryMock.client,
-      userId: 'user-1',
-      cloudProfile: retryMock.state.profile,
-      options: {
-        applyLocalProfile: false,
-        applyLocalSettings: true,
-        uploadSavedAnalyses: true,
-        uploadPuzzleStats: true,
-      },
-      storage,
-    });
-
-    assert.equal(retryRes.ok, true);
-    assert.equal(retryRes.alreadyMigrated, false);
-    assert.equal(retryRes.migratedAnalysesCount, 1);
-    assert.equal(retryRes.migratedPuzzleSolvedCount, 2);
-    // Cloud profile identity was NOT blindly overwritten because applyLocalProfile was false
-    assert.equal(retryMock.state.profile.username, 'alex_chess');
-    // Original local keys still exist
     assert.ok(storage.getItem(SETTINGS_STORAGE_KEY));
     assert.ok(storage.getItem(PUZZLE_STATS_STORAGE_KEY));
     assert.ok(storage.getItem(PROFILE_STORAGE_KEY));
-
-    // Re-running migration for same user is idempotent
-    const secondRun = await runLocalToCloudMigration({
-      client: retryMock.client,
-      userId: 'user-1',
-      cloudProfile: retryMock.state.profile,
-      storage,
-    });
-    assert.equal(secondRun.ok, true);
-    assert.equal(secondRun.alreadyMigrated, true);
-
-    // Second account on same browser cannot auto-claim user-1's guest data
-    const secondAccountPrompt = shouldPromptLocalMigration('user-2', storage);
-    assert.equal(secondAccountPrompt.shouldPrompt, false);
-    assert.equal(secondAccountPrompt.claimedByOtherAccount, true);
-
-    const secondAccountRun = await runLocalToCloudMigration({
-      client: retryMock.client,
-      userId: 'user-2',
-      cloudProfile: makeProfileRow({id: 'user-2', username: 'user_two'}),
-      storage,
-    });
-    assert.equal(secondAccountRun.ok, false);
-    assert.ok(secondAccountRun.error);
   });
 });
 
-describe('multi-account cloud cache isolation', () => {
-  it('keeps user-1, user-2, and guest localStorage isolated across preferences, analyses, and puzzle stats', () => {
+describe('multi-account cloud cache and scoped local storage isolation', () => {
+  it('keeps user-1, user-2, and guest isolated across preferences, analyses, puzzle stats, ratings, tournaments, and last-analysis sessions', () => {
     const storage = createMemoryStorage();
 
     // Seed guest settings/stats that must stay untouched
@@ -990,6 +942,71 @@ describe('multi-account cloud cache isolation', () => {
     assert.equal(loadCloudPuzzleStatsCache('user-1', storage)?.totalSolved, 5);
     assert.equal(loadCloudPuzzleStatsCache('user-2', storage), null);
     assert.equal(loadPuzzleStats(storage).totalSolved, 0);
+
+    // Scoped ratingStorage isolation: guest vs user-1 vs user-2
+    assert.notEqual(getRatingStorageKey('guest'), getRatingStorageKey('user:user-1'));
+    assert.notEqual(getRatingStorageKey('user:user-1'), getRatingStorageKey('user:user-2'));
+    const ratedRes = applyRatedGameResult(createEmptyRatingStore(), {
+      gameId: 'g-1',
+      pool: 'rapid',
+      isRated: true,
+      isCompleted: true,
+      result: 'win',
+      opponentId: 'opp-1',
+      opponentUsername: 'Opponent',
+      opponentRating: 1200,
+      playedAt: '2026-12-13T00:00:00.000Z',
+    });
+    assert.equal(ratedRes.ok, true);
+    if (ratedRes.ok) {
+      saveRatingStore(ratedRes.state, Date.now(), storage, 'user:user-1');
+    }
+    assert.equal(loadRatingStore(storage, 'user:user-1').history.length, 1);
+    assert.equal(loadRatingStore(storage, 'user:user-2').history.length, 0);
+    assert.equal(loadRatingStore(storage, 'guest').history.length, 0);
+
+    // Scoped tournamentStorage isolation: guest vs user-1 vs user-2
+    assert.notEqual(getTournamentsStorageKey('guest'), getTournamentsStorageKey('user:user-1'));
+    assert.notEqual(getTournamentsStorageKey('user:user-1'), getTournamentsStorageKey('user:user-2'));
+    const trnRes = createLocalTournament(
+      {
+        name: 'User 1 Cup',
+        description: 'Private scope test',
+        format: 'round_robin',
+        timeControlId: '10+0',
+        maxParticipants: 4,
+        allowRegistration: true,
+      },
+      'user-1',
+      1700000000000,
+      'trn-u1'
+    );
+    assert.equal(trnRes.ok, true);
+    if (trnRes.ok) {
+      saveTournaments([trnRes.tournament], Date.now(), storage, 'user:user-1');
+    }
+    assert.equal(loadTournaments(storage, 'user:user-1').length, 1);
+    assert.equal(loadTournaments(storage, 'user:user-2').length, 0);
+    assert.equal(loadTournaments(storage, 'guest').length, 0);
+
+    // Scoped last analysis session isolation: guest vs user-1 vs user-2
+    assert.notEqual(getLastAnalysisKey('guest'), getLastAnalysisKey('user:user-1'));
+    assert.notEqual(getLastAnalysisKey('user:user-1'), getLastAnalysisKey('user:user-2'));
+    const u1Session = createEmptyAnalysisState({
+      source: 'fen',
+      metadata: {
+        white: 'User1',
+        black: 'Opponent',
+        result: '*',
+        date: '2026-12-13',
+        timeControl: '10+0',
+        sourceLabel: 'FEN',
+      },
+    });
+    saveLastAnalysisSession(u1Session, 'user:user-1', storage);
+    assert.equal(loadLastAnalysisSession('user:user-1', storage)?.metadata.white, 'User1');
+    assert.equal(loadLastAnalysisSession('user:user-2', storage), null);
+    assert.equal(loadLastAnalysisSession('guest', storage), null);
   });
 });
 

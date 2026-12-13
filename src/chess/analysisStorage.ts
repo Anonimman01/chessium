@@ -1,8 +1,17 @@
 import {AnalysisSessionState} from './analysisLogic';
+import {StorageLike} from './localGameStorage';
 
-const LAST_ANALYSIS_KEY = 'chessium:analysis:last-session:v1';
+export const LAST_ANALYSIS_KEY = 'chessium:analysis:last-session:v1';
 export const ANALYSIS_SAVED_LIST_KEY = 'chessium:analysis:saved-list:v1';
+export const ANALYSIS_UPDATED_EVENT = 'chessium:analysis-updated';
 const SAVED_ANALYSES_KEY = ANALYSIS_SAVED_LIST_KEY;
+
+export function getLastAnalysisKey(scopeKey?: string): string {
+  if (!scopeKey || scopeKey === 'guest') {
+    return LAST_ANALYSIS_KEY;
+  }
+  return `${LAST_ANALYSIS_KEY}:${scopeKey}`;
+}
 
 export interface SavedAnalysisEntry {
   id: string;
@@ -14,19 +23,29 @@ export interface SavedAnalysisEntry {
   session: AnalysisSessionState;
 }
 
-function safeGetItem(key: string): string | null {
+function resolveStorage(storage?: StorageLike | null): StorageLike | null {
+  if (storage !== undefined) return storage;
   try {
     if (typeof window === 'undefined' || !window.localStorage) return null;
-    return window.localStorage.getItem(key);
+    return window.localStorage;
   } catch {
     return null;
   }
 }
 
-function safeSetItem(key: string, value: string): void {
+function safeGetItem(key: string, storage?: StorageLike | null): string | null {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(key, value);
+    const target = resolveStorage(storage);
+    return target ? target.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeSetItem(key: string, value: string, storage?: StorageLike | null): void {
+  try {
+    const target = resolveStorage(storage);
+    target?.setItem(key, value);
   } catch {
     // Ignore quota / privacy mode errors
   }
@@ -45,15 +64,22 @@ function isValidSession(candidate: unknown): candidate is AnalysisSessionState {
   );
 }
 
-export function saveLastAnalysisSession(state: AnalysisSessionState): void {
+export function saveLastAnalysisSession(
+  state: AnalysisSessionState,
+  scopeKey?: string,
+  storage?: StorageLike | null
+): void {
   if (state.moves.length === 0 && state.variations.length === 0 && state.source === 'empty') {
     return;
   }
-  safeSetItem(LAST_ANALYSIS_KEY, JSON.stringify(state));
+  safeSetItem(getLastAnalysisKey(scopeKey), JSON.stringify(state), storage);
 }
 
-export function loadLastAnalysisSession(): AnalysisSessionState | null {
-  const raw = safeGetItem(LAST_ANALYSIS_KEY);
+export function loadLastAnalysisSession(
+  scopeKey?: string,
+  storage?: StorageLike | null
+): AnalysisSessionState | null {
+  const raw = safeGetItem(getLastAnalysisKey(scopeKey), storage);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
