@@ -327,17 +327,25 @@ app.use((req, res, next) => {
   next();
 });
 
-app.get('/status', (_req, res) => {
+function buildStatusPayload() {
   const queueLength = jobQueue.filter((j) => !j.aborted).length;
   const estimatedWaitSeconds = estimateQueueWaitSeconds();
-  res.json({
+  return {
     online: true,
     queueLength,
     activeJobs,
     estimatedWaitSeconds,
     overloaded: queueLength >= QUEUE_BUSY_THRESHOLD,
     engineName: 'Stockfish 16 Oracle Worker',
-  });
+  };
+}
+
+app.get('/', (_req, res) => {
+  res.json(buildStatusPayload());
+});
+
+app.get('/status', (_req, res) => {
+  res.json(buildStatusPayload());
 });
 
 app.post('/analyze-position', (req, res) => {
