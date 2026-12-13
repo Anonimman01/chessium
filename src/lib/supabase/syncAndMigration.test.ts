@@ -124,6 +124,7 @@ function makeProfileRow(overrides: Partial<ProfileRow> = {}): ProfileRow {
     display_name: 'Alex',
     bio: 'Club player',
     avatar_url: '/assets/chessium/avatar-player.png',
+    role: 'user',
     preferences: {},
     last_seen_at: '2026-12-12T10:00:00.000Z',
     created_at: '2026-12-01T10:00:00.000Z',

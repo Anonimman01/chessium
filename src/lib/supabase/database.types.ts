@@ -16,6 +16,7 @@ export interface Database {
           display_name: string;
           bio: string;
           avatar_url: string | null;
+          role?: 'user' | 'admin';
           preferences: Json;
           last_seen_at: string | null;
           created_at: string;
@@ -27,6 +28,7 @@ export interface Database {
           display_name: string;
           bio?: string;
           avatar_url?: string | null;
+          role?: 'user' | 'admin';
           preferences?: Json;
           last_seen_at?: string | null;
           created_at?: string;
@@ -38,8 +40,126 @@ export interface Database {
           display_name?: string;
           bio?: string;
           avatar_url?: string | null;
+          role?: 'user' | 'admin';
           preferences?: Json;
           last_seen_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      custom_puzzles: {
+        Row: {
+          id: string;
+          title: string;
+          description: string;
+          fen: string;
+          side_to_move: 'w' | 'b';
+          solution_moves: string[];
+          rating: number;
+          category: string;
+          difficulty: string;
+          themes: string[];
+          hints: Json;
+          source_pgn: string | null;
+          is_published: boolean;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          title: string;
+          description?: string;
+          fen: string;
+          side_to_move: 'w' | 'b';
+          solution_moves: string[];
+          rating?: number;
+          category?: string;
+          difficulty?: string;
+          themes?: string[];
+          hints?: Json;
+          source_pgn?: string | null;
+          is_published?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          title?: string;
+          description?: string;
+          fen?: string;
+          side_to_move?: 'w' | 'b';
+          solution_moves?: string[];
+          rating?: number;
+          category?: string;
+          difficulty?: string;
+          themes?: string[];
+          hints?: Json;
+          source_pgn?: string | null;
+          is_published?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      tournaments: {
+        Row: {
+          id: string;
+          name: string;
+          description: string;
+          format: 'round_robin' | 'single_elimination';
+          time_control: Json;
+          max_participants: number;
+          allow_registration: boolean;
+          status: 'upcoming' | 'registration' | 'in_progress' | 'completed' | 'cancelled';
+          participants: Json;
+          rounds: Json;
+          standings: Json;
+          result: Json | null;
+          created_by: string | null;
+          started_at: string | null;
+          completed_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          name: string;
+          description?: string;
+          format: 'round_robin' | 'single_elimination';
+          time_control: Json;
+          max_participants?: number;
+          allow_registration?: boolean;
+          status?: 'upcoming' | 'registration' | 'in_progress' | 'completed' | 'cancelled';
+          participants?: Json;
+          rounds?: Json;
+          standings?: Json;
+          result?: Json | null;
+          created_by?: string | null;
+          started_at?: string | null;
+          completed_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          description?: string;
+          format?: 'round_robin' | 'single_elimination';
+          time_control?: Json;
+          max_participants?: number;
+          allow_registration?: boolean;
+          status?: 'upcoming' | 'registration' | 'in_progress' | 'completed' | 'cancelled';
+          participants?: Json;
+          rounds?: Json;
+          standings?: Json;
+          result?: Json | null;
+          created_by?: string | null;
+          started_at?: string | null;
+          completed_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -197,6 +317,22 @@ export interface Database {
       [_ in never]: never;
     };
     Functions: {
+      is_admin: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
+      join_tournament: {
+        Args: {
+          p_tournament_id: string;
+        };
+        Returns: Database['public']['Tables']['tournaments']['Row'];
+      };
+      leave_tournament: {
+        Args: {
+          p_tournament_id: string;
+        };
+        Returns: Database['public']['Tables']['tournaments']['Row'];
+      };
       is_username_available: {
         Args: {
           candidate_username: string;
@@ -254,6 +390,10 @@ export interface Database {
 
 export type ProfileRow = Database['public']['Tables']['profiles']['Row'];
 export type ProfileUpdate = Database['public']['Tables']['profiles']['Update'];
+export type CustomPuzzleRow = Database['public']['Tables']['custom_puzzles']['Row'];
+export type CustomPuzzleInsert = Database['public']['Tables']['custom_puzzles']['Insert'];
+export type TournamentRow = Database['public']['Tables']['tournaments']['Row'];
+export type TournamentInsert = Database['public']['Tables']['tournaments']['Insert'];
 export type SavedAnalysisRow = Database['public']['Tables']['saved_analyses']['Row'];
 export type SavedAnalysisInsert = Database['public']['Tables']['saved_analyses']['Insert'];
 export type PuzzleAttemptRow = Database['public']['Tables']['puzzle_attempts']['Row'];

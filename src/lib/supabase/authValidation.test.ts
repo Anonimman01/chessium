@@ -117,6 +117,7 @@ describe('authValidation — registration, credentials, and cloud profile', () =
       display_name: 'Tactician',
       bio: 'Endgames',
       avatar_url: null,
+      role: 'user',
       preferences: {},
       last_seen_at: null,
       created_at: '2026-12-13T00:00:00.000Z',

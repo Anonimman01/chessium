@@ -1,15 +1,17 @@
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {AlertCircle} from 'lucide-react';
-import {useSearchParams} from 'react-router-dom';
+import {useNavigate, useSearchParams} from 'react-router-dom';
 import {
   TOURNAMENTS_UPDATED_EVENT,
   Tournament,
   TournamentFilterFormat,
   TournamentFilterStatus,
+  TournamentMatchResult,
   cancelTournament,
   filterTournaments,
   getTournamentsStorageKey,
   loadTournaments,
+  recordMatchResult,
   registerParticipant,
   saveTournaments,
   startTournament,
@@ -24,10 +26,20 @@ import {
   TournamentHeader,
 } from '../components/tournaments';
 import {useAuth} from '../contexts/AuthContext';
-import {usePlayerProfile} from '../hooks';
+import {useAdminAccess, usePlayerProfile} from '../hooks';
+import {
+  createSharedTournament,
+  fetchSharedTournaments,
+  joinSharedTournament,
+  leaveSharedTournament,
+  updateSharedTournament,
+} from '../lib/supabase/adminService';
+import {supabase} from '../lib/supabase/client';
 
 export const TournamentsPage: React.FC = () => {
+  const navigate = useNavigate();
   const {authStatus, user} = useAuth();
+  const {isAdmin, isSupabaseConfigured} = useAdminAccess();
   const isAuthenticated = authStatus === 'authenticated' && Boolean(user);
   const tournamentScopeKey = useMemo(() => {
     if (authStatus === 'loading' || authStatus === 'error') return null;
@@ -38,8 +50,11 @@ export const TournamentsPage: React.FC = () => {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const [tournaments, setTournaments] = useState<Tournament[]>(() =>
-    tournamentScopeKey ? loadTournaments(undefined, tournamentScopeKey) : []
+    !isSupabaseConfigured && tournamentScopeKey
+      ? loadTournaments(undefined, tournamentScopeKey)
+      : []
   );
+  const [loadingCloud, setLoadingCloud] = useState(isSupabaseConfigured);
   const profile = usePlayerProfile();
   const [statusFilter, setStatusFilter] = useState<TournamentFilterStatus>('all');
   const [formatFilter, setFormatFilter] = useState<TournamentFilterFormat>('all');
@@ -54,13 +69,42 @@ export const TournamentsPage: React.FC = () => {
     setActionNotice(null);
   }, [selectedId]);
 
-  useEffect(() => {
+  const refreshTournaments = useCallback(async () => {
+    if (isSupabaseConfigured && supabase) {
+      setLoadingCloud(true);
+      const res = await fetchSharedTournaments(supabase);
+      setLoadingCloud(false);
+      if (res.ok) {
+        setTournaments(res.data);
+        setGlobalError(null);
+      } else {
+        setGlobalError(res.error);
+      }
+      return;
+    }
+
     setTournaments(
       tournamentScopeKey ? loadTournaments(undefined, tournamentScopeKey) : []
     );
-  }, [tournamentScopeKey]);
+  }, [isSupabaseConfigured, tournamentScopeKey]);
 
   useEffect(() => {
+    void refreshTournaments();
+  }, [refreshTournaments]);
+
+  useEffect(() => {
+    if (isSupabaseConfigured) {
+      const handleRefresh = () => {
+        void refreshTournaments();
+      };
+      window.addEventListener(TOURNAMENTS_UPDATED_EVENT, handleRefresh);
+      window.addEventListener('focus', handleRefresh);
+      return () => {
+        window.removeEventListener(TOURNAMENTS_UPDATED_EVENT, handleRefresh);
+        window.removeEventListener('focus', handleRefresh);
+      };
+    }
+
     if (!tournamentScopeKey) return;
     const expectedKey = getTournamentsStorageKey(tournamentScopeKey);
     const syncTournaments = () => {
@@ -78,9 +122,9 @@ export const TournamentsPage: React.FC = () => {
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener(TOURNAMENTS_UPDATED_EVENT, syncTournaments);
     };
-  }, [tournamentScopeKey]);
+  }, [isSupabaseConfigured, tournamentScopeKey, refreshTournaments]);
 
-  const persistTournaments = useCallback(
+  const persistLocalTournaments = useCallback(
     (next: Tournament[]): boolean => {
       if (!tournamentScopeKey) return false;
       const ok = saveTournaments(next, Date.now(), undefined, tournamentScopeKey);
@@ -127,13 +171,32 @@ export const TournamentsPage: React.FC = () => {
   );
 
   const handleOpenCreate = () => {
+    if (!isAdmin) return;
     setGlobalError(null);
     setCreateOpen(true);
   };
 
   const handleCreateTournament = (created: Tournament): boolean => {
+    if (!isAdmin) return false;
+
+    if (isSupabaseConfigured && supabase && user) {
+      const shared: Tournament = {...created, isLocal: false, createdBy: user.id};
+      void createSharedTournament(supabase, shared, user.id).then((res) => {
+        if (!res.ok) {
+          setGlobalError(res.error);
+          return;
+        }
+        setTournaments((prev) => [res.data, ...prev]);
+        setGlobalError(null);
+        window.dispatchEvent(new Event(TOURNAMENTS_UPDATED_EVENT));
+      });
+      setActionError(null);
+      setActionNotice(null);
+      return true;
+    }
+
     const next = [created, ...tournaments];
-    const ok = persistTournaments(next);
+    const ok = persistLocalTournaments(next);
     if (!ok) {
       setGlobalError(
         'Не удалось сохранить турнир: локальное хранилище недоступно или переполнено.'
@@ -157,13 +220,13 @@ export const TournamentsPage: React.FC = () => {
     setSearchParams({});
   };
 
-  const updateSelectedTournament = (
+  const updateSelectedTournamentAsAdmin = async (
     updater: (current: Tournament) =>
       | {ok: true; tournament: Tournament}
       | {ok: false; error: string},
     successMessage: string
   ) => {
-    if (!selectedTournament) return;
+    if (!selectedTournament || !isAdmin) return;
     setActionError(null);
     setActionNotice(null);
 
@@ -173,10 +236,24 @@ export const TournamentsPage: React.FC = () => {
       return;
     }
 
+    if (isSupabaseConfigured && supabase) {
+      const cloudRes = await updateSharedTournament(supabase, res.tournament);
+      if (!cloudRes.ok) {
+        setActionError(cloudRes.error);
+        return;
+      }
+      setTournaments((prev) =>
+        prev.map((t) => (t.id === cloudRes.data.id ? cloudRes.data : t))
+      );
+      window.dispatchEvent(new Event(TOURNAMENTS_UPDATED_EVENT));
+      setActionNotice(successMessage);
+      return;
+    }
+
     const next = tournaments.map((t) =>
       t.id === res.tournament.id ? res.tournament : t
     );
-    const saved = persistTournaments(next);
+    const saved = persistLocalTournaments(next);
     if (!saved) {
       setActionError(
         'Не удалось сохранить изменения: локальное хранилище недоступно или переполнено.'
@@ -187,37 +264,104 @@ export const TournamentsPage: React.FC = () => {
     setActionNotice(successMessage);
   };
 
-  const handleRegister = () => {
-    updateSelectedTournament(
-      (current) =>
-        registerParticipant(current, {
-          id: currentPlayerId,
-          username: profile.username,
-          displayName: profile.displayName,
-          avatarUrl: profile.avatarUrl,
-        }),
-      'Вы зарегистрированы в турнире.'
+  const handleRegister = async () => {
+    if (!selectedTournament) return;
+    setActionError(null);
+    setActionNotice(null);
+
+    if (isSupabaseConfigured && supabase) {
+      if (!isAuthenticated) {
+        navigate('/login');
+        return;
+      }
+      const res = await joinSharedTournament(supabase, selectedTournament.id);
+      if (!res.ok) {
+        setActionError(res.error);
+        return;
+      }
+      setTournaments((prev) =>
+        prev.map((t) => (t.id === res.data.id ? res.data : t))
+      );
+      window.dispatchEvent(new Event(TOURNAMENTS_UPDATED_EVENT));
+      setActionNotice('Вы зарегистрированы в турнире.');
+      return;
+    }
+
+    const res = registerParticipant(selectedTournament, {
+      id: currentPlayerId,
+      username: profile.username,
+      displayName: profile.displayName,
+      avatarUrl: profile.avatarUrl,
+    });
+    if (!res.ok) {
+      setActionError(res.error);
+      return;
+    }
+    const next = tournaments.map((t) =>
+      t.id === res.tournament.id ? res.tournament : t
     );
+    if (persistLocalTournaments(next)) {
+      setActionNotice('Вы зарегистрированы в турнире.');
+    }
   };
 
-  const handleUnregister = () => {
-    updateSelectedTournament(
-      (current) => unregisterParticipant(current, currentPlayerId),
-      'Регистрация отменена.'
+  const handleUnregister = async () => {
+    if (!selectedTournament) return;
+    setActionError(null);
+    setActionNotice(null);
+
+    if (isSupabaseConfigured && supabase) {
+      if (!isAuthenticated) {
+        navigate('/login');
+        return;
+      }
+      const res = await leaveSharedTournament(supabase, selectedTournament.id);
+      if (!res.ok) {
+        setActionError(res.error);
+        return;
+      }
+      setTournaments((prev) =>
+        prev.map((t) => (t.id === res.data.id ? res.data : t))
+      );
+      window.dispatchEvent(new Event(TOURNAMENTS_UPDATED_EVENT));
+      setActionNotice('Регистрация отменена.');
+      return;
+    }
+
+    const res = unregisterParticipant(selectedTournament, currentPlayerId);
+    if (!res.ok) {
+      setActionError(res.error);
+      return;
+    }
+    const next = tournaments.map((t) =>
+      t.id === res.tournament.id ? res.tournament : t
     );
+    if (persistLocalTournaments(next)) {
+      setActionNotice('Регистрация отменена.');
+    }
   };
 
   const handleStart = () => {
-    updateSelectedTournament(
+    void updateSelectedTournamentAsAdmin(
       (current) => startTournament(current),
       'Турнир запущен. Сетка и пары сформированы.'
     );
   };
 
   const handleCancel = () => {
-    updateSelectedTournament(
+    void updateSelectedTournamentAsAdmin(
       (current) => cancelTournament(current),
       'Турнир отменён.'
+    );
+  };
+
+  const handleRecordMatchResult = (
+    matchId: string,
+    result: Exclude<TournamentMatchResult, 'bye'>
+  ) => {
+    void updateSelectedTournamentAsAdmin(
+      (current) => recordMatchResult(current, matchId, result),
+      'Результат партии зафиксирован.'
     );
   };
 
@@ -232,17 +376,23 @@ export const TournamentsPage: React.FC = () => {
         <TournamentDetails
           tournament={selectedTournament}
           currentUserId={currentPlayerId}
+          isAdmin={isAdmin}
           actionError={actionError}
           actionNotice={actionNotice}
           onBack={handleBackToList}
-          onRegister={handleRegister}
-          onUnregister={handleUnregister}
+          onRegister={() => void handleRegister()}
+          onUnregister={() => void handleUnregister()}
           onStart={handleStart}
           onCancel={handleCancel}
+          onRecordMatchResult={handleRecordMatchResult}
         />
       ) : (
         <>
-          <TournamentHeader onCreateClick={handleOpenCreate} />
+          <TournamentHeader
+            onCreateClick={handleOpenCreate}
+            showCreateAction={isAdmin}
+            isSharedMode={isSupabaseConfigured}
+          />
 
           {globalError && (
             <div
@@ -268,9 +418,12 @@ export const TournamentsPage: React.FC = () => {
             />
           )}
 
-          {filteredTournaments.length === 0 ? (
+          {loadingCloud && tournaments.length === 0 ? (
+            <p className="text-[13.5px] text-text-muted">Загрузка турниров...</p>
+          ) : filteredTournaments.length === 0 ? (
             <TournamentEmptyState
               hasAnyTournaments={tournaments.length > 0}
+              canCreate={isAdmin}
               onCreateClick={handleOpenCreate}
               onResetFilters={handleResetFilters}
             />
@@ -291,12 +444,14 @@ export const TournamentsPage: React.FC = () => {
         </>
       )}
 
-      <CreateTournamentDialog
-        open={createOpen}
-        creatorId={currentPlayerId}
-        onClose={() => setCreateOpen(false)}
-        onCreate={handleCreateTournament}
-      />
+      {isAdmin && (
+        <CreateTournamentDialog
+          open={createOpen}
+          creatorId={currentPlayerId}
+          onClose={() => setCreateOpen(false)}
+          onCreate={handleCreateTournament}
+        />
+      )}
     </div>
   );
 };

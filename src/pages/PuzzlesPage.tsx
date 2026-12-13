@@ -390,6 +390,46 @@ export const PuzzlesPage: React.FC = () => {
                     })}
                   </div>
                 </div>
+
+                {filteredPuzzles.length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-border-divider">
+                    <div className="text-[12px] font-medium text-text-secondary">
+                      Список задач ({filteredPuzzles.length})
+                    </div>
+                    <div className="max-h-[240px] overflow-y-auto space-y-1 pr-0.5">
+                      {filteredPuzzles.map((item) => {
+                        const isCurrent = session?.puzzle.id === item.id;
+                        const isSolved = stats.solvedIds.includes(item.id);
+                        const isCustom = item.id.startsWith('crm-');
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              onSelectPuzzleById(item.id);
+                              setElapsedSeconds(0);
+                              setPanelView('task');
+                            }}
+                            className={`w-full text-left px-2.5 py-2 rounded-control border text-[12px] flex items-center justify-between gap-2 transition-colors cursor-pointer focus-ring ${
+                              isCurrent
+                                ? 'bg-accent-surface border-border-accent text-text-primary'
+                                : 'bg-sidebar border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-strong'
+                            }`}
+                          >
+                            <span className="min-w-0 truncate font-medium">
+                              {isCustom ? '★ ' : ''}
+                              {item.title}
+                            </span>
+                            <span className="font-mono text-[11px] tabular-nums shrink-0 text-text-muted">
+                              {isSolved ? '✓ ' : ''}
+                              {item.rating}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

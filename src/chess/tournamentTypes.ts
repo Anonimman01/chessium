@@ -93,7 +93,7 @@ export interface Tournament {
   rounds: TournamentRound[];
   standings: TournamentStandingRow[];
   result: TournamentResult | null;
-  isLocal: true;
+  isLocal: boolean;
 }
 
 export interface CreateTournamentInput {

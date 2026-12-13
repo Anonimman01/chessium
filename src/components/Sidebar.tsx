@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import {Link, NavLink} from 'react-router-dom';
 import {useAuth} from '../contexts/AuthContext';
-import {usePlayerProfile} from '../hooks';
+import {useAdminAccess, usePlayerProfile} from '../hooks';
 import {ChessiumLogoIcon} from './Icons';
 import {SidebarCustomIcon} from './SidebarIcons';
 import {NavItemConfig} from './layout';
@@ -49,6 +49,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [moreExpanded, setMoreExpanded] = useState(true);
   const profile = usePlayerProfile();
   const {authStatus} = useAuth();
+  const {isAdmin} = useAdminAccess();
   const isAuthenticated = authStatus === 'authenticated';
 
   const renderNavItem = ({id, path, label, icon, exact}: NavItemConfig) => (
@@ -161,6 +162,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {(moreExpanded || compact) && (
             <div id="sidebar-secondary-nav" className="space-y-0.5">
               {MORE_NAV_ITEMS.map(renderNavItem)}
+              {isAdmin &&
+                renderNavItem({
+                  id: 'admin-crm',
+                  path: '/admin' as NavItemConfig['path'],
+                  label: 'CRM',
+                  icon: 'admin',
+                })}
             </div>
           )}
 

@@ -7,6 +7,7 @@ import {
   Puzzle,
   Search,
   Settings,
+  ShieldCheck,
   Trophy,
   Users,
 } from 'lucide-react';
@@ -31,6 +32,7 @@ const ICON_COMPONENTS: Record<
   friends: Users,
   messages: MessageSquare,
   settings: Settings,
+  admin: ShieldCheck,
 };
 
 export const NavIcon: React.FC<NavIconProps> = ({

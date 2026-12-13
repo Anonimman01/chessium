@@ -7,6 +7,8 @@ export type {
 export {usePuzzleSession} from './usePuzzleSession';
 export {useChessiumSettings} from './useChessiumSettings';
 export {usePlayerProfile} from './usePlayerProfile';
+export {useAdminAccess} from './useAdminAccess';
+export type {AdminAccessState} from './useAdminAccess';
 export {useDialogAccessibility} from './useDialogAccessibility';
 export {useHybridStockfishAnalysis} from './useHybridStockfishAnalysis';
 export type {

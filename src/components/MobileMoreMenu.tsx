@@ -4,7 +4,7 @@ import {NavLink} from 'react-router-dom';
 import {useAuth} from '../contexts/AuthContext';
 import {MOBILE_MORE_NAV_ITEMS, NavIcon} from './layout';
 import {Avatar} from './ui';
-import {useDialogAccessibility, usePlayerProfile} from '../hooks';
+import {useAdminAccess, useDialogAccessibility, usePlayerProfile} from '../hooks';
 
 interface MobileMoreMenuProps {
   open: boolean;
@@ -23,6 +23,7 @@ export const MobileMoreMenu: React.FC<MobileMoreMenuProps> = ({
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const profile = usePlayerProfile();
   const {authStatus} = useAuth();
+  const {isAdmin} = useAdminAccess();
   const isAuthenticated = authStatus === 'authenticated';
 
   void returnFocusRef;
@@ -126,6 +127,40 @@ export const MobileMoreMenu: React.FC<MobileMoreMenuProps> = ({
               )}
             </NavLink>
           ))}
+          {isAdmin && (
+            <NavLink
+              to="/admin"
+              onClick={onClose}
+              className={({isActive}) =>
+                `min-h-[44px] px-3 rounded-subcard flex items-center justify-between gap-3 text-[14px] font-medium transition-colors border focus-ring ${
+                  isActive
+                    ? 'bg-accent-surface text-text-primary border-border-accent'
+                    : 'bg-transparent text-text-secondary hover:text-text-primary hover:bg-elevated border-transparent'
+                }`
+              }
+            >
+              {({isActive}) => (
+                <>
+                  <span className="flex items-center gap-3 min-w-0">
+                    <NavIcon
+                      name="admin"
+                      className={`w-[18px] h-[18px] shrink-0 ${
+                        isActive ? 'text-accent-text' : 'text-text-muted'
+                      }`}
+                    />
+                    <span className="truncate">CRM (Задачи и турниры)</span>
+                  </span>
+                  <ChevronRight
+                    className={`w-4 h-4 shrink-0 ${
+                      isActive ? 'text-accent-text' : 'text-text-muted/60'
+                    }`}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                </>
+              )}
+            </NavLink>
+          )}
         </nav>
 
         {/* Secondary Account Action */}

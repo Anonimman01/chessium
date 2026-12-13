@@ -14,6 +14,7 @@ import {
 import {
   TOURNAMENT_STATUS_META,
   Tournament,
+  TournamentMatchResult,
   getTournamentFormatMeta,
 } from '../../chess';
 import {Badge, Button, Card} from '../ui';
@@ -23,6 +24,7 @@ import {TournamentStandings} from './TournamentStandings';
 export interface TournamentDetailsProps {
   tournament: Tournament;
   currentUserId: string;
+  isAdmin?: boolean;
   actionError: string | null;
   actionNotice: string | null;
   onBack: () => void;
@@ -30,6 +32,10 @@ export interface TournamentDetailsProps {
   onUnregister: () => void;
   onStart: () => void;
   onCancel: () => void;
+  onRecordMatchResult?: (
+    matchId: string,
+    result: Exclude<TournamentMatchResult, 'bye'>
+  ) => void;
 }
 
 function formatDateTime(iso: string | null): string {
@@ -48,6 +54,7 @@ function formatDateTime(iso: string | null): string {
 export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
   tournament,
   currentUserId,
+  isAdmin = false,
   actionError,
   actionNotice,
   onBack,
@@ -55,6 +62,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
   onUnregister,
   onStart,
   onCancel,
+  onRecordMatchResult,
 }) => {
   const [confirmCancel, setConfirmCancel] = useState(false);
 
@@ -103,7 +111,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={statusMeta.badgeVariant}>{statusMeta.label}</Badge>
               <span className="text-[12.5px] text-text-muted">
-                {formatMeta.label} · Локальный
+                {formatMeta.label} · {tournament.isLocal ? 'Локальный' : 'Общий'}
               </span>
             </div>
 
@@ -141,7 +149,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
               </Button>
             )}
 
-            {canStart && (
+            {isAdmin && canStart && (
               <Button
                 variant="subtle"
                 size="sm"
@@ -152,7 +160,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
               </Button>
             )}
 
-            {canCancel && !confirmCancel && (
+            {isAdmin && canCancel && !confirmCancel && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -163,7 +171,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
               </Button>
             )}
 
-            {canCancel && confirmCancel && (
+            {isAdmin && canCancel && confirmCancel && (
               <div className="inline-flex flex-wrap items-center gap-1.5 rounded-control bg-danger/10 border border-danger/30 px-2.5 py-1">
                 <span className="text-[12px] text-[#f08b8b] whitespace-nowrap">
                   Отменить турнир?
@@ -269,9 +277,9 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
         </div>
 
         <p className="text-[12px] text-text-muted leading-relaxed">
-          Локальный турнир — данные сохраняются только в этом браузере. Онлайн-партии
-          внутри турниров станут доступны после подключения сервера; сейчас очки не влияют
-          на рейтинг Elo.
+          {tournament.isLocal
+            ? 'Локальный турнир — данные сохраняются только в этом браузере. Очки турнира не влияют на рейтинг Elo.'
+            : 'Общий клубный турнир — регистрация открыта для авторизованных игроков, а запуск и фиксация результатов выполняются организатором.'}
         </p>
       </Card>
 
@@ -284,7 +292,12 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
           />
         </div>
         <div className="xl:col-span-7 min-w-0">
-          <TournamentStandings tournament={tournament} currentUserId={currentUserId} />
+          <TournamentStandings
+            tournament={tournament}
+            currentUserId={currentUserId}
+            isAdmin={isAdmin}
+            onRecordMatchResult={onRecordMatchResult}
+          />
         </div>
       </div>
     </div>

@@ -11,6 +11,7 @@ export * from './analysisStorage';
 export * from './puzzleTypes';
 export * from './puzzleDataset';
 export * from './puzzleLogic';
+export * from './puzzleBuilder';
 export * from './puzzleStorage';
 export * from './ratingTypes';
 export * from './ratingLogic';

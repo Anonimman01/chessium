@@ -42,7 +42,7 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-[12px] text-text-muted truncate">
-          {formatMeta.label} · Локальный
+          {formatMeta.label} · {tournament.isLocal ? 'Локальный' : 'Общий'}
         </span>
         <Badge variant={statusMeta.badgeVariant}>{statusMeta.label}</Badge>
       </div>

@@ -1,6 +1,8 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {SupabaseClient} from '@supabase/supabase-js';
 import {
+  CUSTOM_PUZZLES_STORAGE_KEY,
+  CUSTOM_PUZZLES_UPDATED_EVENT,
   PUZZLE_DATASET,
   PuzzleAttemptDraft,
   PuzzleCategory,
@@ -15,6 +17,7 @@ import {
   clearGuestPuzzleDraft,
   clearPuzzleStats,
   commitPuzzleAttemptToStats,
+  loadLocalCustomPuzzles,
   createEmptyPuzzleStats,
   createPuzzleAttemptDraft,
   createPuzzleSession,
@@ -31,7 +34,8 @@ import {
 } from '../chess';
 import {ChessMovePayload} from '../components/chess';
 import {useAuth} from '../contexts/AuthContext';
-import {supabase} from '../lib/supabase/client';
+import {fetchPublishedCustomPuzzles} from '../lib/supabase/adminService';
+import {isSupabaseConfigured, supabase} from '../lib/supabase/client';
 import type {Database} from '../lib/supabase/database.types';
 import {
   createClientAttemptPayload,
@@ -65,7 +69,60 @@ export function usePuzzleSession(options?: UsePuzzleSessionOptions) {
     authStatus === 'authenticated' && Boolean(user) && Boolean(activeClient);
   const scopeKey = getPuzzleScopeKey(authStatus, user?.id ?? null);
 
-  const validPuzzles = useMemo(() => getValidPuzzles(PUZZLE_DATASET), []);
+  const builtInPuzzles = useMemo(() => getValidPuzzles(PUZZLE_DATASET), []);
+  const hasExplicitClientOption = Boolean(options && 'client' in options);
+  const [customPuzzles, setCustomPuzzles] = useState<PuzzleDefinition[]>(() =>
+    !isSupabaseConfigured || (hasExplicitClientOption && !activeClient)
+      ? loadLocalCustomPuzzles().filter((p) => p.isPublished)
+      : []
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const refreshCustomPuzzles = async () => {
+      if (activeClient && (isSupabaseConfigured || hasExplicitClientOption)) {
+        const res = await fetchPublishedCustomPuzzles(activeClient);
+        if (!cancelled && res.ok) {
+          setCustomPuzzles(res.data);
+        }
+        return;
+      }
+      if (!cancelled) {
+        setCustomPuzzles(loadLocalCustomPuzzles().filter((p) => p.isPublished));
+      }
+    };
+
+    void refreshCustomPuzzles();
+
+    const handleCustomUpdate = () => {
+      void refreshCustomPuzzles();
+    };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === CUSTOM_PUZZLES_STORAGE_KEY) {
+        void refreshCustomPuzzles();
+      }
+    };
+
+    window.addEventListener(CUSTOM_PUZZLES_UPDATED_EVENT, handleCustomUpdate);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(CUSTOM_PUZZLES_UPDATED_EVENT, handleCustomUpdate);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [activeClient, hasExplicitClientOption]);
+
+  const validPuzzles = useMemo(() => {
+    const merged: PuzzleDefinition[] = [];
+    const seen = new Set<string>();
+    for (const p of [...customPuzzles, ...builtInPuzzles]) {
+      if (seen.has(p.id)) continue;
+      seen.add(p.id);
+      merged.push(p);
+    }
+    return merged;
+  }, [customPuzzles, builtInPuzzles]);
 
   const [category, setCategory] = useState<PuzzleCategory>('all');
   const [difficulty, setDifficulty] = useState<PuzzleDifficulty | 'all'>('all');

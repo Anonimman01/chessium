@@ -6,16 +6,22 @@ import {Button} from '../ui';
 export interface TournamentHeaderProps {
   onCreateClick: () => void;
   showCreateAction?: boolean;
+  isSharedMode?: boolean;
 }
 
 export const TournamentHeader: React.FC<TournamentHeaderProps> = ({
   onCreateClick,
   showCreateAction = true,
+  isSharedMode = false,
 }) => {
   return (
     <PageHeader
       title="Турниры"
-      description="Создавайте и проводите локальные турниры Round Robin и Single Elimination."
+      description={
+        isSharedMode
+          ? 'Регистрируйтесь в общих турнирах Round Robin и Single Elimination и следите за сеткой.'
+          : 'Создавайте и проводите локальные турниры Round Robin и Single Elimination.'
+      }
       action={
         showCreateAction ? (
           <Button

@@ -1,11 +1,16 @@
 import React from 'react';
 import {GitBranch, ListOrdered, Trophy} from 'lucide-react';
-import {Tournament, TournamentMatch} from '../../chess';
+import {Tournament, TournamentMatch, TournamentMatchResult} from '../../chess';
 import {Badge, Card, EmptyState} from '../ui';
 
 export interface TournamentStandingsProps {
   tournament: Tournament;
   currentUserId: string;
+  isAdmin?: boolean;
+  onRecordMatchResult?: (
+    matchId: string,
+    result: Exclude<TournamentMatchResult, 'bye'>
+  ) => void;
 }
 
 function getPlayerName(tournament: Tournament, id: string | null): string {
@@ -24,6 +29,8 @@ function formatMatchResult(match: TournamentMatch): string {
 export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
   tournament,
   currentUserId,
+  isAdmin = false,
+  onRecordMatchResult,
 }) => {
   if (tournament.format === 'single_elimination') {
     return (
@@ -127,6 +134,33 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
                             )}
                           </div>
                         </div>
+                        {isAdmin &&
+                          onRecordMatchResult &&
+                          tournament.status === 'in_progress' &&
+                          !match.isBye &&
+                          match.whiteId &&
+                          match.blackId &&
+                          match.result === null && (
+                            <div className="flex items-center justify-between gap-1 px-2 py-1.5 bg-elevated/40 border-t border-border-subtle">
+                              <span className="text-[10.5px] text-text-muted">Результат:</span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => onRecordMatchResult(match.id, 'white_win')}
+                                  className="px-2 py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
+                                >
+                                  1–0
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onRecordMatchResult(match.id, 'black_win')}
+                                  className="px-2 py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
+                                >
+                                  0–1
+                                </button>
+                              </div>
+                            </div>
+                          )}
                       </div>
                     ))}
                   </div>
@@ -274,7 +308,7 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
                   {round.matches.map((match) => (
                     <li
                       key={match.id}
-                      className="flex items-center justify-between gap-2 px-3 py-2"
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
                     >
                       <span className="min-w-0 truncate text-text-primary">
                         {getPlayerName(tournament, match.whiteId)}{' '}
@@ -285,9 +319,43 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
                           getPlayerName(tournament, match.blackId)
                         )}
                       </span>
-                      <Badge variant={match.isBye ? 'info' : 'default'}>
-                        {formatMatchResult(match)}
-                      </Badge>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isAdmin &&
+                        onRecordMatchResult &&
+                        tournament.status === 'in_progress' &&
+                        !match.isBye &&
+                        match.whiteId &&
+                        match.blackId &&
+                        match.result === null ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => onRecordMatchResult(match.id, 'white_win')}
+                              className="px-2 py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
+                            >
+                              1–0
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onRecordMatchResult(match.id, 'draw')}
+                              className="px-2 py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
+                            >
+                              ½–½
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onRecordMatchResult(match.id, 'black_win')}
+                              className="px-2 py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
+                            >
+                              0–1
+                            </button>
+                          </div>
+                        ) : (
+                          <Badge variant={match.isBye ? 'info' : 'default'}>
+                            {formatMatchResult(match)}
+                          </Badge>
+                        )}
+                      </div>
                     </li>
                   ))}
                 </ul>

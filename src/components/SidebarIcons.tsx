@@ -141,6 +141,23 @@ export const SidebarCustomIcon: React.FC<SidebarIconProps> = ({
         </svg>
       );
 
+    case 'admin':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+          <path
+            d="M12 3L4.5 6.2v5.4c0 4.6 3.2 8.7 7.5 9.9 4.3-1.2 7.5-5.3 7.5-9.9V6.2L12 3Z"
+            fill="#5bb34f"
+          />
+          <path
+            d="M9.5 12.2l1.8 1.8 3.6-3.8"
+            stroke="#0e1216"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+
     case 'premium':
       return (
         <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">

@@ -9,7 +9,7 @@ import {
   TournamentValidationErrors,
   createLocalTournament,
 } from '../../chess';
-import {useDialogAccessibility} from '../../hooks';
+import {useAdminAccess, useDialogAccessibility} from '../../hooks';
 import {Badge, Button, Input, Select} from '../ui';
 
 export interface CreateTournamentDialogProps {
@@ -25,6 +25,7 @@ export const CreateTournamentDialog: React.FC<CreateTournamentDialogProps> = ({
   onClose,
   onCreate,
 }) => {
+  const {isSupabaseConfigured} = useAdminAccess();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [format, setFormat] = useState<TournamentFormat>('round_robin');
@@ -115,7 +116,7 @@ export const CreateTournamentDialog: React.FC<CreateTournamentDialogProps> = ({
             id="create-tournament-title"
             className="text-[16px] font-semibold text-text-primary"
           >
-            Создать локальный турнир
+            {isSupabaseConfigured ? 'Создать турнир' : 'Создать локальный турнир'}
           </h2>
           <button
             type="button"
@@ -281,8 +282,9 @@ export const CreateTournamentDialog: React.FC<CreateTournamentDialogProps> = ({
           )}
 
           <p className="text-[11.5px] text-text-muted leading-relaxed">
-            Локальный турнир — данные сохраняются только в этом браузере. Онлайн-участники
-            не подставляются, а очки не влияют на рейтинг Elo.
+            {isSupabaseConfigured
+              ? 'Общий турнир будет виден всем игрокам в разделе «Турниры», а регистрация откроется по выбранным параметрам.'
+              : 'Локальный турнир — данные сохраняются только в этом браузере. Очки не влияют на рейтинг Elo.'}
           </p>
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-border-subtle">

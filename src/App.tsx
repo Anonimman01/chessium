@@ -5,6 +5,7 @@ import {MobileMoreMenu} from './components/MobileMoreMenu';
 import {Sidebar} from './components/Sidebar';
 import {TopBar} from './components/TopBar';
 import {PageContainer} from './components/layout';
+import {AdminCrmPage} from './pages/AdminCrmPage';
 import {AnalysisPage} from './pages/AnalysisPage';
 import {FriendsPage} from './pages/FriendsPage';
 import {HomePage} from './pages/HomePage';
@@ -198,6 +199,7 @@ export default function App() {
                 <Route path="/messages" element={<MessagesPage />} />
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/admin" element={<AdminCrmPage />} />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<RegisterPage />} />
                 <Route path="/forgot-password" element={<ForgotPasswordPage />} />

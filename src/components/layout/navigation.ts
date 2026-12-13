@@ -18,7 +18,8 @@ export type NavIconName =
   | 'analysis'
   | 'friends'
   | 'messages'
-  | 'settings';
+  | 'settings'
+  | 'admin';
 
 export interface NavItemConfig {
   id: string;
@@ -124,6 +125,9 @@ export function resolveTopBarRouteMeta(pathname: string): TopBarRouteMeta {
   }
   if (cleanPath === '/profile' || cleanPath.startsWith('/profile/')) {
     return {path: '/profile', title: 'Профиль игрока', group: 'Аккаунт', isNotFound: false};
+  }
+  if (cleanPath === '/admin' || cleanPath.startsWith('/admin/')) {
+    return {path: '/admin', title: 'Шахматная CRM', group: 'Управление', isNotFound: false};
   }
   if (cleanPath === '/login') {
     return {path: '/login', title: 'Вход', group: 'Аккаунт', isNotFound: false};
