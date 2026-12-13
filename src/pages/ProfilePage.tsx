@@ -16,10 +16,12 @@ import {
   PuzzleStats,
   RATING_STORAGE_KEY,
   RatingStoreState,
+  applyPuzzleAttemptDraftToStats,
   buildProfileRatingOverview,
   buildProfileStatsSummary,
   createEmptyPuzzleStats,
   getRecentRatedGames,
+  loadGuestPuzzleDraft,
   loadPlayerProfile,
   loadPuzzleStats,
   loadRatingStore,
@@ -46,6 +48,8 @@ import {
 } from '../lib/supabase/migrationService';
 import {
   fetchCloudPuzzleState,
+  getPuzzleScopeKey,
+  loadCloudPuzzleDraft,
   loadCloudPuzzleStatsCache,
   saveCloudPuzzleStatsCache,
 } from '../lib/supabase/puzzleService';
@@ -66,9 +70,15 @@ export const ProfilePage: React.FC = () => {
   const [ratingStore, setRatingStore] = useState<RatingStoreState>(() =>
     loadRatingStore()
   );
-  const [puzzleStats, setPuzzleStats] = useState<PuzzleStats>(() =>
-    loadPuzzleStats()
-  );
+  const [puzzleStats, setPuzzleStats] = useState<PuzzleStats>(() => {
+    if (authStatus === 'unauthenticated') {
+      return applyPuzzleAttemptDraftToStats(
+        loadPuzzleStats(),
+        loadGuestPuzzleDraft()
+      );
+    }
+    return createEmptyPuzzleStats();
+  });
   const [statsScope, setStatsScope] = useState<ProfileStatsScope>('all');
   const [editOpen, setEditOpen] = useState(false);
   const [migrationOpen, setMigrationOpen] = useState(false);
@@ -77,6 +87,10 @@ export const ProfilePage: React.FC = () => {
   const [retrying, setRetrying] = useState(false);
 
   const isAuthenticated = authStatus === 'authenticated' && Boolean(cloudProfileRow);
+  const puzzleScopeKey = getPuzzleScopeKey(
+    authStatus,
+    cloudProfileRow?.id ?? null
+  );
 
   const activeProfile = useMemo(() => {
     if (isAuthenticated && cloudProfileRow) {
@@ -92,19 +106,38 @@ export const ProfilePage: React.FC = () => {
   }, [isAuthenticated, cloudProfileRow, migrationTick]);
 
   const loadCloudPuzzleStatsIfAuthenticated = useCallback(async () => {
-    if (!isAuthenticated || !cloudProfileRow || !supabase) {
-      setPuzzleStats(loadPuzzleStats());
+    if (authStatus === 'loading' || authStatus === 'error') {
+      setPuzzleStats(createEmptyPuzzleStats());
       return;
     }
-    setPuzzleStats(
-      loadCloudPuzzleStatsCache(cloudProfileRow.id) ?? createEmptyPuzzleStats()
-    );
-    const res = await fetchCloudPuzzleState(supabase, cloudProfileRow.id);
-    if (res.ok) {
-      setPuzzleStats(res.stats);
-      saveCloudPuzzleStatsCache(cloudProfileRow.id, res.stats);
+    if (!isAuthenticated || !cloudProfileRow || !supabase) {
+      if (authStatus === 'unauthenticated') {
+        setPuzzleStats(
+          applyPuzzleAttemptDraftToStats(
+            loadPuzzleStats(),
+            loadGuestPuzzleDraft()
+          )
+        );
+      }
+      return;
     }
-  }, [isAuthenticated, cloudProfileRow]);
+    const targetUserId = cloudProfileRow.id;
+    const cached =
+      loadCloudPuzzleStatsCache(targetUserId) ?? createEmptyPuzzleStats();
+    setPuzzleStats(
+      applyPuzzleAttemptDraftToStats(cached, loadCloudPuzzleDraft(targetUserId))
+    );
+    const res = await fetchCloudPuzzleState(supabase, targetUserId);
+    if (res.ok) {
+      saveCloudPuzzleStatsCache(targetUserId, res.stats);
+      setPuzzleStats(
+        applyPuzzleAttemptDraftToStats(
+          res.stats,
+          loadCloudPuzzleDraft(targetUserId)
+        )
+      );
+    }
+  }, [authStatus, isAuthenticated, cloudProfileRow]);
 
   useEffect(() => {
     void loadCloudPuzzleStatsIfAuthenticated();
@@ -119,16 +152,21 @@ export const ProfilePage: React.FC = () => {
         setRatingStore(loadRatingStore());
       }
       if (
-        !isAuthenticated &&
+        puzzleScopeKey === 'guest' &&
         (e.key === PUZZLE_STATS_STORAGE_KEY || e.key === null)
       ) {
-        setPuzzleStats(loadPuzzleStats());
+        setPuzzleStats(
+          applyPuzzleAttemptDraftToStats(
+            loadPuzzleStats(),
+            loadGuestPuzzleDraft()
+          )
+        );
       }
     };
 
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [isAuthenticated]);
+  }, [puzzleScopeKey]);
 
   useEffect(() => {
     if (!saveNotice) return;

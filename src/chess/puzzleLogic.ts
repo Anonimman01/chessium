@@ -2,6 +2,7 @@ import {Chess} from 'chess.js';
 import {applyFenMove} from './boardHelpers';
 import {MoveInput, validateFenString} from './gameModel';
 import {
+  PuzzleAttemptDraft,
   PuzzleCategory,
   PuzzleDefinition,
   PuzzleDifficulty,
@@ -492,9 +493,27 @@ export function giveUpPuzzle(session: PuzzleSessionState): PuzzleSessionState {
 
 export function retryPuzzle(session: PuzzleSessionState): PuzzleSessionState {
   const fresh = createPuzzleSession(session.puzzle);
+  const isFinished =
+    session.status === 'solved' ||
+    session.status === 'revealed' ||
+    session.status === 'failed';
+
+  if (isFinished) {
+    return {
+      ...fresh,
+      orientation: session.orientation,
+    };
+  }
+
+  // Unfinished retry preserves cumulative wrongMoves, hintsUsed, hintLevel, and attempts
+  // for the active attempt so server & client stats stay exact when the puzzle finishes.
   return {
     ...fresh,
     orientation: session.orientation,
+    attempts: session.attempts,
+    wrongMoves: session.wrongMoves,
+    hintLevel: session.hintLevel,
+    hintsUsed: session.hintsUsed,
   };
 }
 
@@ -631,4 +650,197 @@ export function getAdjacentPuzzle(
       ? (index + 1) % pool.length
       : (index - 1 + pool.length) % pool.length;
   return pool[nextIndex];
+}
+
+export function hasUnfinishedDraftProgress(session: PuzzleSessionState): boolean {
+  if (
+    session.status === 'solved' ||
+    session.status === 'revealed' ||
+    session.status === 'failed'
+  ) {
+    return false;
+  }
+  return (
+    session.attempts > 0 ||
+    session.wrongMoves > 0 ||
+    session.hintsUsed > 0 ||
+    session.currentPly > 0
+  );
+}
+
+export function createPuzzleAttemptDraft(
+  session: PuzzleSessionState,
+  elapsedSeconds: number = 0,
+  nowIso: string = new Date().toISOString()
+): PuzzleAttemptDraft | null {
+  if (!hasUnfinishedDraftProgress(session)) {
+    return null;
+  }
+
+  const normalized =
+    session.status === 'waiting_opponent' && session.pendingOpponentMove
+      ? applyPendingOpponentMove(session)
+      : session;
+
+  if (
+    normalized.status !== 'solving' &&
+    normalized.status !== 'incorrect'
+  ) {
+    return null;
+  }
+
+  return {
+    puzzleId: normalized.puzzle.id,
+    fen: normalized.fen,
+    orientation: normalized.orientation,
+    currentPly: normalized.currentPly,
+    status: normalized.status,
+    attempts: normalized.attempts,
+    wrongMoves: normalized.wrongMoves,
+    hintLevel: normalized.hintLevel,
+    hintsUsed: Math.max(0, Math.min(3, normalized.hintsUsed)),
+    elapsedSeconds: Math.max(0, Math.trunc(elapsedSeconds)),
+    lastMove: normalized.lastMove,
+    playedMoves: normalized.playedMoves,
+    feedback: normalized.feedback,
+    updatedAt: nowIso,
+  };
+}
+
+export function restorePuzzleSessionFromDraft(
+  puzzle: PuzzleDefinition,
+  draft: PuzzleAttemptDraft
+): PuzzleSessionState | null {
+  if (!draft || draft.puzzleId !== puzzle.id) {
+    return null;
+  }
+
+  try {
+    const base = createPuzzleSession(puzzle);
+    const ply = draft.currentPly;
+    if (
+      !Number.isInteger(ply) ||
+      ply < 0 ||
+      ply >= base.solutionSteps.length ||
+      ply % 2 !== 0
+    ) {
+      return null;
+    }
+
+    const expectedFen =
+      ply === 0 ? puzzle.fen.trim() : base.solutionSteps[ply - 1].fenAfter;
+    if (draft.fen.trim() !== expectedFen) {
+      return null;
+    }
+
+    const wrongMoves = Math.max(0, Math.trunc(draft.wrongMoves));
+    const attempts = Math.max(wrongMoves, Math.trunc(draft.attempts));
+    const hintLevel = ([0, 1, 2, 3].includes(draft.hintLevel)
+      ? draft.hintLevel
+      : 0) as PuzzleHintLevel;
+    const hintsUsed = Math.max(
+      hintLevel,
+      Math.min(3, Math.trunc(draft.hintsUsed))
+    );
+
+    const playedMoves = base.solutionSteps.slice(0, ply).map(stepToMoveRecord);
+    const lastMove =
+      ply > 0
+        ? {
+            from: base.solutionSteps[ply - 1].from,
+            to: base.solutionSteps[ply - 1].to,
+          }
+        : null;
+
+    return {
+      ...base,
+      orientation: draft.orientation === 'b' ? 'b' : 'w',
+      fen: expectedFen,
+      currentPly: ply,
+      reviewPly: null,
+      status: draft.status === 'incorrect' ? 'incorrect' : 'solving',
+      attempts,
+      wrongMoves,
+      hintLevel,
+      hintsUsed,
+      lastMove,
+      pendingOpponentMove: null,
+      playedMoves,
+      feedback: draft.feedback ?? null,
+      solutionRevealed: false,
+      pointsAwarded: null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function applyPuzzleAttemptDraftToStats(
+  committedStats: PuzzleStats,
+  draft: PuzzleAttemptDraft | null
+): PuzzleStats {
+  if (!draft) return committedStats;
+  const pendingErrors = Math.max(0, Math.trunc(draft.wrongMoves));
+  const pendingHints = Math.max(0, Math.trunc(draft.hintsUsed));
+  if (pendingErrors === 0 && pendingHints === 0) {
+    return committedStats;
+  }
+
+  return {
+    ...committedStats,
+    errors: committedStats.errors + pendingErrors,
+    hintsUsed: committedStats.hintsUsed + pendingHints,
+    currentStreak: pendingErrors > 0 ? 0 : committedStats.currentStreak,
+  };
+}
+
+export function commitPuzzleAttemptToStats(
+  committedStats: PuzzleStats,
+  puzzle: PuzzleDefinition,
+  outcome: PuzzleOutcome,
+  attempts: number,
+  wrongMoves: number,
+  hintsUsed: number,
+  pointsAwarded: number = 0,
+  nowIso: string = new Date().toISOString()
+): PuzzleStats {
+  const isSolved = outcome === 'solved';
+  const cleanWrongMoves = Math.max(0, Math.trunc(wrongMoves));
+  const cleanHintsUsed = Math.max(0, Math.trunc(hintsUsed));
+  const nextCurrentStreak = isSolved
+    ? cleanWrongMoves === 0
+      ? committedStats.currentStreak + 1
+      : 1
+    : 0;
+  const nextBestStreak = Math.max(committedStats.bestStreak, nextCurrentStreak);
+  const nextSolvedIds =
+    isSolved && !committedStats.solvedIds.includes(puzzle.id)
+      ? [...committedStats.solvedIds, puzzle.id]
+      : committedStats.solvedIds;
+
+  const entry = {
+    puzzleId: puzzle.id,
+    title: puzzle.title,
+    category: puzzle.category,
+    rating: puzzle.rating,
+    outcome,
+    attempts: Math.max(0, Math.trunc(attempts)),
+    hintsUsed: cleanHintsUsed,
+    completedAt: nowIso,
+  };
+
+  return {
+    totalSolved: nextSolvedIds.length,
+    correctSolutions: committedStats.correctSolutions + (isSolved ? 1 : 0),
+    errors: committedStats.errors + cleanWrongMoves + (isSolved ? 0 : 1),
+    currentStreak: nextCurrentStreak,
+    bestStreak: nextBestStreak,
+    hintsUsed: committedStats.hintsUsed + cleanHintsUsed,
+    sessionPoints: committedStats.sessionPoints + (isSolved ? pointsAwarded : 0),
+    solvedIds: nextSolvedIds,
+    recentHistory: [entry, ...committedStats.recentHistory].slice(
+      0,
+      RECENT_HISTORY_LIMIT
+    ),
+  };
 }

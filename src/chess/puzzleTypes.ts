@@ -144,6 +144,23 @@ export interface PuzzleStats {
   recentHistory: PuzzleHistoryEntry[];
 }
 
+export interface PuzzleAttemptDraft {
+  puzzleId: string;
+  fen: string;
+  orientation: BoardOrientation;
+  currentPly: number;
+  status: 'solving' | 'incorrect';
+  attempts: number;
+  wrongMoves: number;
+  hintLevel: PuzzleHintLevel;
+  hintsUsed: number;
+  elapsedSeconds: number;
+  lastMove: {from: string; to: string} | null;
+  playedMoves: MoveRecord[];
+  feedback: PuzzleFeedback | null;
+  updatedAt: string;
+}
+
 export interface PuzzleCategoryMeta {
   id: PuzzleCategory;
   label: string;

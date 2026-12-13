@@ -34,6 +34,8 @@ export const PuzzlesPage: React.FC = () => {
     category,
     difficulty,
     session,
+    sessionRevision,
+    initialElapsedSeconds,
     stats,
     cloudSyncError,
     onSelectCategory,
@@ -53,7 +55,7 @@ export const PuzzlesPage: React.FC = () => {
   } = usePuzzleSession();
 
   const [panelView, setPanelView] = useState<PuzzleSidebarView>('task');
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [elapsedSeconds, setElapsedSeconds] = useState(initialElapsedSeconds);
   const categoryTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const isFinished = Boolean(
@@ -65,8 +67,8 @@ export const PuzzlesPage: React.FC = () => {
 
   const activePuzzleId = session?.puzzle.id ?? null;
   useEffect(() => {
-    setElapsedSeconds(0);
-  }, [activePuzzleId]);
+    setElapsedSeconds(initialElapsedSeconds);
+  }, [sessionRevision, initialElapsedSeconds]);
 
   useEffect(() => {
     if (!activePuzzleId || isFinished) return;
@@ -129,10 +131,7 @@ export const PuzzlesPage: React.FC = () => {
               boardTheme={settings.boardTheme}
               showLegalMoves={settings.showLegalMoves}
               onMove={onBoardMove}
-              onRetry={() => {
-                onRetry();
-                setElapsedSeconds(0);
-              }}
+              onRetry={onRetry}
               onFlipOrientation={onFlipOrientation}
             />
           ) : (
@@ -251,10 +250,7 @@ export const PuzzlesPage: React.FC = () => {
                 isAlreadySolved={isCurrentSolvedBefore}
                 elapsedSeconds={elapsedSeconds}
                 onHint={onHint}
-                onRetry={() => {
-                  onRetry();
-                  setElapsedSeconds(0);
-                }}
+                onRetry={onRetry}
                 onStepBack={onStepBack}
                 onStepForward={onStepForward}
                 onShowSolution={onShowSolution}

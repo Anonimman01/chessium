@@ -1,6 +1,13 @@
 import type {SupabaseClient} from '@supabase/supabase-js';
 import {
+  clearGuestPuzzleDraft,
   createEmptyPuzzleStats,
+  isValidPuzzleAttemptDraft,
+  loadGuestPuzzleDraft,
+  loadPuzzleStats,
+  saveGuestPuzzleDraft,
+  savePuzzleStats,
+  type PuzzleAttemptDraft,
   type PuzzleDefinition,
   type PuzzleHistoryEntry,
   type PuzzleOutcome,
@@ -17,6 +24,38 @@ import type {
 
 export const PUZZLE_SYNC_QUEUE_KEY = 'chessium.sync_puzzles_queue.v1';
 export const CLOUD_PUZZLES_CACHE_KEY = 'chessium.cloud_puzzles_cache.v1';
+export const CLOUD_PUZZLES_DRAFT_KEY = 'chessium.cloud_puzzles_drafts.v1';
+
+const resetEpochsByStorage = new WeakMap<StorageLike, Map<string, number>>();
+let fallbackResetEpochs = new Map<string, number>();
+
+function getResetEpochMap(storage: StorageLike | null): Map<string, number> {
+  if (!storage) return fallbackResetEpochs;
+  let map = resetEpochsByStorage.get(storage);
+  if (!map) {
+    map = new Map<string, number>();
+    resetEpochsByStorage.set(storage, map);
+  }
+  return map;
+}
+
+export function getPuzzleResetEpoch(
+  userId: string,
+  storage: StorageLike | null = getDefaultStorage()
+): number {
+  if (!userId) return 0;
+  return getResetEpochMap(storage).get(userId) ?? 0;
+}
+
+function bumpPuzzleResetEpoch(
+  userId: string,
+  storage: StorageLike | null = getDefaultStorage()
+): number {
+  const map = getResetEpochMap(storage);
+  const next = (map.get(userId) ?? 0) + 1;
+  map.set(userId, next);
+  return next;
+}
 
 export function loadCloudPuzzleStatsCache(
   userId: string,
@@ -64,6 +103,64 @@ export function saveCloudPuzzleStatsCache(
     }
     map[userId] = stats;
     storage.setItem(CLOUD_PUZZLES_CACHE_KEY, JSON.stringify(map));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadCloudPuzzleDraft(
+  userId: string,
+  storage: StorageLike | null = getDefaultStorage()
+): PuzzleAttemptDraft | null {
+  if (!storage || !userId) return null;
+  try {
+    const raw = storage.getItem(CLOUD_PUZZLES_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!isPlainObject(parsed)) return null;
+    const entry = parsed[userId];
+    if (!isValidPuzzleAttemptDraft(entry)) return null;
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCloudPuzzleDraft(
+  userId: string,
+  draft: PuzzleAttemptDraft,
+  storage: StorageLike | null = getDefaultStorage()
+): boolean {
+  if (!storage || !userId || !isValidPuzzleAttemptDraft(draft)) return false;
+  try {
+    let map: Record<string, unknown> = {};
+    const raw = storage.getItem(CLOUD_PUZZLES_DRAFT_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (isPlainObject(parsed)) map = parsed;
+    }
+    map[userId] = draft;
+    storage.setItem(CLOUD_PUZZLES_DRAFT_KEY, JSON.stringify(map));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearCloudPuzzleDraft(
+  userId: string,
+  storage: StorageLike | null = getDefaultStorage()
+): boolean {
+  if (!storage || !userId) return false;
+  try {
+    const raw = storage.getItem(CLOUD_PUZZLES_DRAFT_KEY);
+    if (!raw) return true;
+    const parsed = JSON.parse(raw);
+    if (!isPlainObject(parsed)) return true;
+    if (!(userId in parsed)) return true;
+    delete parsed[userId];
+    storage.setItem(CLOUD_PUZZLES_DRAFT_KEY, JSON.stringify(parsed));
     return true;
   } catch {
     return false;
@@ -320,22 +417,68 @@ export async function recordCloudPuzzleAttempt(
   }
 }
 
+export function clearPendingPuzzleAttemptsForUser(
+  userId: string,
+  storage: StorageLike | null = getDefaultStorage()
+): boolean {
+  if (!userId) return false;
+  bumpPuzzleResetEpoch(userId, storage);
+  if (!storage) return false;
+  try {
+    const raw = storage.getItem(PUZZLE_SYNC_QUEUE_KEY);
+    if (!raw) return true;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return true;
+    const preserved = parsed.filter(
+      (item): item is PendingPuzzleAttempt =>
+        isPlainObject(item) && item.userId !== userId
+    );
+    return savePendingPuzzleAttempts(preserved, storage);
+  } catch {
+    return false;
+  }
+}
+
 export async function flushPendingPuzzleAttempts(
   client: SupabaseClient<Database>,
   userId: string,
   storage: StorageLike | null = getDefaultStorage()
-): Promise<{flushedCount: number; remainingCount: number; lastError?: string}> {
+): Promise<{
+  flushedCount: number;
+  remainingCount: number;
+  abortedByReset?: boolean;
+  lastError?: string;
+}> {
+  const startEpoch = getPuzzleResetEpoch(userId, storage);
   const pending = loadPendingPuzzleAttempts(userId, storage);
   if (pending.length === 0) {
     return {flushedCount: 0, remainingCount: 0};
   }
 
+  const pendingIds = new Set(pending.map((item) => item.clientAttemptId));
   let flushedCount = 0;
   const remaining: PendingPuzzleAttempt[] = [];
   let lastError: string | undefined;
 
   for (const item of pending) {
+    if (getPuzzleResetEpoch(userId, storage) !== startEpoch) {
+      return {
+        flushedCount,
+        remainingCount: 0,
+        abortedByReset: true,
+      };
+    }
+
     const res = await recordCloudPuzzleAttempt(client, item);
+
+    if (getPuzzleResetEpoch(userId, storage) !== startEpoch) {
+      return {
+        flushedCount,
+        remainingCount: 0,
+        abortedByReset: true,
+      };
+    }
+
     if (res.ok) {
       flushedCount += 1;
     } else {
@@ -345,44 +488,169 @@ export async function flushPendingPuzzleAttempts(
   }
 
   let otherItems: PendingPuzzleAttempt[] = [];
+  let newlyEnqueuedForUser: PendingPuzzleAttempt[] = [];
+  const stillPresentUserIds = new Set<string>();
+
   if (storage) {
     try {
       const raw = storage.getItem(PUZZLE_SYNC_QUEUE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-          otherItems = parsed.filter(
-            (x): x is PendingPuzzleAttempt =>
-              isPlainObject(x) && x.userId !== userId
-          );
+          for (const x of parsed) {
+            if (!isPlainObject(x) || typeof x.clientAttemptId !== 'string') {
+              continue;
+            }
+            if (x.userId !== userId) {
+              otherItems.push(x as unknown as PendingPuzzleAttempt);
+            } else {
+              stillPresentUserIds.add(x.clientAttemptId);
+              if (!pendingIds.has(x.clientAttemptId)) {
+                newlyEnqueuedForUser.push(x as unknown as PendingPuzzleAttempt);
+              }
+            }
+          }
         }
       }
     } catch {
       otherItems = [];
+      newlyEnqueuedForUser = [];
     }
   }
 
-  savePendingPuzzleAttempts([...otherItems, ...remaining], storage);
+  if (getPuzzleResetEpoch(userId, storage) !== startEpoch) {
+    return {
+      flushedCount,
+      remainingCount: 0,
+      abortedByReset: true,
+    };
+  }
+
+  const filteredRemaining = storage
+    ? remaining.filter((item) => stillPresentUserIds.has(item.clientAttemptId))
+    : remaining;
+
+  savePendingPuzzleAttempts(
+    [...otherItems, ...filteredRemaining, ...newlyEnqueuedForUser],
+    storage
+  );
   return {
     flushedCount,
-    remainingCount: remaining.length,
+    remainingCount: filteredRemaining.length + newlyEnqueuedForUser.length,
     lastError,
   };
 }
 
 export async function resetCloudPuzzleStats(
-  client: SupabaseClient<Database>
+  client: SupabaseClient<Database>,
+  userId?: string,
+  storage: StorageLike | null = getDefaultStorage()
 ): Promise<{ok: true; stats: PuzzleStats} | {ok: false; error: string}> {
   try {
     const {data, error} = await client.rpc('reset_own_puzzle_stats');
     if (error) {
       return {ok: false, error: translateAuthError(error)};
     }
+    const emptyStats = mapCloudPuzzleRowsToStats(data ?? null, []);
+    if (userId) {
+      // Clear ONLY this user's pending queue, draft, and cloud cache after confirmed server reset.
+      clearPendingPuzzleAttemptsForUser(userId, storage);
+      clearCloudPuzzleDraft(userId, storage);
+      saveCloudPuzzleStatsCache(userId, emptyStats, storage);
+    }
     return {
       ok: true,
-      stats: mapCloudPuzzleRowsToStats(data ?? null, []),
+      stats: emptyStats,
     };
   } catch (err) {
     return {ok: false, error: translateAuthError(err)};
   }
+}
+
+export function getPuzzleScopeKey(
+  authStatus: 'loading' | 'authenticated' | 'unauthenticated' | 'error',
+  userId?: string | null
+): string {
+  if (authStatus === 'loading') return 'loading';
+  if (authStatus === 'authenticated' && userId) return `user:${userId}`;
+  if (authStatus === 'unauthenticated') return 'guest';
+  return 'error';
+}
+
+export function parseUserIdFromScopeKey(scopeKey: string): string | null {
+  return scopeKey.startsWith('user:') ? scopeKey.slice(5) : null;
+}
+
+export function loadInitialScopedPuzzleState(
+  scopeKey: string,
+  storage: StorageLike | null = getDefaultStorage()
+): {
+  scopeKey: string;
+  stats: PuzzleStats;
+  draft: PuzzleAttemptDraft | null;
+} {
+  if (scopeKey === 'guest') {
+    return {
+      scopeKey,
+      stats: loadPuzzleStats(storage),
+      draft: loadGuestPuzzleDraft(storage),
+    };
+  }
+
+  const userId = parseUserIdFromScopeKey(scopeKey);
+  if (userId) {
+    return {
+      scopeKey,
+      stats: loadCloudPuzzleStatsCache(userId, storage) ?? createEmptyPuzzleStats(),
+      draft: loadCloudPuzzleDraft(userId, storage),
+    };
+  }
+
+  // 'loading' or 'error': never read or overwrite guest storage
+  return {
+    scopeKey,
+    stats: createEmptyPuzzleStats(),
+    draft: null,
+  };
+}
+
+export function persistScopedPuzzleStats(
+  stateScopeKey: string,
+  activeScopeKey: string,
+  stats: PuzzleStats,
+  storage: StorageLike | null = getDefaultStorage()
+): boolean {
+  if (stateScopeKey !== activeScopeKey) return false;
+  if (activeScopeKey === 'guest') {
+    return savePuzzleStats(stats, Date.now(), storage);
+  }
+  const userId = parseUserIdFromScopeKey(activeScopeKey);
+  if (userId) {
+    return saveCloudPuzzleStatsCache(userId, stats, storage);
+  }
+  return false;
+}
+
+export function persistScopedPuzzleDraft(
+  stateScopeKey: string,
+  activeScopeKey: string,
+  draft: PuzzleAttemptDraft | null,
+  storage: StorageLike | null = getDefaultStorage()
+): boolean {
+  if (stateScopeKey !== activeScopeKey) return false;
+  if (activeScopeKey === 'guest') {
+    if (draft) {
+      return saveGuestPuzzleDraft(draft, storage);
+    }
+    clearGuestPuzzleDraft(storage);
+    return true;
+  }
+  const userId = parseUserIdFromScopeKey(activeScopeKey);
+  if (userId) {
+    if (draft) {
+      return saveCloudPuzzleDraft(userId, draft, storage);
+    }
+    return clearCloudPuzzleDraft(userId, storage);
+  }
+  return false;
 }

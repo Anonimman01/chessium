@@ -1,14 +1,26 @@
 import {StorageLike} from './localGameStorage';
 import {createEmptyPuzzleStats} from './puzzleLogic';
-import {PuzzleHistoryEntry, PuzzleStats, PuzzleTopicCategory} from './puzzleTypes';
+import {
+  PuzzleAttemptDraft,
+  PuzzleHistoryEntry,
+  PuzzleStats,
+  PuzzleTopicCategory,
+} from './puzzleTypes';
 
 export const PUZZLE_STATS_STORAGE_KEY = 'chessium.puzzles_stats.v1';
 export const PUZZLE_STATS_STORAGE_VERSION = 1;
+export const PUZZLE_DRAFT_STORAGE_KEY = 'chessium.puzzles_draft.v1';
+export const PUZZLE_DRAFT_STORAGE_VERSION = 1;
 
 interface PersistedPuzzleStatsV1 {
   version: number;
   savedAt: string;
   stats: PuzzleStats;
+}
+
+interface PersistedPuzzleDraftV1 {
+  version: number;
+  draft: PuzzleAttemptDraft;
 }
 
 const VALID_TOPIC_CATEGORIES: ReadonlySet<string> = new Set<PuzzleTopicCategory>([
@@ -50,6 +62,43 @@ function isValidHistoryEntry(entry: unknown): entry is PuzzleHistoryEntry {
     isNonNegativeFiniteInt(e.hintsUsed) &&
     typeof e.completedAt === 'string'
   );
+}
+
+export function isValidPuzzleAttemptDraft(
+  draft: unknown
+): draft is PuzzleAttemptDraft {
+  if (!draft || typeof draft !== 'object' || Array.isArray(draft)) return false;
+  const d = draft as Record<string, unknown>;
+  if (
+    typeof d.puzzleId !== 'string' ||
+    !d.puzzleId.trim() ||
+    typeof d.fen !== 'string' ||
+    !d.fen.trim() ||
+    (d.orientation !== 'w' && d.orientation !== 'b') ||
+    !isNonNegativeFiniteInt(d.currentPly) ||
+    (d.status !== 'solving' && d.status !== 'incorrect') ||
+    !isNonNegativeFiniteInt(d.attempts) ||
+    !isNonNegativeFiniteInt(d.wrongMoves) ||
+    typeof d.hintLevel !== 'number' ||
+    ![0, 1, 2, 3].includes(d.hintLevel) ||
+    typeof d.hintsUsed !== 'number' ||
+    !Number.isInteger(d.hintsUsed) ||
+    d.hintsUsed < 0 ||
+    d.hintsUsed > 3 ||
+    !isNonNegativeFiniteInt(d.elapsedSeconds) ||
+    !Array.isArray(d.playedMoves) ||
+    typeof d.updatedAt !== 'string'
+  ) {
+    return false;
+  }
+
+  if (d.lastMove !== null) {
+    if (!d.lastMove || typeof d.lastMove !== 'object') return false;
+    const lm = d.lastMove as Record<string, unknown>;
+    if (typeof lm.from !== 'string' || typeof lm.to !== 'string') return false;
+  }
+
+  return true;
 }
 
 export function savePuzzleStats(
@@ -140,5 +189,64 @@ export function loadPuzzleStats(
   } catch {
     clearPuzzleStats(storage);
     return createEmptyPuzzleStats();
+  }
+}
+
+export function saveGuestPuzzleDraft(
+  draft: PuzzleAttemptDraft,
+  storage: StorageLike | null = getDefaultStorage()
+): boolean {
+  if (!storage || !isValidPuzzleAttemptDraft(draft)) return false;
+  try {
+    const payload: PersistedPuzzleDraftV1 = {
+      version: PUZZLE_DRAFT_STORAGE_VERSION,
+      draft,
+    };
+    storage.setItem(PUZZLE_DRAFT_STORAGE_KEY, JSON.stringify(payload));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearGuestPuzzleDraft(
+  storage: StorageLike | null = getDefaultStorage()
+): void {
+  if (!storage) return;
+  try {
+    storage.removeItem(PUZZLE_DRAFT_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadGuestPuzzleDraft(
+  storage: StorageLike | null = getDefaultStorage()
+): PuzzleAttemptDraft | null {
+  if (!storage) return null;
+
+  let raw: string | null = null;
+  try {
+    raw = storage.getItem(PUZZLE_DRAFT_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+
+  if (!raw) return null;
+
+  try {
+    const parsed = JSON.parse(raw) as Partial<PersistedPuzzleDraftV1>;
+    if (
+      !parsed ||
+      parsed.version !== PUZZLE_DRAFT_STORAGE_VERSION ||
+      !isValidPuzzleAttemptDraft(parsed.draft)
+    ) {
+      clearGuestPuzzleDraft(storage);
+      return null;
+    }
+    return parsed.draft;
+  } catch {
+    clearGuestPuzzleDraft(storage);
+    return null;
   }
 }

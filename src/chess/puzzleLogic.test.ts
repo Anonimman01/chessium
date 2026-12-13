@@ -5,15 +5,20 @@ import {PUZZLE_DATASET} from './puzzleDataset';
 import {
   advancePuzzleHint,
   applyPendingOpponentMove,
+  applyPuzzleAttemptDraftToStats,
+  commitPuzzleAttemptToStats,
   createEmptyPuzzleStats,
+  createPuzzleAttemptDraft,
   createPuzzleSession,
   filterPuzzles,
   getActiveHintLines,
   getAdjacentPuzzle,
   giveUpPuzzle,
+  hasUnfinishedDraftProgress,
   recordHintInStats,
   recordPuzzleOutcomeInStats,
   recordWrongMoveInStats,
+  restorePuzzleSessionFromDraft,
   retryPuzzle,
   revealPuzzleSolution,
   stepBackPuzzleView,
@@ -23,9 +28,13 @@ import {
   validatePuzzleDefinition,
 } from './puzzleLogic';
 import {
+  PUZZLE_DRAFT_STORAGE_KEY,
   PUZZLE_STATS_STORAGE_KEY,
+  clearGuestPuzzleDraft,
   clearPuzzleStats,
+  loadGuestPuzzleDraft,
   loadPuzzleStats,
+  saveGuestPuzzleDraft,
   savePuzzleStats,
 } from './puzzleStorage';
 import {PuzzleDefinition} from './puzzleTypes';
@@ -321,4 +330,153 @@ test('puzzle statistics persist to and restore from localStorage and handle corr
   savePuzzleStats(stats, 123456, storage);
   clearPuzzleStats(storage);
   assert.deepEqual(loadPuzzleStats(storage), createEmptyPuzzleStats());
+});
+
+test('unfinished Retry preserves pre-retry wrong moves and hints while finished Retry resets cleanly', () => {
+  const puzzle = PUZZLE_DATASET.find((p) => p.id === 'pz-07')!;
+  let session = createPuzzleSession(puzzle);
+
+  // Error before Retry + 1 hint before Retry
+  const hintRes = advancePuzzleHint(session);
+  assert.equal(hintRes.hintAdded, true);
+  session = hintRes.session;
+
+  const badMove = submitPuzzlePlayerMove(session, {from: 'c6', to: 'a8'});
+  assert.equal(badMove.outcome, 'incorrect');
+  session = badMove.session;
+  assert.equal(session.wrongMoves, 1);
+  assert.equal(session.hintsUsed, 1);
+  assert.equal(session.attempts, 1);
+
+  // Retry while unfinished resets board but preserves cumulative metrics
+  const retriedUnfinished = retryPuzzle(session);
+  assert.equal(retriedUnfinished.status, 'solving');
+  assert.equal(retriedUnfinished.fen, puzzle.fen);
+  assert.equal(retriedUnfinished.currentPly, 0);
+  assert.equal(retriedUnfinished.playedMoves.length, 0);
+  assert.equal(retriedUnfinished.wrongMoves, 1);
+  assert.equal(retriedUnfinished.hintsUsed, 1);
+  assert.equal(retriedUnfinished.hintLevel, 1);
+  assert.equal(retriedUnfinished.attempts, 1);
+
+  // Solve after Retry cleanly (Qe8+ Rxe8 Rxe8#)
+  const m1 = submitPuzzlePlayerMove(retriedUnfinished, {from: 'c6', to: 'e8'});
+  assert.equal(m1.outcome, 'correct_continue');
+  const afterReply = applyPendingOpponentMove(m1.session);
+  const m2 = submitPuzzlePlayerMove(afterReply, {from: 'e1', to: 'e8'});
+  assert.equal(m2.outcome, 'solved');
+  assert.equal(m2.session.wrongMoves, 1);
+  assert.equal(m2.session.hintsUsed, 1);
+  assert.equal(m2.session.attempts, 3);
+
+  // Committed stats reflect pre-retry error & hint and reset previous streak to 1
+  const committedBefore = {
+    ...createEmptyPuzzleStats(),
+    currentStreak: 4,
+    bestStreak: 6,
+  };
+  const committedAfter = commitPuzzleAttemptToStats(
+    committedBefore,
+    puzzle,
+    'solved',
+    m2.session.attempts,
+    m2.session.wrongMoves,
+    m2.session.hintsUsed,
+    m2.session.pointsAwarded ?? 0
+  );
+  assert.equal(committedAfter.errors, 1);
+  assert.equal(committedAfter.hintsUsed, 1);
+  assert.equal(committedAfter.currentStreak, 1);
+  assert.equal(committedAfter.bestStreak, 6);
+});
+
+test('unfinished puzzle attempt draft persists across reload without fake completed attempts and restores board/hints/errors', () => {
+  const storage = createMemoryStorage();
+  const puzzle = PUZZLE_DATASET.find((p) => p.id === 'pz-07')!;
+
+  let session = createPuzzleSession(puzzle);
+  assert.equal(hasUnfinishedDraftProgress(session), false);
+  assert.equal(createPuzzleAttemptDraft(session, 10), null);
+
+  // Make 1 wrong move, use 2 hints, and play the first correct move (waiting_opponent)
+  session = submitPuzzlePlayerMove(session, {from: 'c6', to: 'a8'}).session;
+  session = advancePuzzleHint(session).session;
+  session = advancePuzzleHint(session).session;
+  session = submitPuzzlePlayerMove(session, {from: 'c6', to: 'e8'}).session;
+  assert.equal(session.status, 'waiting_opponent');
+
+  const draft = createPuzzleAttemptDraft(session, 27, '2026-12-13T01:00:00.000Z');
+  assert.ok(draft);
+  assert.equal(draft.status, 'solving');
+  assert.equal(draft.currentPly, 2); // normalized past waiting_opponent reply
+  assert.equal(draft.wrongMoves, 1);
+  assert.equal(draft.hintsUsed, 2);
+  assert.equal(draft.hintLevel, 2);
+  assert.equal(draft.elapsedSeconds, 27);
+
+  assert.equal(saveGuestPuzzleDraft(draft, storage), true);
+  const loadedDraft = loadGuestPuzzleDraft(storage);
+  assert.ok(loadedDraft);
+
+  // Effective stats show intermediate error, hints, and broken streak without creating a completed attempt
+  const committed = {
+    ...createEmptyPuzzleStats(),
+    currentStreak: 3,
+    bestStreak: 5,
+  };
+  const effective = applyPuzzleAttemptDraftToStats(committed, loadedDraft);
+  assert.equal(effective.errors, 1);
+  assert.equal(effective.hintsUsed, 2);
+  assert.equal(effective.currentStreak, 0);
+  assert.equal(effective.bestStreak, 5);
+  assert.equal(effective.recentHistory.length, 0);
+
+  // Restore session after reload and complete the puzzle
+  const restored = restorePuzzleSessionFromDraft(puzzle, loadedDraft);
+  assert.ok(restored);
+  assert.equal(restored.currentPly, 2);
+  assert.equal(restored.wrongMoves, 1);
+  assert.equal(restored.hintsUsed, 2);
+  assert.equal(restored.playedMoves.length, 2);
+
+  const solved = submitPuzzlePlayerMove(restored, {from: 'e1', to: 'e8'});
+  assert.equal(solved.outcome, 'solved');
+
+  // Corrupted draft falls back safely and clears storage key
+  storage.setItem(PUZZLE_DRAFT_STORAGE_KEY, '{"version":1,"draft":{"puzzleId":""}}');
+  assert.equal(loadGuestPuzzleDraft(storage), null);
+  assert.equal(storage.getItem(PUZZLE_DRAFT_STORAGE_KEY), null);
+
+  clearGuestPuzzleDraft(storage);
+  assert.equal(loadGuestPuzzleDraft(storage), null);
+});
+
+test('commitPuzzleAttemptToStats maintains currentStreak and bestStreak identically to server rules', () => {
+  const pz1 = PUZZLE_DATASET[0];
+  const pz2 = PUZZLE_DATASET[1];
+  const pz3 = PUZZLE_DATASET[2];
+
+  let stats = createEmptyPuzzleStats();
+  // Clean solve #1 -> streak 1, best 1
+  stats = commitPuzzleAttemptToStats(stats, pz1, 'solved', 1, 0, 0, 20);
+  assert.equal(stats.currentStreak, 1);
+  assert.equal(stats.bestStreak, 1);
+
+  // Clean solve #2 -> streak 2, best 2
+  stats = commitPuzzleAttemptToStats(stats, pz2, 'solved', 1, 0, 0, 21);
+  assert.equal(stats.currentStreak, 2);
+  assert.equal(stats.bestStreak, 2);
+
+  // Solve #3 with wrongMoves = 2 -> streak resets to 1, best stays 2, errors += 2
+  stats = commitPuzzleAttemptToStats(stats, pz3, 'solved', 3, 2, 1, 10);
+  assert.equal(stats.currentStreak, 1);
+  assert.equal(stats.bestStreak, 2);
+  assert.equal(stats.errors, 2);
+  assert.equal(stats.hintsUsed, 1);
+
+  // Failed attempt with 1 wrong move -> streak 0, best 2, errors += (1 + 1)
+  stats = commitPuzzleAttemptToStats(stats, pz1, 'failed', 1, 1, 0, 0);
+  assert.equal(stats.currentStreak, 0);
+  assert.equal(stats.bestStreak, 2);
+  assert.equal(stats.errors, 4);
 });

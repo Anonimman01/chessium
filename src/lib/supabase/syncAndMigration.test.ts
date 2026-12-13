@@ -5,21 +5,32 @@ import {
   ANALYSIS_SAVED_LIST_KEY,
   PROFILE_STORAGE_KEY,
   PUZZLE_DATASET,
+  PUZZLE_DRAFT_STORAGE_KEY,
   PUZZLE_STATS_STORAGE_KEY,
   SETTINGS_STORAGE_KEY,
   type ChessiumSettings,
   type PuzzleStats,
   type SavedAnalysisEntry,
   type StorageLike,
+  advancePuzzleHint,
+  applyPendingOpponentMove,
+  commitPuzzleAttemptToStats,
   createDefaultProfile,
   createDefaultSettings,
   createEmptyAnalysisState,
+  createEmptyPuzzleStats,
+  createPuzzleAttemptDraft,
+  createPuzzleSession,
+  loadGuestPuzzleDraft,
   loadPlayerProfile,
   loadPuzzleStats,
   loadSettings,
+  retryPuzzle,
+  saveGuestPuzzleDraft,
   savePlayerProfile,
   savePuzzleStats,
   saveSettings,
+  submitPuzzlePlayerMove,
 } from '../../chess';
 import {
   ANALYSIS_SYNC_QUEUE_KEY,
@@ -52,12 +63,25 @@ import {
   savePreferencesSyncMeta,
 } from './preferencesService';
 import {
+  CLOUD_PUZZLES_CACHE_KEY,
+  CLOUD_PUZZLES_DRAFT_KEY,
+  PUZZLE_SYNC_QUEUE_KEY,
+  clearCloudPuzzleDraft,
+  clearPendingPuzzleAttemptsForUser,
   createClientAttemptPayload,
   enqueuePendingPuzzleAttempt,
   flushPendingPuzzleAttempts,
+  getPuzzleScopeKey,
+  loadCloudPuzzleDraft,
   loadCloudPuzzleStatsCache,
+  loadInitialScopedPuzzleState,
   loadPendingPuzzleAttempts,
   mapCloudPuzzleRowsToStats,
+  persistScopedPuzzleDraft,
+  persistScopedPuzzleStats,
+  recordCloudPuzzleAttempt,
+  resetCloudPuzzleStats,
+  saveCloudPuzzleDraft,
   saveCloudPuzzleStatsCache,
 } from './puzzleService';
 
@@ -143,6 +167,8 @@ interface MockSupabaseState {
   puzzleAttempts: PuzzleAttemptRow[];
   failOnRpc?: string;
   failOnAnalysisUpsert?: boolean;
+  onBeforeRpc?: (fn: string, args: Record<string, unknown>) => Promise<void> | void;
+  shouldFailRpc?: (fn: string, args: Record<string, unknown>) => boolean;
   rpcCalls: Array<{fn: string; args: Record<string, unknown>}>;
 }
 
@@ -157,6 +183,8 @@ function createMockSupabase(initial?: Partial<MockSupabaseState>): {
     puzzleAttempts: initial?.puzzleAttempts ? [...initial.puzzleAttempts] : [],
     failOnRpc: initial?.failOnRpc,
     failOnAnalysisUpsert: initial?.failOnAnalysisUpsert ?? false,
+    onBeforeRpc: initial?.onBeforeRpc,
+    shouldFailRpc: initial?.shouldFailRpc,
     rpcCalls: [],
   };
 
@@ -299,34 +327,111 @@ function createMockSupabase(initial?: Partial<MockSupabaseState>): {
       throw new Error(`Unexpected mock table: ${table}`);
     },
     async rpc(fnName: string, args: Record<string, unknown> = {}) {
+      if (state.onBeforeRpc) {
+        await state.onBeforeRpc(fnName, args);
+      }
       state.rpcCalls.push({fn: fnName, args});
-      if (state.failOnRpc === fnName) {
+      if (
+        state.failOnRpc === fnName ||
+        (state.shouldFailRpc && state.shouldFailRpc(fnName, args))
+      ) {
         return {data: null, error: {message: 'Failed to fetch'}};
       }
       if (fnName === 'record_puzzle_attempt') {
+        const clientAttemptId = String(args.p_client_attempt_id);
+        const existingAttempt = state.puzzleAttempts.find(
+          (a) =>
+            a.user_id === state.profile.id &&
+            a.client_attempt_id === clientAttemptId
+        );
+        if (existingAttempt && state.puzzleStats) {
+          return {data: state.puzzleStats, error: null};
+        }
+
+        const outcome = String(args.p_outcome) as 'solved' | 'failed' | 'revealed';
+        const isSolved = outcome === 'solved';
+        const wrongMoves = Number(args.p_wrong_moves_count ?? 0);
+        const hintsUsed = Number(args.p_hints_used ?? 0);
+        const rating = Number(args.p_puzzle_rating ?? 1200);
+        const points = isSolved
+          ? Math.max(
+              5,
+              Math.max(10, Math.round(rating / 40)) -
+                (wrongMoves * 6 + hintsUsed * 5)
+            )
+          : 0;
+
+        state.puzzleAttempts.push({
+          id: `att-${state.puzzleAttempts.length + 1}`,
+          user_id: state.profile.id,
+          client_attempt_id: clientAttemptId,
+          puzzle_id: String(args.p_puzzle_id),
+          puzzle_title: String(args.p_puzzle_title ?? ''),
+          category: String(args.p_category ?? 'tactics'),
+          puzzle_rating: rating,
+          outcome,
+          is_solved: isSolved,
+          attempts_count: Number(args.p_attempts_count ?? 0),
+          wrong_moves_count: wrongMoves,
+          hints_used: hintsUsed,
+          time_spent_seconds: Number(args.p_time_spent_seconds ?? 0),
+          points_awarded: points,
+          completed_at: String(args.p_completed_at ?? '2026-12-12T15:00:00.000Z'),
+          created_at: '2026-12-12T15:00:00.000Z',
+        });
+
+        const prevStreak = state.puzzleStats?.current_streak ?? 0;
+        const nextStreak =
+          isSolved && wrongMoves === 0 ? prevStreak + 1 : isSolved ? 1 : 0;
+        const nextBest = Math.max(state.puzzleStats?.best_streak ?? 0, nextStreak);
+        const nextSolvedIds = isSolved
+          ? [
+              ...new Set([
+                ...(state.puzzleStats?.solved_ids ?? []),
+                String(args.p_puzzle_id),
+              ]),
+            ]
+          : [...(state.puzzleStats?.solved_ids ?? [])];
+
         const nextRow: PuzzleStatsRow = {
           user_id: state.profile.id,
-          solved_count: (state.puzzleStats?.solved_count ?? 0) + 1,
-          correct_solutions: (state.puzzleStats?.correct_solutions ?? 0) + 1,
+          solved_count: nextSolvedIds.length,
+          correct_solutions:
+            (state.puzzleStats?.correct_solutions ?? 0) + (isSolved ? 1 : 0),
           attempted_count: (state.puzzleStats?.attempted_count ?? 0) + 1,
-          errors_count: state.puzzleStats?.errors_count ?? 0,
-          current_streak: (state.puzzleStats?.current_streak ?? 0) + 1,
-          best_streak: Math.max(
-            state.puzzleStats?.best_streak ?? 0,
-            (state.puzzleStats?.current_streak ?? 0) + 1
-          ),
-          hints_used: state.puzzleStats?.hints_used ?? 0,
-          session_points: (state.puzzleStats?.session_points ?? 0) + 15,
-          solved_ids: [
-            ...new Set([
-              ...(state.puzzleStats?.solved_ids ?? []),
-              String(args.p_puzzle_id),
-            ]),
-          ],
+          errors_count:
+            (state.puzzleStats?.errors_count ?? 0) +
+            wrongMoves +
+            (isSolved ? 0 : 1),
+          current_streak: nextStreak,
+          best_streak: nextBest,
+          hints_used: (state.puzzleStats?.hints_used ?? 0) + hintsUsed,
+          session_points: (state.puzzleStats?.session_points ?? 0) + points,
+          solved_ids: nextSolvedIds,
           updated_at: '2026-12-12T15:00:00.000Z',
         };
         state.puzzleStats = nextRow;
         return {data: nextRow, error: null};
+      }
+      if (fnName === 'reset_own_puzzle_stats') {
+        state.puzzleAttempts = state.puzzleAttempts.filter(
+          (a) => a.user_id !== state.profile.id
+        );
+        const resetRow: PuzzleStatsRow = {
+          user_id: state.profile.id,
+          solved_count: 0,
+          correct_solutions: 0,
+          attempted_count: 0,
+          errors_count: 0,
+          current_streak: 0,
+          best_streak: 0,
+          hints_used: 0,
+          session_points: 0,
+          solved_ids: [],
+          updated_at: '2026-12-13T01:00:00.000Z',
+        };
+        state.puzzleStats = resetRow;
+        return {data: resetRow, error: null};
       }
       if (fnName === 'migrate_local_puzzle_stats') {
         const incomingIds = Array.isArray(args.p_solved_ids)
@@ -764,5 +869,389 @@ describe('offline / guest compatibility', () => {
     };
     assert.equal(savePlayerProfile(p, Date.now(), storage), true);
     assert.equal(loadPlayerProfile(storage).displayName, 'Guest GM');
+  });
+});
+
+describe('Puzzle Statistics Sync — auth loading, scope isolation, reset queue safety, and retry streak parity', () => {
+  it('never reads or writes guest stats or drafts while authStatus === loading or on mismatched scope transitions', () => {
+    const storage = createMemoryStorage();
+    const guestStats: PuzzleStats = {
+      ...createEmptyPuzzleStats(),
+      totalSolved: 3,
+      correctSolutions: 3,
+      currentStreak: 2,
+      bestStreak: 2,
+      solvedIds: ['pz-01', 'pz-02', 'pz-03'],
+    };
+    savePuzzleStats(guestStats, 1000, storage);
+
+    const puzzle = PUZZLE_DATASET[0];
+    const draftSession = submitPuzzlePlayerMove(createPuzzleSession(puzzle), {
+      from: 'h5',
+      to: 'h4',
+    }).session;
+    const guestDraft = createPuzzleAttemptDraft(draftSession, 12)!;
+    saveGuestPuzzleDraft(guestDraft, storage);
+
+    const rawGuestStatsBefore = storage.getItem(PUZZLE_STATS_STORAGE_KEY);
+    const rawGuestDraftBefore = storage.getItem(PUZZLE_DRAFT_STORAGE_KEY);
+
+    // During authStatus === 'loading', state starts empty and writes are blocked
+    const loadingScope = getPuzzleScopeKey('loading', null);
+    assert.equal(loadingScope, 'loading');
+    const loadingState = loadInitialScopedPuzzleState(loadingScope, storage);
+    assert.equal(loadingState.stats.totalSolved, 0);
+    assert.equal(loadingState.draft, null);
+
+    assert.equal(
+      persistScopedPuzzleStats(
+        loadingScope,
+        loadingScope,
+        createEmptyPuzzleStats(),
+        storage
+      ),
+      false
+    );
+    assert.equal(
+      persistScopedPuzzleDraft(loadingScope, loadingScope, guestDraft, storage),
+      false
+    );
+
+    // Mismatched scope transition (e.g. user-1 stats during sign-out render before scope settles to guest) is blocked
+    const user1Stats: PuzzleStats = {
+      ...createEmptyPuzzleStats(),
+      totalSolved: 9,
+      solvedIds: ['pz-01'],
+    };
+    assert.equal(
+      persistScopedPuzzleStats('user:user-1', 'guest', user1Stats, storage),
+      false
+    );
+    assert.equal(
+      persistScopedPuzzleStats('guest', 'user:user-1', guestStats, storage),
+      false
+    );
+    assert.equal(
+      persistScopedPuzzleDraft('user:user-1', 'guest', guestDraft, storage),
+      false
+    );
+
+    // Guest data stayed 100% untouched
+    assert.equal(storage.getItem(PUZZLE_STATS_STORAGE_KEY), rawGuestStatsBefore);
+    assert.equal(storage.getItem(PUZZLE_DRAFT_STORAGE_KEY), rawGuestDraftBefore);
+  });
+
+  it('isolates stats, drafts, and queues across guest, user-1, and user-2 on account switches', () => {
+    const storage = createMemoryStorage();
+
+    // Seed guest
+    savePuzzleStats(
+      {...createEmptyPuzzleStats(), totalSolved: 1, solvedIds: ['pz-01']},
+      1000,
+      storage
+    );
+    const pz2 = PUZZLE_DATASET[1];
+    const guestSession = submitPuzzlePlayerMove(createPuzzleSession(pz2), {
+      from: 'e1',
+      to: 'e2',
+    }).session;
+    saveGuestPuzzleDraft(createPuzzleAttemptDraft(guestSession, 5)!, storage);
+
+    // Seed user-1
+    saveCloudPuzzleStatsCache(
+      'user-1',
+      {...createEmptyPuzzleStats(), totalSolved: 4, solvedIds: ['pz-01', 'pz-02', 'pz-03', 'pz-04']},
+      storage
+    );
+    const pz5 = PUZZLE_DATASET[4];
+    const u1Session = advancePuzzleHint(createPuzzleSession(pz5)).session;
+    saveCloudPuzzleDraft('user-1', createPuzzleAttemptDraft(u1Session, 19)!, storage);
+
+    // Transition loading -> user-1 -> user-2 -> guest
+    const u1State = loadInitialScopedPuzzleState(
+      getPuzzleScopeKey('authenticated', 'user-1'),
+      storage
+    );
+    assert.equal(u1State.stats.totalSolved, 4);
+    assert.equal(u1State.draft?.puzzleId, pz5.id);
+    assert.equal(u1State.draft?.hintsUsed, 1);
+
+    const u2State = loadInitialScopedPuzzleState(
+      getPuzzleScopeKey('authenticated', 'user-2'),
+      storage
+    );
+    assert.equal(u2State.stats.totalSolved, 0);
+    assert.equal(u2State.draft, null);
+
+    const guestState = loadInitialScopedPuzzleState(
+      getPuzzleScopeKey('unauthenticated', null),
+      storage
+    );
+    assert.equal(guestState.stats.totalSolved, 1);
+    assert.equal(guestState.draft?.puzzleId, pz2.id);
+    assert.equal(guestState.draft?.wrongMoves, 1);
+
+    // Clearing user-1 draft leaves user-2 and guest untouched
+    clearCloudPuzzleDraft('user-1', storage);
+    assert.equal(loadCloudPuzzleDraft('user-1', storage), null);
+    assert.equal(loadGuestPuzzleDraft(storage)?.puzzleId, pz2.id);
+    assert.ok(storage.getItem(CLOUD_PUZZLES_DRAFT_KEY));
+  });
+
+  it('clears user pending queue, draft, and cache ONLY after confirmed reset and preserves other users and guest data', async () => {
+    const storage = createMemoryStorage();
+    const guestStats = {
+      ...createEmptyPuzzleStats(),
+      totalSolved: 2,
+      solvedIds: ['pz-01', 'pz-02'],
+    };
+    savePuzzleStats(guestStats, 1000, storage);
+
+    const u1Attempt = createClientAttemptPayload({
+      userId: 'user-1',
+      puzzle: PUZZLE_DATASET[0],
+      outcome: 'solved',
+      attemptsCount: 1,
+      wrongMovesCount: 0,
+      hintsUsed: 0,
+      timeSpentSeconds: 12,
+    });
+    const u2Attempt = createClientAttemptPayload({
+      userId: 'user-2',
+      puzzle: PUZZLE_DATASET[1],
+      outcome: 'solved',
+      attemptsCount: 1,
+      wrongMovesCount: 0,
+      hintsUsed: 0,
+      timeSpentSeconds: 15,
+    });
+    enqueuePendingPuzzleAttempt(u1Attempt, storage);
+    enqueuePendingPuzzleAttempt(u2Attempt, storage);
+
+    saveCloudPuzzleStatsCache(
+      'user-1',
+      {...createEmptyPuzzleStats(), totalSolved: 1, solvedIds: ['pz-01']},
+      storage
+    );
+    saveCloudPuzzleDraft(
+      'user-1',
+      createPuzzleAttemptDraft(
+        advancePuzzleHint(createPuzzleSession(PUZZLE_DATASET[2])).session,
+        8
+      )!,
+      storage
+    );
+
+    // 1) Failed reset must NOT clear queue, draft, or cache
+    const failingClient = createMockSupabase({
+      failOnRpc: 'reset_own_puzzle_stats',
+    }).client;
+    const failRes = await resetCloudPuzzleStats(failingClient, 'user-1', storage);
+    assert.equal(failRes.ok, false);
+    assert.equal(loadPendingPuzzleAttempts('user-1', storage).length, 1);
+    assert.equal(loadCloudPuzzleStatsCache('user-1', storage)?.totalSolved, 1);
+    assert.ok(loadCloudPuzzleDraft('user-1', storage));
+
+    // 2) Confirmed reset clears ONLY user-1 data, preserving user-2 queue and guest stats
+    const okMock = createMockSupabase({
+      puzzleStats: {
+        user_id: 'user-1',
+        solved_count: 1,
+        correct_solutions: 1,
+        attempted_count: 1,
+        errors_count: 0,
+        current_streak: 1,
+        best_streak: 1,
+        hints_used: 0,
+        session_points: 20,
+        solved_ids: ['pz-01'],
+        updated_at: '2026-12-13T00:00:00.000Z',
+      },
+    });
+    const okRes = await resetCloudPuzzleStats(okMock.client, 'user-1', storage);
+    assert.equal(okRes.ok, true);
+    if (!okRes.ok) return;
+    assert.equal(okRes.stats.totalSolved, 0);
+    assert.equal(loadPendingPuzzleAttempts('user-1', storage).length, 0);
+    assert.equal(loadPendingPuzzleAttempts('user-2', storage).length, 1);
+    assert.equal(loadCloudPuzzleDraft('user-1', storage), null);
+    assert.equal(loadCloudPuzzleStatsCache('user-1', storage)?.totalSolved, 0);
+    assert.equal(loadPuzzleStats(storage).totalSolved, 2);
+
+    // Re-flushing user-1 after reset has 0 items and never resurrects old stats
+    const flushAfter = await flushPendingPuzzleAttempts(
+      okMock.client,
+      'user-1',
+      storage
+    );
+    assert.equal(flushAfter.flushedCount, 0);
+    assert.equal(okMock.state.puzzleStats?.solved_count, 0);
+  });
+
+  it('aborts in-flight queue flush when reset happens concurrently and retries failed queue items without losing new items', async () => {
+    const storage = createMemoryStorage();
+    const a1 = createClientAttemptPayload({
+      userId: 'user-1',
+      puzzle: PUZZLE_DATASET[0],
+      outcome: 'solved',
+      attemptsCount: 1,
+      wrongMovesCount: 0,
+      hintsUsed: 0,
+      timeSpentSeconds: 10,
+      completedAt: '2026-12-13T01:00:00.000Z',
+    });
+    const a2 = createClientAttemptPayload({
+      userId: 'user-1',
+      puzzle: PUZZLE_DATASET[1],
+      outcome: 'solved',
+      attemptsCount: 1,
+      wrongMovesCount: 0,
+      hintsUsed: 0,
+      timeSpentSeconds: 11,
+      completedAt: '2026-12-13T01:01:00.000Z',
+    });
+    enqueuePendingPuzzleAttempt(a1, storage);
+    enqueuePendingPuzzleAttempt(a2, storage);
+
+    // Simulate user clicking reset while a1 is in-flight during flush
+    let resetTriggered = false;
+    const raceMock = createMockSupabase({
+      onBeforeRpc: async (fnName) => {
+        if (fnName === 'record_puzzle_attempt' && !resetTriggered) {
+          resetTriggered = true;
+          clearPendingPuzzleAttemptsForUser('user-1', storage);
+        }
+      },
+    });
+
+    const abortedFlush = await flushPendingPuzzleAttempts(
+      raceMock.client,
+      'user-1',
+      storage
+    );
+    assert.equal(abortedFlush.abortedByReset, true);
+    assert.equal(abortedFlush.remainingCount, 0);
+    // Must stop before sending a2 and must not resurrect a1/a2 into storage
+    assert.equal(raceMock.state.rpcCalls.length, 1);
+    assert.equal(loadPendingPuzzleAttempts('user-1', storage).length, 0);
+
+    // Retry queue behavior: a1 fails, a2 succeeds, and a3 enqueued mid-flush is preserved
+    const storage2 = createMemoryStorage();
+    enqueuePendingPuzzleAttempt(a1, storage2);
+    enqueuePendingPuzzleAttempt(a2, storage2);
+    const a3 = createClientAttemptPayload({
+      userId: 'user-1',
+      puzzle: PUZZLE_DATASET[2],
+      outcome: 'solved',
+      attemptsCount: 1,
+      wrongMovesCount: 0,
+      hintsUsed: 0,
+      timeSpentSeconds: 9,
+      completedAt: '2026-12-13T01:02:00.000Z',
+    });
+
+    let enqueuedMidFlush = false;
+    const retryMock = createMockSupabase({
+      shouldFailRpc: (_fn, args) => args.p_client_attempt_id === a1.clientAttemptId,
+      onBeforeRpc: (_fn, args) => {
+        if (
+          !enqueuedMidFlush &&
+          args.p_client_attempt_id === a2.clientAttemptId
+        ) {
+          enqueuedMidFlush = true;
+          enqueuePendingPuzzleAttempt(a3, storage2);
+        }
+      },
+    });
+
+    const partialFlush = await flushPendingPuzzleAttempts(
+      retryMock.client,
+      'user-1',
+      storage2
+    );
+    assert.equal(partialFlush.flushedCount, 1); // a2 succeeded
+    assert.equal(partialFlush.remainingCount, 2); // a1 failed + a3 newly enqueued
+    const remainingIds = loadPendingPuzzleAttempts('user-1', storage2).map(
+      (x) => x.clientAttemptId
+    );
+    assert.deepEqual(remainingIds, [a1.clientAttemptId, a3.clientAttemptId]);
+
+    // Second retry succeeds for both a1 and a3
+    retryMock.state.shouldFailRpc = undefined;
+    const secondFlush = await flushPendingPuzzleAttempts(
+      retryMock.client,
+      'user-1',
+      storage2
+    );
+    assert.equal(secondFlush.flushedCount, 2);
+    assert.equal(secondFlush.remainingCount, 0);
+    assert.equal(storage2.getItem(CLOUD_PUZZLES_CACHE_KEY), null);
+    assert.ok(storage2.getItem(PUZZLE_SYNC_QUEUE_KEY));
+  });
+
+  it('keeps client and server currentStreak & bestStreak identical after error before Retry and clean solve after Retry', async () => {
+    const mock = createMockSupabase({
+      puzzleStats: {
+        user_id: 'user-1',
+        solved_count: 3,
+        correct_solutions: 3,
+        attempted_count: 3,
+        errors_count: 0,
+        current_streak: 3,
+        best_streak: 4,
+        hints_used: 0,
+        session_points: 60,
+        solved_ids: ['pz-01', 'pz-02', 'pz-03'],
+        updated_at: '2026-12-13T00:00:00.000Z',
+      },
+    });
+
+    const puzzle = PUZZLE_DATASET.find((p) => p.id === 'pz-07')!;
+    let session = createPuzzleSession(puzzle);
+
+    // 1. Error + hint before Retry
+    session = advancePuzzleHint(session).session;
+    session = submitPuzzlePlayerMove(session, {from: 'c6', to: 'a8'}).session;
+    // 2. Unfinished Retry
+    session = retryPuzzle(session);
+    // 3. Clean solve after Retry
+    session = submitPuzzlePlayerMove(session, {from: 'c6', to: 'e8'}).session;
+    session = applyPendingOpponentMove(session);
+    const solvedRes = submitPuzzlePlayerMove(session, {from: 'e1', to: 'e8'});
+    assert.equal(solvedRes.outcome, 'solved');
+
+    const localBefore = mapCloudPuzzleRowsToStats(mock.state.puzzleStats, []);
+    const localAfter = commitPuzzleAttemptToStats(
+      localBefore,
+      puzzle,
+      'solved',
+      solvedRes.session.attempts,
+      solvedRes.session.wrongMoves,
+      solvedRes.session.hintsUsed,
+      solvedRes.session.pointsAwarded ?? 0
+    );
+
+    const payload = createClientAttemptPayload({
+      userId: 'user-1',
+      puzzle,
+      outcome: 'solved',
+      attemptsCount: solvedRes.session.attempts,
+      wrongMovesCount: solvedRes.session.wrongMoves,
+      hintsUsed: solvedRes.session.hintsUsed,
+      timeSpentSeconds: 20,
+    });
+    const rpcRes = await recordCloudPuzzleAttempt(mock.client, payload);
+    assert.equal(rpcRes.ok, true);
+    if (!rpcRes.ok) return;
+
+    const serverAfter = mapCloudPuzzleRowsToStats(rpcRes.statsRow, []);
+    // Both client and server set currentStreak = 1 (not 4!) and preserve bestStreak = 4
+    assert.equal(localAfter.currentStreak, 1);
+    assert.equal(serverAfter.currentStreak, 1);
+    assert.equal(localAfter.bestStreak, 4);
+    assert.equal(serverAfter.bestStreak, 4);
+    assert.equal(localAfter.errors, serverAfter.errors);
+    assert.equal(localAfter.hintsUsed, serverAfter.hintsUsed);
+    assert.equal(localAfter.sessionPoints, serverAfter.sessionPoints);
   });
 });
