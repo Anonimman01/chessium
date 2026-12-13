@@ -87,7 +87,11 @@ export function Tabs<T extends string>({
                   : 'bg-surface border border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-strong'
             }`}
           >
-            {item.icon && <span className="inline-flex shrink-0">{item.icon}</span>}
+            {item.icon && (
+              <span aria-hidden="true" className="inline-flex shrink-0">
+                {item.icon}
+              </span>
+            )}
             <span>{item.label}</span>
             {typeof item.count === 'number' && (
               <span

@@ -5,6 +5,7 @@ import {Avatar, Badge, Button, Card} from '../ui';
 
 export interface ProfileHeaderProps {
   profile: PlayerProfile;
+  isAuthenticated?: boolean;
   onEditClick: () => void;
 }
 
@@ -20,6 +21,7 @@ function formatRegistrationDate(iso: string): string | null {
 
 export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   profile,
+  isAuthenticated = false,
   onEditClick,
 }) => {
   const formattedRegistered = profile.registeredAt
@@ -38,6 +40,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
           src={profile.avatarUrl}
           name={profile.displayName}
           size="xl"
+          isOnline={isAuthenticated}
           className="w-[64px] h-[64px] sm:w-[72px] sm:h-[72px]"
         />
 
@@ -45,16 +48,16 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
           <div className="flex items-center gap-2.5 flex-wrap">
             <h2
               data-testid="profile-display-name"
-              className="text-[20px] sm:text-[22px] font-bold tracking-tight text-text-primary leading-tight break-words"
+              className="text-[20px] sm:text-[22px] font-semibold tracking-tight text-text-primary leading-tight break-words"
             >
               {profile.displayName}
             </h2>
             <Badge
-              variant="default"
+              variant={isAuthenticated ? 'success' : 'default'}
               size="sm"
-              icon={<ShieldCheck className="w-3 h-3" strokeWidth={2} />}
+              icon={<ShieldCheck className="w-3 h-3" strokeWidth={2} aria-hidden="true" />}
             >
-              Локальный профиль
+              {isAuthenticated ? 'Аккаунт Chessium' : 'Локальный профиль'}
             </Badge>
           </div>
 
@@ -69,7 +72,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
             <span>Игрок Chessium</span>
             {formattedRegistered && (
               <span className="inline-flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                <Calendar className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                 <span>На Chessium с {formattedRegistered}</span>
               </span>
             )}
@@ -91,7 +94,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
           variant="secondary"
           size="sm"
           onClick={onEditClick}
-          leftIcon={<Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />}
+          leftIcon={<Pencil className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />}
           className="w-full sm:w-auto"
         >
           Редактировать профиль

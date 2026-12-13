@@ -104,7 +104,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         </div>
 
         {error ? (
-          <p id={errorId} className="mt-1.5 text-[12px] text-danger">
+          <p id={errorId} role="alert" className="mt-1.5 text-[12px] text-[#f08b8b]">
             {error}
           </p>
         ) : (

@@ -36,7 +36,7 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
   return (
     <Card
       as="article"
-      variant="interactive"
+      variant="default"
       padding="md"
       className="flex flex-col gap-3 min-w-0 h-full"
     >
@@ -56,7 +56,7 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
             {tournament.description}
           </p>
         ) : (
-          <p className="text-[12.5px] text-text-muted/80 italic">
+          <p className="text-[12.5px] text-text-muted italic">
             Без описания
           </p>
         )}
@@ -110,7 +110,7 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
         <Button
           variant="secondary"
           size="sm"
-          rightIcon={<ChevronRight className="w-3.5 h-3.5" strokeWidth={2} />}
+          rightIcon={<ChevronRight className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />}
           onClick={() => onSelect(tournament.id)}
         >
           Подробнее

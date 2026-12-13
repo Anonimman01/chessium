@@ -66,7 +66,7 @@ export const RatingProfileCard: React.FC<RatingProfileCardProps> = ({
               </Badge>
             </div>
             <p className="mt-0.5 text-[12px] text-text-muted flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-text-muted" strokeWidth={1.75} />
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-text-muted" strokeWidth={1.75} aria-hidden="true" />
               <span>Локальный профиль Elo</span>
             </p>
           </div>

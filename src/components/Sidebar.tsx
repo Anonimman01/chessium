@@ -1,14 +1,16 @@
-import React, {useEffect, useState} from 'react';
+import React, {useState} from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  LogIn,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
 } from 'lucide-react';
 import {Link, NavLink} from 'react-router-dom';
-import {PROFILE_STORAGE_KEY, PROFILE_UPDATED_EVENT, loadPlayerProfile} from '../chess';
+import {useAuth} from '../contexts/AuthContext';
+import {usePlayerProfile} from '../hooks';
 import {ChessiumLogoIcon} from './Icons';
 import {SidebarCustomIcon} from './SidebarIcons';
 import {NavItemConfig} from './layout';
@@ -45,20 +47,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSearchShortcut,
 }) => {
   const [moreExpanded, setMoreExpanded] = useState(true);
-  const [profile, setProfile] = useState(() => loadPlayerProfile());
-
-  useEffect(() => {
-    const sync = () => setProfile(loadPlayerProfile());
-    const handleStorage = (e: StorageEvent) => {
-      if (e.key === PROFILE_STORAGE_KEY || e.key === null) sync();
-    };
-    window.addEventListener(PROFILE_UPDATED_EVENT, sync);
-    window.addEventListener('storage', handleStorage);
-    return () => {
-      window.removeEventListener(PROFILE_UPDATED_EVENT, sync);
-      window.removeEventListener('storage', handleStorage);
-    };
-  }, []);
+  const profile = usePlayerProfile();
+  const {authStatus} = useAuth();
+  const isAuthenticated = authStatus === 'authenticated';
 
   const renderNavItem = ({id, path, label, icon, exact}: NavItemConfig) => (
     <NavLink
@@ -121,7 +112,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               title="Свернуть боковую панель"
               className="lg:hidden w-8 h-8 rounded-control flex items-center justify-center text-text-muted hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0 focus-ring"
             >
-              <PanelLeftClose className="w-4 h-4" strokeWidth={1.75} />
+              <PanelLeftClose className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -137,7 +128,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               title="Развернуть боковую панель"
               className="lg:hidden w-10 h-9 rounded-control flex items-center justify-center text-text-muted hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer focus-ring"
             >
-              <PanelLeftOpen className="w-4 h-4" strokeWidth={1.75} />
+              <PanelLeftOpen className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
         )}
@@ -159,9 +150,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="w-full h-[38px] px-3 rounded-control flex items-center gap-3 text-[13.5px] font-medium text-text-muted hover:text-text-primary hover:bg-white/[0.04] transition-colors cursor-pointer whitespace-nowrap focus-ring"
             >
               {moreExpanded ? (
-                <ChevronUp className="w-4 h-4 shrink-0" strokeWidth={2} />
+                <ChevronUp className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
               ) : (
-                <ChevronDown className="w-4 h-4 shrink-0" strokeWidth={2} />
+                <ChevronDown className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
               )}
               <span>{moreExpanded ? 'Меньше' : 'Ещё'}</span>
             </button>
@@ -204,7 +195,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               compact ? 'justify-center px-0' : 'px-3 gap-3'
             }`}
           >
-            <Search className="w-[18px] h-[18px] shrink-0" strokeWidth={1.75} />
+            <Search className="w-[18px] h-[18px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <span className={compact ? 'sr-only' : 'truncate'}>Поиск</span>
           </button>
         )}
@@ -228,7 +219,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             src={profile.avatarUrl}
             name={profile.displayName}
             size="xs"
-            isOnline
+            isOnline={isAuthenticated}
+            decorative
           />
           <span className={compact ? 'sr-only' : 'truncate'}>{profile.displayName}</span>
         </NavLink>
@@ -239,14 +231,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onLogoutClick?.();
             onNavigate?.();
           }}
-          title={compact ? 'Управление сессией' : undefined}
-          aria-label={compact ? 'Управление сессией' : undefined}
+          title={compact ? (isAuthenticated ? 'Выйти' : 'Войти') : undefined}
+          aria-label={compact ? (isAuthenticated ? 'Выйти' : 'Войти') : undefined}
           className={`w-full h-[36px] rounded-control flex items-center text-[13px] font-medium text-text-muted hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer whitespace-nowrap focus-ring ${
             compact ? 'justify-center px-0' : 'px-3 gap-3'
           }`}
         >
-          <LogOut className="w-[17px] h-[17px] shrink-0" strokeWidth={1.75} />
-          <span className={compact ? 'sr-only' : 'truncate'}>Сессия</span>
+          {isAuthenticated ? (
+            <LogOut className="w-[17px] h-[17px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <LogIn className="w-[17px] h-[17px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          )}
+          <span className={compact ? 'sr-only' : 'truncate'}>
+            {isAuthenticated ? 'Выйти' : 'Войти'}
+          </span>
         </button>
       </div>
     </aside>

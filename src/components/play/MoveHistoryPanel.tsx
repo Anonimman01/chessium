@@ -140,18 +140,18 @@ export const MoveHistoryPanel: React.FC<MoveHistoryPanelProps> = ({
               onClick={() => onSelectPly(0)}
               disabled={activePly === 0}
               aria-label="К начальной позиции"
-              className="h-[34px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors focus-ring"
+              className="h-[34px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors focus-ring touch-target"
             >
-              <ChevronsLeft className="w-4 h-4" strokeWidth={1.75} />
+              <ChevronsLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={() => onSelectPly(Math.max(0, activePly - 1))}
               disabled={activePly === 0}
               aria-label="Предыдущий ход"
-              className="h-[34px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors focus-ring"
+              className="h-[34px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors focus-ring touch-target"
             >
-              <ChevronLeft className="w-4 h-4" strokeWidth={1.75} />
+              <ChevronLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
             <button
               type="button"
@@ -161,18 +161,18 @@ export const MoveHistoryPanel: React.FC<MoveHistoryPanelProps> = ({
               }}
               disabled={!isViewingHistory}
               aria-label="Следующий ход"
-              className="h-[34px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors focus-ring"
+              className="h-[34px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors focus-ring touch-target"
             >
-              <ChevronRight className="w-4 h-4" strokeWidth={1.75} />
+              <ChevronRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={() => onSelectPly(null)}
               disabled={!isViewingHistory}
               aria-label="К текущей позиции"
-              className="h-[34px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors focus-ring"
+              className="h-[34px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors focus-ring touch-target"
             >
-              <ChevronsRight className="w-4 h-4" strokeWidth={1.75} />
+              <ChevronsRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
 
@@ -182,9 +182,9 @@ export const MoveHistoryPanel: React.FC<MoveHistoryPanelProps> = ({
               onClick={() => onSelectPly(null)}
               title="Вернуться к партии"
               aria-label="Вернуться к партии"
-              className="h-[34px] px-2.5 rounded-control bg-accent-surface border border-border-accent text-accent-text text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors focus-ring shrink-0"
+              className="h-[34px] px-2.5 rounded-control bg-accent-surface hover:bg-accent-surface-hover border border-border-accent text-accent-text text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors focus-ring shrink-0 touch-target"
             >
-              <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>К ходу</span>
             </button>
           )}

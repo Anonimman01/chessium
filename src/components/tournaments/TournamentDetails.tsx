@@ -90,7 +90,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
         <Button
           variant="ghost"
           size="sm"
-          leftIcon={<ArrowLeft className="w-4 h-4" strokeWidth={1.75} />}
+          leftIcon={<ArrowLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />}
           onClick={onBack}
         >
           К списку турниров
@@ -123,7 +123,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
               <Button
                 variant="primary"
                 size="sm"
-                leftIcon={<UserPlus className="w-4 h-4" strokeWidth={1.75} />}
+                leftIcon={<UserPlus className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />}
                 onClick={onRegister}
               >
                 Зарегистрироваться
@@ -134,7 +134,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
               <Button
                 variant="secondary"
                 size="sm"
-                leftIcon={<UserMinus className="w-4 h-4" strokeWidth={1.75} />}
+                leftIcon={<UserMinus className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />}
                 onClick={onUnregister}
               >
                 Отменить регистрацию
@@ -145,7 +145,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
               <Button
                 variant="subtle"
                 size="sm"
-                leftIcon={<Play className="w-4 h-4" strokeWidth={1.75} />}
+                leftIcon={<Play className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />}
                 onClick={onStart}
               >
                 Начать турнир
@@ -156,7 +156,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
               <Button
                 variant="ghost"
                 size="sm"
-                leftIcon={<Ban className="w-4 h-4" strokeWidth={1.75} />}
+                leftIcon={<Ban className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />}
                 onClick={() => setConfirmCancel(true)}
               >
                 Отменить турнир

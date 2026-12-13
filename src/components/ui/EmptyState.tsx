@@ -6,6 +6,7 @@ export interface EmptyStateProps {
   description?: string;
   action?: React.ReactNode;
   compact?: boolean;
+  headingAs?: 'h2' | 'h3' | 'p';
   className?: string;
 }
 
@@ -15,6 +16,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   description,
   action,
   compact = false,
+  headingAs: Heading = 'h2',
   className = '',
 }) => {
   return (
@@ -30,9 +32,9 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         {icon}
       </div>
 
-      <h2 className="mt-3 text-[15px] font-semibold text-text-primary leading-snug">
+      <Heading className="mt-3 text-[15px] font-semibold text-text-primary leading-snug">
         {title}
-      </h2>
+      </Heading>
 
       {description && (
         <p className="mt-1.5 text-[12.5px] text-text-muted max-w-[360px] leading-relaxed">

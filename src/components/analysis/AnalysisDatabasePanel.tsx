@@ -37,12 +37,12 @@ export const AnalysisDatabasePanel: React.FC<AnalysisDatabasePanelProps> = ({
           type="button"
           onClick={onBack}
           aria-label="Назад в меню анализа"
-          className="w-8 h-8 rounded-control bg-elevated hover:bg-[#232731] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring shrink-0"
+          className="w-8 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring shrink-0 touch-target"
         >
-          <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
+          <ArrowLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
         </button>
         <div className="min-w-0">
-          <h2 className="text-[14.5px] font-bold text-text-primary truncate">
+          <h2 className="text-[15px] font-semibold text-text-primary truncate">
             База партий и дебютов
           </h2>
           <p className="text-[11.5px] text-text-muted truncate">
@@ -53,6 +53,8 @@ export const AnalysisDatabasePanel: React.FC<AnalysisDatabasePanelProps> = ({
 
       <div className="p-3.5 border-b border-border-divider space-y-2.5 shrink-0">
         <Input
+          label="Поиск по дебютам и партиям"
+          hideLabel
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Поиск по названию или ECO (напр. C84)..."
@@ -90,9 +92,12 @@ export const AnalysisDatabasePanel: React.FC<AnalysisDatabasePanelProps> = ({
             key={entry.id}
             type="button"
             onClick={() => onSelectEntry(entry)}
-            className="w-full text-left rounded-[10px] bg-elevated hover:bg-[#222630] border border-border-subtle hover:border-border-strong px-3.5 py-2.5 flex items-start gap-3 transition-colors cursor-pointer focus-ring"
+            className="w-full text-left rounded-subcard bg-elevated hover:bg-[#222630] border border-border-subtle hover:border-border-strong px-3.5 py-2.5 flex items-start gap-3 transition-colors cursor-pointer focus-ring"
           >
-            <div className="w-8 h-8 rounded-control bg-sidebar border border-border-divider flex items-center justify-center text-accent-text shrink-0 mt-0.5">
+            <div
+              aria-hidden="true"
+              className="w-8 h-8 rounded-control bg-sidebar border border-border-divider flex items-center justify-center text-accent-text shrink-0 mt-0.5"
+            >
               {entry.category === 'opening' ? (
                 <BookOpen className="w-4 h-4" strokeWidth={1.75} />
               ) : (

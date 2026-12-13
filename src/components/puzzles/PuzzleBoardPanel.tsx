@@ -56,7 +56,7 @@ export const PuzzleBoardPanel: React.FC<PuzzleBoardPanelProps> = ({
   return (
     <section
       aria-label="Доска для решения задачи"
-      className="w-full max-w-[min(600px,calc(100vh-196px))] min-w-[260px] mx-auto lg:mx-0 flex flex-col gap-2"
+      className="w-full max-w-[min(600px,calc(100vh-196px))] min-w-0 mx-auto lg:mx-0 flex flex-col gap-2"
     >
       {/* Top Side Bar matching Analysis & Play */}
       <div className="h-[32px] flex items-center justify-between gap-2 px-0.5">
@@ -82,9 +82,9 @@ export const PuzzleBoardPanel: React.FC<PuzzleBoardPanelProps> = ({
               onClick={onFlipOrientation}
               title="Перевернуть доску"
               aria-label="Перевернуть доску"
-              className="w-8 h-8 rounded-control bg-surface hover:bg-elevated border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors cursor-pointer focus-ring"
+              className="w-8 h-8 rounded-control bg-surface hover:bg-elevated border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors cursor-pointer focus-ring touch-target"
             >
-              <ArrowUpDown className="w-4 h-4" strokeWidth={1.75} />
+              <ArrowUpDown className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -109,12 +109,12 @@ export const PuzzleBoardPanel: React.FC<PuzzleBoardPanelProps> = ({
           <div className="pointer-events-none absolute top-2.5 right-2.5 z-10 rounded-control px-2.5 py-1 text-[11.5px] font-semibold flex items-center gap-1 shadow-lg bg-surface/90 border border-border-strong text-text-primary">
             {positionInfo.isCheckmate ? (
               <>
-                <Trophy className="w-3.5 h-3.5 text-success-text" strokeWidth={2} />
+                <Trophy className="w-3.5 h-3.5 text-success-text" strokeWidth={2} aria-hidden="true" />
                 <span>Мат</span>
               </>
             ) : (
               <>
-                <ShieldAlert className="w-3.5 h-3.5 text-danger" strokeWidth={2} />
+                <ShieldAlert className="w-3.5 h-3.5 text-[#f08b8b]" strokeWidth={2} aria-hidden="true" />
                 <span>Шах</span>
               </>
             )}

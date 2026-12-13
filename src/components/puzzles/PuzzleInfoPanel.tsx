@@ -99,7 +99,7 @@ export const PuzzleInfoPanel: React.FC<PuzzleInfoPanelProps> = ({
     session.status === 'solved'
       ? 'text-success-text'
       : session.status === 'incorrect' || session.status === 'failed'
-        ? 'text-danger'
+        ? 'text-[#f08b8b]'
         : session.status === 'revealed'
           ? 'text-gold'
           : 'text-text-primary';
@@ -161,12 +161,12 @@ export const PuzzleInfoPanel: React.FC<PuzzleInfoPanelProps> = ({
           className="w-full h-[40px] px-3 rounded-control border border-border-subtle bg-elevated hover:bg-[#222630] hover:border-border-strong disabled:opacity-55 disabled:hover:bg-elevated disabled:hover:border-border-subtle flex items-center justify-between gap-2 transition-colors cursor-pointer disabled:cursor-default focus-ring"
         >
           <span className="inline-flex items-center gap-2 text-[13px] font-medium text-text-primary">
-            <Lightbulb className="w-4 h-4 text-gold shrink-0" strokeWidth={1.75} />
+            <Lightbulb className="w-4 h-4 text-gold shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <span>Подсказка</span>
           </span>
           <span className="inline-flex items-center gap-1.5 text-[12px] font-mono text-text-muted tabular-nums">
             <span>{session.hintLevel} / 3</span>
-            {canUseHint && <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />}
+            {canUseHint && <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />}
           </span>
         </button>
 
@@ -197,14 +197,14 @@ export const PuzzleInfoPanel: React.FC<PuzzleInfoPanelProps> = ({
           <button
             type="button"
             onClick={onOpenStats}
-            className="inline-flex items-center gap-0.5 text-[12px] font-medium text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring"
+            className="min-h-[24px] py-0.5 -my-0.5 px-1 -mx-1 inline-flex items-center gap-0.5 text-[12px] font-medium text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring rounded-sm touch-target"
           >
             <span>История</span>
-            <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-2 text-left">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-2 text-left">
           <div>
             <div className="text-[11px] text-text-muted">Время</div>
             <div className="mt-0.5 font-mono text-[14px] font-semibold text-text-primary tabular-nums">
@@ -267,11 +267,11 @@ export const PuzzleInfoPanel: React.FC<PuzzleInfoPanelProps> = ({
           >
             <span className="inline-flex items-center gap-1.5 font-semibold min-w-0">
               {isSolved ? (
-                <CheckCircle2 className="w-4 h-4 text-success-text shrink-0" strokeWidth={1.75} />
+                <CheckCircle2 className="w-4 h-4 text-success-text shrink-0" strokeWidth={1.75} aria-hidden="true" />
               ) : session.status === 'failed' ? (
-                <ShieldAlert className="w-4 h-4 text-danger shrink-0" strokeWidth={1.75} />
+                <ShieldAlert className="w-4 h-4 text-[#f08b8b] shrink-0" strokeWidth={1.75} aria-hidden="true" />
               ) : (
-                <Eye className="w-4 h-4 text-gold shrink-0" strokeWidth={1.75} />
+                <Eye className="w-4 h-4 text-gold shrink-0" strokeWidth={1.75} aria-hidden="true" />
               )}
               <span className="truncate">
                 {isSolved
@@ -332,9 +332,9 @@ export const PuzzleInfoPanel: React.FC<PuzzleInfoPanelProps> = ({
             disabled={!canStepBack}
             title="Назад"
             aria-label="Назад"
-            className="h-[34px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-secondary hover:text-text-primary inline-flex items-center justify-center disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors focus-ring"
+            className="h-[34px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-secondary hover:text-text-primary inline-flex items-center justify-center disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors focus-ring touch-target"
           >
-            <ChevronLeft className="w-4 h-4" strokeWidth={1.75} />
+            <ChevronLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -342,18 +342,18 @@ export const PuzzleInfoPanel: React.FC<PuzzleInfoPanelProps> = ({
             disabled={!canStepForward}
             title="Вперёд по решению"
             aria-label="Вперёд по решению"
-            className="h-[34px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-secondary hover:text-text-primary inline-flex items-center justify-center disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors focus-ring"
+            className="h-[34px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-secondary hover:text-text-primary inline-flex items-center justify-center disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors focus-ring touch-target"
           >
-            <ChevronRight className="w-4 h-4" strokeWidth={1.75} />
+            <ChevronRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={onRetry}
             title="Повторить"
             aria-label="Повторить"
-            className="h-[34px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-primary text-[12px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-ring"
+            className="h-[34px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-primary text-[12px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-ring touch-target"
           >
-            <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
             <span className="hidden sm:inline">Заново</span>
           </button>
           <button
@@ -362,9 +362,9 @@ export const PuzzleInfoPanel: React.FC<PuzzleInfoPanelProps> = ({
             disabled={!canGiveUpOrReveal}
             title="Показать решение"
             aria-label="Показать решение"
-            className="h-[34px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-primary text-[12px] font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors focus-ring"
+            className="h-[34px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-primary text-[12px] font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors focus-ring touch-target"
           >
-            <Eye className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <Eye className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
             <span className="hidden sm:inline">Ответ</span>
           </button>
         </div>
@@ -374,9 +374,9 @@ export const PuzzleInfoPanel: React.FC<PuzzleInfoPanelProps> = ({
             <button
               type="button"
               onClick={onGiveUp}
-              className="text-[12px] text-text-muted hover:text-danger inline-flex items-center gap-1 cursor-pointer transition-colors focus-ring"
+              className="min-h-[24px] py-0.5 -my-0.5 px-1 -mx-1 text-[12px] text-text-muted hover:text-[#f08b8b] inline-flex items-center gap-1 cursor-pointer transition-colors focus-ring rounded-sm touch-target"
             >
-              <Flag className="w-3 h-3" strokeWidth={1.75} />
+              <Flag className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />
               <span>Сдаться</span>
             </button>
           </div>

@@ -141,7 +141,7 @@ export const AnalysisHubMenu: React.FC<AnalysisHubMenuProps> = ({
             <rect x="10.5" y="10.5" width="3.5" height="3.5" fill="#2e5994" />
             <line x1="15.8" y1="15.8" x2="21" y2="21" stroke="#9aa3b2" strokeWidth="2.6" strokeLinecap="round" />
           </svg>
-          <h1 className="text-[16px] font-bold text-text-primary truncate">Анализ</h1>
+          <h2 className="text-[15px] font-semibold text-text-primary truncate">Анализ</h2>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -149,7 +149,7 @@ export const AnalysisHubMenu: React.FC<AnalysisHubMenuProps> = ({
             <button
               type="button"
               onClick={onReturnToActiveMoves}
-              className="px-2.5 py-1 rounded-control bg-accent/15 hover:bg-accent/25 border border-accent/35 text-[12px] font-semibold text-accent-text cursor-pointer transition-colors whitespace-nowrap shrink-0 focus-ring"
+              className="px-2.5 py-1 rounded-control bg-accent-surface hover:bg-accent-surface-hover border border-border-accent text-[12px] font-semibold text-accent-text cursor-pointer transition-colors whitespace-nowrap shrink-0 focus-ring touch-target"
             >
               К разбору
             </button>
@@ -159,9 +159,9 @@ export const AnalysisHubMenu: React.FC<AnalysisHubMenuProps> = ({
             onClick={onSelectPositionTools}
             title="Позиция и FEN"
             aria-label="Позиция и FEN"
-            className="w-8 h-8 rounded-control bg-elevated hover:bg-[#232731] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring"
+            className="w-8 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring touch-target"
           >
-            <SlidersHorizontal className="w-4 h-4" strokeWidth={1.75} />
+            <SlidersHorizontal className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -173,9 +173,9 @@ export const AnalysisHubMenu: React.FC<AnalysisHubMenuProps> = ({
             key={item.id}
             type="button"
             onClick={item.onClick}
-            className="w-full text-left rounded-[11px] bg-elevated hover:bg-[#222630] active:scale-[0.995] border border-border-subtle hover:border-border-strong px-3.5 py-3 flex items-center gap-3.5 transition-all cursor-pointer group focus-ring"
+            className="w-full text-left rounded-subcard bg-elevated hover:bg-[#222630] active:scale-[0.995] border border-border-subtle hover:border-border-strong px-3.5 py-3 flex items-center gap-3.5 transition-all cursor-pointer group focus-ring"
           >
-            <div className="w-10 h-10 rounded-[9px] bg-sidebar/90 border border-border-divider flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-control bg-sidebar/90 border border-border-divider flex items-center justify-center shrink-0">
               {item.icon}
             </div>
             <div className="min-w-0 flex-1">
@@ -189,6 +189,7 @@ export const AnalysisHubMenu: React.FC<AnalysisHubMenuProps> = ({
             <ChevronRight
               className="w-4 h-4 text-text-muted group-hover:text-text-secondary shrink-0 transition-transform group-hover:translate-x-0.5"
               strokeWidth={1.75}
+              aria-hidden="true"
             />
           </button>
         ))}
@@ -197,7 +198,7 @@ export const AnalysisHubMenu: React.FC<AnalysisHubMenuProps> = ({
           <button
             type="button"
             onClick={onLoadLocalGame}
-            className="w-full text-left rounded-[11px] bg-accent-surface/60 hover:bg-accent-surface border border-border-accent px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer focus-ring"
+            className="w-full text-left rounded-subcard bg-accent-surface/60 hover:bg-accent-surface border border-border-accent px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer focus-ring"
           >
             <div className="min-w-0">
               <div className="text-[13px] font-semibold text-accent-text">
@@ -207,7 +208,7 @@ export const AnalysisHubMenu: React.FC<AnalysisHubMenuProps> = ({
                 Открыть локальную партию в режиме анализа
               </div>
             </div>
-            <Upload className="w-4 h-4 text-accent-text shrink-0" strokeWidth={1.75} />
+            <Upload className="w-4 h-4 text-accent-text shrink-0" strokeWidth={1.75} aria-hidden="true" />
           </button>
         )}
       </div>
@@ -218,13 +219,9 @@ export const AnalysisHubMenu: React.FC<AnalysisHubMenuProps> = ({
           type="button"
           onClick={onLoadPrevious}
           disabled={!canLoadPrevious}
-          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-control text-[12.5px] font-medium transition-colors whitespace-nowrap focus-ring ${
-            canLoadPrevious
-              ? 'text-text-secondary hover:text-text-primary hover:bg-elevated cursor-pointer'
-              : 'text-text-muted/50 cursor-not-allowed'
-          }`}
+          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-control text-[12.5px] font-medium transition-colors whitespace-nowrap focus-ring text-text-secondary hover:text-text-primary hover:bg-elevated cursor-pointer disabled:opacity-45 disabled:pointer-events-none touch-target"
         >
-          <History className="w-4 h-4" strokeWidth={1.75} />
+          <History className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           <span>Загрузить предыдущий</span>
         </button>
       </div>

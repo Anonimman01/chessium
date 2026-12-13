@@ -91,9 +91,9 @@ export const PgnImportModal: React.FC<PgnImportModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Закрыть окно импорта PGN"
-            className="w-8 h-8 rounded-control bg-elevated border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer focus-ring touch-target"
+            className="w-8 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors cursor-pointer shrink-0 focus-ring touch-target"
           >
-            <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <X className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 
@@ -103,6 +103,7 @@ export const PgnImportModal: React.FC<PgnImportModalProps> = ({
               <input
                 ref={fileInputRef}
                 type="file"
+                tabIndex={-1}
                 accept=".pgn,.txt,text/plain"
                 onChange={handleFileChange}
                 className="sr-only"
@@ -152,13 +153,19 @@ export const PgnImportModal: React.FC<PgnImportModalProps> = ({
                 if (error) setError(null);
               }}
               rows={7}
+              aria-invalid={Boolean(error) || undefined}
+              aria-describedby={error ? 'pgn-import-error' : undefined}
               placeholder="Вставьте PGN партии, например: 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"
-              className="w-full rounded-control bg-sidebar border border-border-subtle p-3 text-[12.5px] font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/25 transition-colors"
+              className={`w-full rounded-control bg-sidebar border p-3 text-[12.5px] font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 transition-colors ${
+                error
+                  ? 'border-danger focus:border-danger focus:ring-danger/25'
+                  : 'border-border-subtle hover:border-border-strong focus:border-accent focus:ring-accent/25'
+              }`}
             />
           </div>
 
           {error && (
-            <p role="alert" className="text-[12.5px] text-danger">
+            <p id="pgn-import-error" role="alert" className="text-[12.5px] text-[#f08b8b]">
               {error}
             </p>
           )}

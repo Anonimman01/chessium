@@ -7,7 +7,7 @@ import {
   PuzzleStats,
   RATING_POOLS,
 } from '../../chess';
-import {Button, Card, EmptyState, Tabs} from '../ui';
+import {Card, EmptyState, Tabs, getButtonClasses} from '../ui';
 
 export interface ProfileStatsSectionProps {
   scope: ProfileStatsScope;
@@ -41,7 +41,7 @@ export const ProfileStatsSection: React.FC<ProfileStatsSectionProps> = ({
     >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
-          <Activity className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} />
+          <Activity className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <h2 className="text-[15px] font-semibold text-text-primary truncate">
             Статистика рейтинговых партий
           </h2>
@@ -59,14 +59,13 @@ export const ProfileStatsSection: React.FC<ProfileStatsSectionProps> = ({
       {!stats.hasGames ? (
         <EmptyState
           compact
-          icon={<Activity className="w-5 h-5" strokeWidth={1.75} />}
+          headingAs="h3"
+          icon={<Activity className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
           title="Недостаточно данных для статистики"
           description="В выбранной категории пока нет завершённых рейтинговых партий. Локальные партии без аккаунтов и рейтинга соперника не смешиваются с Elo."
           action={
-            <Link to="/rating" className="inline-flex rounded-control focus-ring">
-              <Button variant="secondary" size="sm">
-                Подробнее о рейтинге
-              </Button>
+            <Link to="/rating" className={getButtonClasses({variant: 'secondary', size: 'sm'})}>
+              Подробнее о рейтинге
             </Link>
           }
         />
@@ -114,7 +113,7 @@ export const ProfileStatsSection: React.FC<ProfileStatsSectionProps> = ({
             </div>
             <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5">
               <p className="text-[11.5px] text-text-muted flex items-center gap-1">
-                <Flame className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} />
+                <Flame className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
                 <span className="truncate">Серия</span>
               </p>
               <p className="mt-1 text-[19px] font-semibold font-mono tabular-nums text-text-primary">
@@ -123,7 +122,7 @@ export const ProfileStatsSection: React.FC<ProfileStatsSectionProps> = ({
             </div>
             <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5 col-span-2 sm:col-span-2 lg:col-span-1">
               <p className="text-[11.5px] text-text-muted flex items-center gap-1">
-                <Trophy className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.75} />
+                <Trophy className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.75} aria-hidden="true" />
                 <span className="truncate">Лучшая</span>
               </p>
               <p className="mt-1 text-[19px] font-semibold font-mono tabular-nums text-text-primary">
@@ -156,7 +155,7 @@ export const ProfileStatsSection: React.FC<ProfileStatsSectionProps> = ({
       {hasPuzzleActivity && (
         <div className="pt-3 border-t border-border-subtle flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-[12.5px]">
           <div className="flex items-center gap-2 text-text-secondary flex-wrap">
-            <Puzzle className="w-4 h-4 text-accent-text shrink-0" strokeWidth={1.75} />
+            <Puzzle className="w-4 h-4 text-accent-text shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <span>Тренировка задач:</span>
             <span className="font-mono text-text-primary tabular-nums">
               {puzzleStats.totalSolved} решено
@@ -173,10 +172,10 @@ export const ProfileStatsSection: React.FC<ProfileStatsSectionProps> = ({
 
           <Link
             to="/puzzles"
-            className="inline-flex items-center gap-1 text-[12px] font-medium text-text-secondary hover:text-text-primary transition-colors rounded-sm focus-ring shrink-0"
+            className="touch-target inline-flex items-center gap-1 text-[12px] font-medium text-text-secondary hover:text-text-primary transition-colors rounded-sm focus-ring shrink-0"
           >
             <span>К задачам</span>
-            <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
           </Link>
         </div>
       )}

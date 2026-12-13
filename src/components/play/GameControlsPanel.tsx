@@ -86,7 +86,9 @@ export const GameControlsPanel: React.FC<GameControlsPanelProps> = ({
             onClick={onPauseMatch}
             className={`${actionBtnBase} bg-elevated hover:bg-[#222630] border border-border-subtle hover:border-border-strong text-text-primary`}
           >
-            <PauseBadgeIcon className="w-[16px] h-[16px] shrink-0" />
+            <span aria-hidden="true" className="inline-flex">
+              <PauseBadgeIcon className="w-[16px] h-[16px] shrink-0" />
+            </span>
             <span className="truncate">Пауза</span>
           </button>
         )}
@@ -97,7 +99,7 @@ export const GameControlsPanel: React.FC<GameControlsPanelProps> = ({
             onClick={onResumeMatch}
             className={`${actionBtnBase} bg-accent hover:bg-accent-hover text-[#0C0D10] font-semibold`}
           >
-            <Play className="w-3.5 h-3.5 fill-current shrink-0" strokeWidth={2} />
+            <Play className="w-3.5 h-3.5 fill-current shrink-0" strokeWidth={2} aria-hidden="true" />
             <span className="truncate">Продолжить</span>
           </button>
         )}
@@ -113,15 +115,19 @@ export const GameControlsPanel: React.FC<GameControlsPanelProps> = ({
               disabled={drawOfferBy !== null || game.moves.length === 0}
               className={`${actionBtnBase} bg-elevated hover:bg-[#222630] border border-border-subtle hover:border-border-strong text-text-primary`}
             >
-              <DrawHandshakeIcon className="w-[17px] h-[17px] shrink-0" />
+              <span aria-hidden="true" className="inline-flex">
+                <DrawHandshakeIcon className="w-[17px] h-[17px] shrink-0" />
+              </span>
               <span className="truncate">Ничья</span>
             </button>
             <button
               type="button"
               onClick={() => setConfirmResignOpen((prev) => !prev)}
-              className={`${actionBtnBase} bg-danger/10 hover:bg-danger/20 border border-danger/30 text-[#ee9696]`}
+              className={`${actionBtnBase} bg-danger/10 hover:bg-danger/20 border border-danger/30 text-[#f08b8b]`}
             >
-              <ResignFlagIcon className="w-[16px] h-[16px] shrink-0" />
+              <span aria-hidden="true" className="inline-flex">
+                <ResignFlagIcon className="w-[16px] h-[16px] shrink-0" />
+              </span>
               <span className="truncate">Сдаться</span>
             </button>
           </>
@@ -137,7 +143,9 @@ export const GameControlsPanel: React.FC<GameControlsPanelProps> = ({
             isGameOver ? 'col-span-2' : ''
           }`}
         >
-          <RestartIcon className="w-[16px] h-[16px] shrink-0" />
+          <span aria-hidden="true" className="inline-flex">
+            <RestartIcon className="w-[16px] h-[16px] shrink-0" />
+          </span>
           <span className="truncate">Перезапуск</span>
         </button>
 
@@ -150,7 +158,7 @@ export const GameControlsPanel: React.FC<GameControlsPanelProps> = ({
             }}
             className={`${actionBtnBase} bg-elevated hover:bg-[#222630] border border-border-subtle hover:border-border-strong text-text-primary col-span-2`}
           >
-            <Plus className="w-4 h-4 text-accent-text shrink-0" strokeWidth={2} />
+            <Plus className="w-4 h-4 text-accent-text shrink-0" strokeWidth={2} aria-hidden="true" />
             <span className="truncate">Новая партия</span>
           </button>
         )}

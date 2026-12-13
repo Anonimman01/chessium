@@ -43,14 +43,17 @@ export const NewGameConfirmDialog: React.FC<NewGameConfirmDialogProps> = ({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-subcard bg-warning/10 border border-warning/30 flex items-center justify-center text-gold shrink-0">
+            <div
+              aria-hidden="true"
+              className="w-9 h-9 rounded-subcard bg-warning/10 border border-warning/30 flex items-center justify-center text-gold shrink-0"
+            >
               <AlertTriangle className="w-4 h-4" strokeWidth={1.75} />
             </div>
             <div>
-              <h2 id={titleId} className="text-[15.5px] font-semibold text-text-primary">
+              <h2 id={titleId} className="text-[16px] font-semibold text-text-primary">
                 Начать новую партию?
               </h2>
-              <p className="text-[12.5px] text-text-muted">
+              <p className="text-[12.5px] text-text-muted mt-0.5">
                 Текущая партия ещё не завершена. Позиция, история и часы будут сброшены.
               </p>
             </div>
@@ -60,9 +63,9 @@ export const NewGameConfirmDialog: React.FC<NewGameConfirmDialogProps> = ({
             type="button"
             onClick={onCancel}
             aria-label="Закрыть подтверждение"
-            className="w-8 h-8 rounded-control bg-elevated border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer focus-ring touch-target"
+            className="w-8 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors cursor-pointer shrink-0 focus-ring touch-target"
           >
-            <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <X className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 

@@ -113,7 +113,7 @@ export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <TrendingUp className="w-4 h-4 text-accent-text shrink-0" strokeWidth={1.75} />
+          <TrendingUp className="w-4 h-4 text-accent-text shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <h2 className="text-[15px] font-semibold text-text-primary tracking-[-0.01em] whitespace-nowrap">
             Ваш рейтинг
           </h2>
@@ -128,10 +128,10 @@ export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
           <button
             type="button"
             onClick={onAllRatingsClick}
-            className="text-[12px] font-medium text-text-secondary hover:text-text-primary inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-ring rounded-sm"
+            className="min-h-[24px] py-0.5 -my-0.5 px-1 -mx-1 text-[12px] font-medium text-text-secondary hover:text-text-primary inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-ring rounded-sm touch-target"
           >
             <span>Все рейтинги</span>
-            <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
           </button>
         )}
       </div>
@@ -149,13 +149,13 @@ export const RatingCard: React.FC<RatingCardProps> = ({onAllRatingsClick}) => {
               {delta !== 0 && (
                 <span
                   className={`text-[12.5px] font-medium tabular-nums inline-flex items-center gap-0.5 ${
-                    delta > 0 ? 'text-success-text' : 'text-danger'
+                    delta > 0 ? 'text-success-text' : 'text-[#f08b8b]'
                   }`}
                 >
                   {delta > 0 ? (
-                    <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={2} />
+                    <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
                   ) : (
-                    <ArrowDownRight className="w-3.5 h-3.5" strokeWidth={2} />
+                    <ArrowDownRight className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
                   )}
                   <span>{delta > 0 ? `+${delta}` : delta}</span>
                 </span>

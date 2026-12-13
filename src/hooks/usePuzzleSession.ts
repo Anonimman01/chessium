@@ -2,7 +2,9 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   PUZZLE_DATASET,
   PuzzleCategory,
+  PuzzleDefinition,
   PuzzleDifficulty,
+  PuzzleOutcome,
   PuzzleSessionState,
   PuzzleStats,
   advancePuzzleHint,
@@ -26,10 +28,27 @@ import {
   submitPuzzlePlayerMove,
 } from '../chess';
 import {ChessMovePayload} from '../components/chess';
+import {useAuth} from '../contexts/AuthContext';
+import {supabase} from '../lib/supabase/client';
+import {
+  createClientAttemptPayload,
+  enqueuePendingPuzzleAttempt,
+  fetchCloudPuzzleState,
+  flushPendingPuzzleAttempts,
+  loadCloudPuzzleStatsCache,
+  mapCloudPuzzleRowsToStats,
+  recordCloudPuzzleAttempt,
+  resetCloudPuzzleStats,
+  saveCloudPuzzleStatsCache,
+} from '../lib/supabase/puzzleService';
 
 const OPPONENT_REPLY_DELAY_MS = 420;
 
 export function usePuzzleSession() {
+  const {authStatus, user} = useAuth();
+  const isAuthenticated =
+    authStatus === 'authenticated' && Boolean(user) && Boolean(supabase);
+
   const validPuzzles = useMemo(() => getValidPuzzles(PUZZLE_DATASET), []);
 
   const [category, setCategory] = useState<PuzzleCategory>('all');
@@ -40,7 +59,13 @@ export function usePuzzleSession() {
     [validPuzzles, category, difficulty]
   );
 
-  const [stats, setStats] = useState<PuzzleStats>(() => loadPuzzleStats());
+  const [stats, setStats] = useState<PuzzleStats>(() => {
+    if (authStatus === 'authenticated' && user) {
+      return loadCloudPuzzleStatsCache(user.id) ?? createEmptyPuzzleStats();
+    }
+    return loadPuzzleStats();
+  });
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [session, setSession] = useState<PuzzleSessionState | null>(() =>
     validPuzzles.length > 0 ? createPuzzleSession(validPuzzles[0]) : null
   );
@@ -48,6 +73,8 @@ export function usePuzzleSession() {
   const sessionTokenRef = useRef(0);
   const outcomeRecordedRef = useRef(false);
   const replyTimerRef = useRef<number | null>(null);
+  const puzzleStartedAtRef = useRef<number>(Date.now());
+  const cloudLoadSeqRef = useRef(0);
 
   const cancelPendingReply = useCallback(() => {
     if (replyTimerRef.current !== null) {
@@ -56,19 +83,105 @@ export function usePuzzleSession() {
     }
   }, []);
 
-  // Persist stats whenever they change
+  // Guest/offline mode: persist stats to chessium.puzzles_stats.v1; authenticated mode uses isolated per-user cache
   useEffect(() => {
-    savePuzzleStats(stats);
-  }, [stats]);
+    if (isAuthenticated && user) {
+      saveCloudPuzzleStatsCache(user.id, stats);
+    } else {
+      savePuzzleStats(stats);
+    }
+  }, [stats, isAuthenticated, user]);
+
+  // Authenticated mode: flush offline queue and restore cloud puzzle stats/history
+  useEffect(() => {
+    if (!isAuthenticated || !user || !supabase) {
+      setStats(loadPuzzleStats());
+      setCloudSyncError(null);
+      return;
+    }
+
+    const client = supabase;
+    const userId = user.id;
+
+    // Immediately show this user's own cached cloud stats rather than guest stats
+    setStats(loadCloudPuzzleStatsCache(userId) ?? createEmptyPuzzleStats());
+
+    const loadCloud = async () => {
+      const seq = ++cloudLoadSeqRef.current;
+      const flushRes = await flushPendingPuzzleAttempts(client, userId);
+      const res = await fetchCloudPuzzleState(client, userId);
+      if (seq !== cloudLoadSeqRef.current) return;
+
+      if (res.ok) {
+        setStats(res.stats);
+        saveCloudPuzzleStatsCache(userId, res.stats);
+        setCloudSyncError(flushRes.remainingCount > 0 ? flushRes.lastError ?? null : null);
+      } else {
+        setCloudSyncError(res.error);
+      }
+    };
+
+    void loadCloud();
+
+    const handleOnline = () => {
+      void loadCloud();
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [isAuthenticated, user]);
 
   // Cleanup timer on unmount
   useEffect(() => cancelPendingReply, [cancelPendingReply]);
+
+  const syncPuzzleOutcomeToCloud = useCallback(
+    async (
+      puzzle: PuzzleDefinition,
+      outcome: PuzzleOutcome,
+      attemptsCount: number,
+      wrongMovesCount: number,
+      hintsUsed: number
+    ) => {
+      if (!isAuthenticated || !user || !supabase) return;
+
+      const elapsedSeconds = Math.max(
+        0,
+        Math.round((Date.now() - puzzleStartedAtRef.current) / 1000)
+      );
+
+      const payload = createClientAttemptPayload({
+        userId: user.id,
+        puzzle,
+        outcome,
+        attemptsCount,
+        wrongMovesCount,
+        hintsUsed,
+        timeSpentSeconds: elapsedSeconds,
+      });
+
+      const res = await recordCloudPuzzleAttempt(supabase, payload);
+      if (res.ok) {
+        setCloudSyncError(null);
+        setStats((prev) => {
+          const updatedFromServer = mapCloudPuzzleRowsToStats(res.statsRow, []);
+          return {
+            ...updatedFromServer,
+            recentHistory: prev.recentHistory,
+          };
+        });
+      } else {
+        enqueuePendingPuzzleAttempt(payload);
+        setCloudSyncError(res.error);
+      }
+    },
+    [isAuthenticated, user]
+  );
 
   const loadPuzzleById = useCallback(
     (puzzleId: string, pool: typeof validPuzzles = validPuzzles) => {
       cancelPendingReply();
       sessionTokenRef.current += 1;
       outcomeRecordedRef.current = false;
+      puzzleStartedAtRef.current = Date.now();
 
       const target = pool.find((p) => p.id === puzzleId) ?? pool[0] ?? null;
       setSession(target ? createPuzzleSession(target) : null);
@@ -140,11 +253,21 @@ export function usePuzzleSession() {
               pts
             )
           );
+          void syncPuzzleOutcomeToCloud(
+            result.session.puzzle,
+            'solved',
+            result.session.attempts,
+            result.session.wrongMoves,
+            result.session.hintsUsed
+          );
         }
         return;
       }
 
-      if (result.outcome === 'correct_continue' && result.session.pendingOpponentMove) {
+      if (
+        result.outcome === 'correct_continue' &&
+        result.session.pendingOpponentMove
+      ) {
         cancelPendingReply();
         const scheduledToken = sessionTokenRef.current;
         const scheduledPuzzleId = result.session.puzzle.id;
@@ -165,7 +288,7 @@ export function usePuzzleSession() {
         }, OPPONENT_REPLY_DELAY_MS);
       }
     },
-    [session, cancelPendingReply]
+    [session, cancelPendingReply, syncPuzzleOutcomeToCloud]
   );
 
   const handleHint = useCallback(() => {
@@ -193,8 +316,15 @@ export function usePuzzleSession() {
           0
         )
       );
+      void syncPuzzleOutcomeToCloud(
+        session.puzzle,
+        'revealed',
+        session.attempts,
+        session.wrongMoves,
+        session.hintsUsed
+      );
     }
-  }, [session, cancelPendingReply]);
+  }, [session, cancelPendingReply, syncPuzzleOutcomeToCloud]);
 
   const handleGiveUp = useCallback(() => {
     if (!session) return;
@@ -213,14 +343,22 @@ export function usePuzzleSession() {
           0
         )
       );
+      void syncPuzzleOutcomeToCloud(
+        session.puzzle,
+        'failed',
+        session.attempts,
+        session.wrongMoves,
+        session.hintsUsed
+      );
     }
-  }, [session, cancelPendingReply]);
+  }, [session, cancelPendingReply, syncPuzzleOutcomeToCloud]);
 
   const handleRetry = useCallback(() => {
     if (!session) return;
     cancelPendingReply();
     sessionTokenRef.current += 1;
     outcomeRecordedRef.current = false;
+    puzzleStartedAtRef.current = Date.now();
     setSession(retryPuzzle(session));
   }, [session, cancelPendingReply]);
 
@@ -259,9 +397,22 @@ export function usePuzzleSession() {
   }, [filteredPuzzles, session, loadPuzzleById]);
 
   const handleResetStats = useCallback(() => {
+    if (isAuthenticated && supabase) {
+      void (async () => {
+        const res = await resetCloudPuzzleStats(supabase!);
+        if (res.ok) {
+          setStats(res.stats);
+          setCloudSyncError(null);
+        } else {
+          setCloudSyncError(res.error);
+        }
+      })();
+      return;
+    }
+
     clearPuzzleStats();
     setStats(createEmptyPuzzleStats());
-  }, []);
+  }, [isAuthenticated]);
 
   const currentIndex = useMemo(() => {
     if (!session) return -1;
@@ -276,6 +427,7 @@ export function usePuzzleSession() {
     difficulty,
     session,
     stats,
+    cloudSyncError,
     onSelectCategory: handleSelectCategory,
     onSelectDifficulty: handleSelectDifficulty,
     onBoardMove: handleBoardMove,

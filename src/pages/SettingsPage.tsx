@@ -1,20 +1,56 @@
-import React from 'react';
-import {ArrowRight, Crown, Settings} from 'lucide-react';
-import {Link} from 'react-router-dom';
+import React, {useMemo, useState} from 'react';
+import {
+  ArrowRight,
+  CloudUpload,
+  Crown,
+  LogIn,
+  LogOut,
+  Settings,
+  UserPlus,
+} from 'lucide-react';
+import {Link, useNavigate} from 'react-router-dom';
 import {PageHeader} from '../components/layout';
-import {Avatar, Card} from '../components/ui';
+import {LocalMigrationDialog} from '../components/profile';
+import {Avatar, Button, Card} from '../components/ui';
+import {useAuth} from '../contexts/AuthContext';
 import {useChessiumSettings, usePlayerProfile} from '../hooks';
+import {shouldPromptLocalMigration} from '../lib/supabase/migrationService';
 
 export const SettingsPage: React.FC = () => {
-  const {settings, updateSetting} = useChessiumSettings();
+  const navigate = useNavigate();
+  const {settings, syncError, updateSetting} = useChessiumSettings();
   const profile = usePlayerProfile();
+  const {authStatus, user, profile: cloudProfileRow, isConfigured, signOut} =
+    useAuth();
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [migrationOpen, setMigrationOpen] = useState(false);
+  const [migrationTick, setMigrationTick] = useState(0);
   const {boardTheme, soundEnabled, confirmMove, showLegalMoves} = settings;
+
+  const isAuthenticated = authStatus === 'authenticated';
+
+  const migrationCheck = useMemo(() => {
+    if (!isAuthenticated || !cloudProfileRow) return null;
+    void migrationTick;
+    return shouldPromptLocalMigration(cloudProfileRow.id);
+  }, [isAuthenticated, cloudProfileRow, migrationTick]);
+
+  const handleSignOut = async () => {
+    setSignOutError(null);
+    setSigningOut(true);
+    const result = await signOut();
+    setSigningOut(false);
+    if (!result.ok) {
+      setSignOutError(result.error ?? 'Не удалось выйти из аккаунта.');
+    }
+  };
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Настройки"
-        description="Локальные предпочтения интерфейса и будущей шахматной доски."
+        description="Локальные предпочтения интерфейса, шахматной доски и параметры аккаунта."
         breadcrumbs={[{label: 'Главная', to: '/'}, {label: 'Настройки'}]}
       />
 
@@ -27,7 +63,7 @@ export const SettingsPage: React.FC = () => {
           className="space-y-5"
         >
           <div className="flex items-center gap-2">
-            <Settings className="w-4 h-4 text-text-muted" strokeWidth={1.75} />
+            <Settings className="w-4 h-4 text-text-muted" strokeWidth={1.75} aria-hidden="true" />
             <h2 className="text-[15px] font-semibold text-text-primary">Доска и управление</h2>
           </div>
 
@@ -103,70 +139,179 @@ export const SettingsPage: React.FC = () => {
                   aria-checked={item.value}
                   aria-label={item.label}
                   onClick={item.onToggle}
-                  className={`w-10 h-[22px] rounded-full p-0.5 transition-colors cursor-pointer shrink-0 focus-ring touch-target ${
-                    item.value ? 'bg-accent' : 'bg-[#2a2e38]'
-                  }`}
+                  className="inline-flex items-center justify-center min-w-[40px] min-h-[26px] py-[2px] -my-[2px] rounded-full cursor-pointer shrink-0 focus-ring touch-target"
                 >
                   <span
-                    className={`block w-[18px] h-[18px] rounded-full transition-transform ${
-                      item.value ? 'translate-x-[18px] bg-[#0C0D10]' : 'translate-x-0 bg-white'
+                    aria-hidden="true"
+                    className={`w-10 h-[22px] rounded-full p-0.5 transition-colors block ${
+                      item.value ? 'bg-accent' : 'bg-[#2a2e38]'
                     }`}
-                  />
+                  >
+                    <span
+                      className={`block w-[18px] h-[18px] rounded-full transition-transform ${
+                        item.value ? 'translate-x-[18px] bg-[#0C0D10]' : 'translate-x-0 bg-white'
+                      }`}
+                    />
+                  </span>
                 </button>
               </div>
             ))}
           </div>
         </Card>
 
-        {/* Account & Premium Summary */}
+        {/* Account & Session Summary */}
         <Card
           as="section"
           padding="lg"
-          aria-label="Аккаунт и Премиум"
+          aria-label="Аккаунт и сессия"
           className="flex flex-col justify-between space-y-4"
         >
-          <div>
+          <div className="space-y-4">
             <div className="flex items-center gap-2">
-              <Crown className="w-4 h-4 text-gold" strokeWidth={1.75} />
-              <h2 className="text-[15px] font-semibold text-gold">Профиль и Премиум</h2>
+              <Crown className="w-4 h-4 text-gold" strokeWidth={1.75} aria-hidden="true" />
+              <h2 className="text-[15px] font-semibold text-gold">Аккаунт Chessium</h2>
             </div>
 
-            <div className="mt-4 flex items-center justify-between gap-3 p-3 rounded-subcard bg-elevated border border-border-subtle">
+            <div className="flex items-center justify-between gap-3 p-3 rounded-subcard bg-elevated border border-border-subtle">
               <div className="flex items-center gap-3 min-w-0">
                 <Avatar
                   src={profile.avatarUrl}
                   name={profile.displayName || profile.username}
                   size="md"
+                  isOnline={isAuthenticated}
                 />
                 <div className="min-w-0">
                   <div className="text-[13.5px] font-semibold text-text-primary truncate">
                     {profile.displayName}
                   </div>
                   <div className="text-[12px] text-text-muted truncate">
-                    @{profile.username} · Локальный профиль
+                    @{profile.username} ·{' '}
+                    {authStatus === 'loading'
+                      ? 'Проверка сессии...'
+                      : isAuthenticated
+                      ? 'Аккаунт подключён'
+                      : 'Локальный профиль'}
                   </div>
+                  {isAuthenticated && user?.email && (
+                    <div className="text-[11.5px] text-text-muted truncate">
+                      {user.email}
+                    </div>
+                  )}
                 </div>
               </div>
               <Link
                 to="/profile"
-                className="inline-flex items-center gap-1 text-[12px] font-medium text-accent-text hover:underline shrink-0 rounded-sm focus-ring"
+                className="touch-target min-h-[24px] py-0.5 -my-0.5 px-1 -mx-1 inline-flex items-center gap-1 text-[12px] font-medium text-accent-text hover:underline shrink-0 rounded-sm focus-ring"
               >
                 <span>Профиль</span>
-                <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
               </Link>
             </div>
 
-            <p className="mt-4 text-[12.5px] text-text-secondary leading-relaxed">
-              Расширенный компьютерный анализ, безлимитные задачи и персональные отчёты станут
-              доступны после подключения аккаунтов и серверной части.
-            </p>
+            {signOutError && (
+              <p
+                role="alert"
+                className="rounded-control bg-danger/10 border border-danger/30 px-3 py-2 text-[12px] text-[#f08b8b]"
+              >
+                {signOutError}
+              </p>
+            )}
+
+            {isAuthenticated && cloudProfileRow && migrationCheck?.shouldPrompt && (
+              <div className="rounded-subcard bg-accent-surface/35 border border-border-accent/60 p-3 space-y-2">
+                <div className="text-[12.5px] font-medium text-text-primary">
+                  Обнаружены локальные данные браузера
+                </div>
+                <p className="text-[12px] text-text-secondary">
+                  Вы можете перенести настройки, анализы и статистику задач в свой аккаунт.
+                </p>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setMigrationOpen(true)}
+                  leftIcon={<CloudUpload className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                >
+                  {migrationCheck.accountStatus === 'failed'
+                    ? 'Повторить перенос'
+                    : 'Перенести в облако'}
+                </Button>
+              </div>
+            )}
+
+            {authStatus === 'loading' ? (
+              <div className="text-[12.5px] text-text-muted">
+                Загрузка состояния авторизации...
+              </div>
+            ) : isAuthenticated ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="danger"
+                  size="sm"
+                  loading={signingOut}
+                  onClick={handleSignOut}
+                  leftIcon={<LogOut className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                >
+                  Выйти из аккаунта
+                </Button>
+              </div>
+            ) : isConfigured ? (
+              <div className="space-y-3">
+                <p className="text-[12.5px] text-text-secondary leading-relaxed">
+                  Войдите или создайте аккаунт Chessium для сохранения профиля в базе данных. Игра, задачи и анализ доступны и без входа.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => navigate('/login')}
+                    leftIcon={<LogIn className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                  >
+                    Войти
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => navigate('/register')}
+                    leftIcon={<UserPlus className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                  >
+                    Регистрация
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-[12.5px] text-text-secondary leading-relaxed">
+                Серверная авторизация не настроена в этом окружении. Приложение работает в локальном режиме.
+              </p>
+            )}
           </div>
 
+          {syncError && (
+            <div
+              role="status"
+              className="rounded-control bg-warning/10 border border-warning/30 px-3 py-2 text-[12px] text-warning"
+            >
+              Не удалось синхронизировать настройки с облаком — изменения сохранены локально и отправятся при восстановлении связи.
+            </div>
+          )}
+
           <div className="rounded-control bg-sidebar border border-border-divider px-3 py-2 text-[12px] text-text-muted">
-            Настройки сохраняются локально в этом браузере.
+            {isAuthenticated
+              ? 'Настройки доски синхронизируются с аккаунтом и сохраняются локально.'
+              : 'Настройки доски сохраняются локально в этом браузере.'}
           </div>
         </Card>
       </div>
+
+      {isAuthenticated && cloudProfileRow && (
+        <LocalMigrationDialog
+          open={migrationOpen}
+          userId={cloudProfileRow.id}
+          cloudProfile={cloudProfileRow}
+          onClose={() => setMigrationOpen(false)}
+          onCompleted={() => setMigrationTick((t) => t + 1)}
+          onDismissed={() => setMigrationTick((t) => t + 1)}
+        />
+      )}
     </div>
   );
 };

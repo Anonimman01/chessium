@@ -180,7 +180,7 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
       {/* Header */}
       <div className="flex items-center justify-between gap-2 mb-2">
         <div className="flex items-center gap-2 min-w-0">
-          <Clock className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} />
+          <Clock className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <h2 className="text-[15px] font-semibold text-text-primary tracking-[-0.01em] truncate">
             Последние партии
           </h2>
@@ -199,7 +199,7 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
             row.outcome === 'win'
               ? 'text-success-text'
               : row.outcome === 'loss'
-                ? 'text-danger'
+                ? 'text-[#f08b8b]'
                 : 'text-text-secondary';
 
           const renderStatusContent = () => {
@@ -217,7 +217,7 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
             if (row.statusKind === 'saved') {
               return (
                 <span className="inline-flex items-center gap-1 text-text-muted truncate">
-                  <Bookmark className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+                  <Bookmark className="w-3 h-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                   <span className="truncate">{row.metaLabel}</span>
                 </span>
               );
@@ -228,6 +228,7 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
                   <CheckCircle2
                     className="w-3 h-3 text-success-text shrink-0"
                     strokeWidth={1.75}
+                    aria-hidden="true"
                   />
                   <span className="truncate">{row.metaLabel}</span>
                 </span>
@@ -246,7 +247,7 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
               <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] items-center gap-2.5">
                 {/* Left Player */}
                 <div className="flex items-center gap-2 min-w-0">
-                  <Avatar src={row.whiteAvatarUrl} name={row.whiteName} size="sm" />
+                  <Avatar src={row.whiteAvatarUrl} name={row.whiteName} size="sm" decorative />
                   <span className="text-[13px] font-medium text-text-primary truncate">
                     {row.whiteName}
                   </span>
@@ -259,7 +260,7 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
 
                 {/* Right Player */}
                 <div className="flex items-center gap-2 min-w-0">
-                  <Avatar src={row.blackAvatarUrl} name={row.blackName} size="sm" />
+                  <Avatar src={row.blackAvatarUrl} name={row.blackName} size="sm" decorative />
                   <span className="text-[13px] font-medium text-text-primary truncate">
                     {row.blackName}
                   </span>
@@ -270,7 +271,7 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
                   <span className="hidden sm:inline-flex max-w-[132px]">
                     {renderStatusContent()}
                   </span>
-                  <ChevronRight className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} />
+                  <ChevronRight className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
                 </div>
               </div>
 

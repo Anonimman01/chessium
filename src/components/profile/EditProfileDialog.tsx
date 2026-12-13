@@ -1,19 +1,36 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Check, X} from 'lucide-react';
-import {PROFILE_AVATAR_OPTIONS, PROFILE_CONSTRAINTS, PlayerProfile, ProfileValidationErrors, applyProfileUpdate} from '../../chess';
+import {
+  PROFILE_AVATAR_OPTIONS,
+  PROFILE_CONSTRAINTS,
+  PlayerProfile,
+  ProfileValidationErrors,
+  applyProfileUpdate,
+} from '../../chess';
 import {useDialogAccessibility} from '../../hooks';
+import {validateCloudProfileUpdate} from '../../lib/supabase/authValidation';
 import {Avatar, Button, Input} from '../ui';
+
+export interface EditProfileSaveResult {
+  ok: boolean;
+  error?: string;
+  fieldErrors?: ProfileValidationErrors;
+}
 
 export interface EditProfileDialogProps {
   open: boolean;
   profile: PlayerProfile;
+  mode?: 'local' | 'cloud';
   onClose: () => void;
-  onSave: (updated: PlayerProfile) => boolean;
+  onSave: (
+    updated: PlayerProfile
+  ) => Promise<EditProfileSaveResult | boolean> | EditProfileSaveResult | boolean;
 }
 
 export const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
   open,
   profile,
+  mode = 'local',
   onClose,
   onSave,
 }) => {
@@ -23,6 +40,7 @@ export const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
   const [avatarUrl, setAvatarUrl] = useState(profile.avatarUrl);
   const [errors, setErrors] = useState<ProfileValidationErrors>({});
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const wasOpenRef = useRef(false);
@@ -38,6 +56,7 @@ export const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
     setAvatarUrl(profile.avatarUrl);
     setErrors({});
     setSaveError(null);
+    setSaving(false);
   }, [open, profile]);
 
   useDialogAccessibility({
@@ -49,27 +68,59 @@ export const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
 
   if (!open) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaveError(null);
 
-    const result = applyProfileUpdate(profile, {
-      displayName,
-      username,
-      bio,
-      avatarUrl,
-    });
+    let nextProfile: PlayerProfile;
 
-    if (!result.ok) {
-      setErrors(result.errors);
-      return;
+    if (mode === 'cloud') {
+      const validation = validateCloudProfileUpdate({
+        displayName,
+        username,
+        bio,
+        avatarUrl,
+      });
+      if (!validation.ok) {
+        setErrors(validation.errors);
+        return;
+      }
+      nextProfile = {
+        ...profile,
+        ...validation.normalized,
+        updatedAt: new Date().toISOString(),
+      };
+    } else {
+      const result = applyProfileUpdate(profile, {
+        displayName,
+        username,
+        bio,
+        avatarUrl,
+      });
+      if (!result.ok) {
+        setErrors(result.errors);
+        return;
+      }
+      nextProfile = result.profile;
     }
 
     setErrors({});
-    const saved = onSave(result.profile);
-    if (!saved) {
+    setSaving(true);
+    const rawResult = await onSave(nextProfile);
+    setSaving(false);
+
+    const normalized: EditProfileSaveResult =
+      typeof rawResult === 'boolean' ? {ok: rawResult} : rawResult;
+
+    if (!normalized.ok) {
+      if (normalized.fieldErrors) {
+        setErrors(normalized.fieldErrors);
+      }
       setSaveError(
-        'Не удалось сохранить профиль: локальное хранилище недоступно или переполнено.'
+        normalized.error ??
+          (mode === 'cloud'
+            ? 'Не удалось сохранить изменения профиля.'
+            : 'Не удалось сохранить профиль: локальное хранилище недоступно или переполнено.')
       );
       return;
     }
@@ -79,9 +130,9 @@ export const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-canvas/75 backdrop-blur-[2px]"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !saving) onClose();
       }}
     >
       <div
@@ -101,10 +152,11 @@ export const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
           <button
             type="button"
             onClick={onClose}
+            disabled={saving}
             aria-label="Закрыть окно редактирования"
-            className="w-8 h-8 rounded-control flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-elevated transition-colors cursor-pointer focus-ring"
+            className="touch-target w-8 h-8 rounded-control flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-[#222630] transition-colors cursor-pointer focus-ring disabled:opacity-50"
           >
-            <X className="w-4 h-4" strokeWidth={1.75} />
+            <X className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 
@@ -120,6 +172,7 @@ export const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
                   <button
                     key={option.id}
                     type="button"
+                    disabled={saving}
                     aria-pressed={selected}
                     aria-label={`Выбрать аватар ${option.label}`}
                     onClick={() => setAvatarUrl(option.src)}
@@ -146,7 +199,9 @@ export const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
               })}
             </div>
             {errors.avatarUrl && (
-              <p className="mt-1.5 text-[12px] text-danger">{errors.avatarUrl}</p>
+              <p role="alert" className="mt-1.5 text-[12px] text-[#f08b8b]">
+                {errors.avatarUrl}
+              </p>
             )}
           </div>
 
@@ -158,6 +213,7 @@ export const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
             onChange={(e) => setDisplayName(e.target.value)}
             maxLength={PROFILE_CONSTRAINTS.displayNameMax}
             error={errors.displayName}
+            disabled={saving}
             placeholder="Например, Alex"
           />
 
@@ -168,6 +224,7 @@ export const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
             onChange={(e) => setUsername(e.target.value)}
             maxLength={PROFILE_CONSTRAINTS.usernameMax}
             error={errors.username}
+            disabled={saving}
             helperText="Латинские буквы, цифры, подчёркивание или дефис"
             placeholder="chessplayer"
           />
@@ -190,15 +247,20 @@ export const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
               onChange={(e) => setBio(e.target.value)}
               maxLength={PROFILE_CONSTRAINTS.bioMax}
               rows={3}
+              disabled={saving}
+              aria-invalid={Boolean(errors.bio) || undefined}
+              aria-describedby={errors.bio ? 'profile-bio-error' : undefined}
               placeholder="Коротко о вашем стиле игры или целях..."
-              className={`w-full rounded-control bg-surface border px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted transition-colors duration-150 focus:outline-none resize-none ${
+              className={`w-full rounded-control bg-surface border px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted transition-colors duration-150 focus:outline-none resize-none disabled:opacity-50 ${
                 errors.bio
                   ? 'border-danger focus:border-danger focus:ring-2 focus:ring-danger/25'
                   : 'border-border-subtle hover:border-border-strong focus:border-accent focus:ring-2 focus:ring-accent/25'
               }`}
             />
             {errors.bio && (
-              <p className="mt-1.5 text-[12px] text-danger">{errors.bio}</p>
+              <p id="profile-bio-error" role="alert" className="mt-1.5 text-[12px] text-[#f08b8b]">
+                {errors.bio}
+              </p>
             )}
           </div>
 
@@ -212,15 +274,16 @@ export const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
           )}
 
           <p className="text-[11.5px] text-text-muted leading-relaxed">
-            Изменения сохраняются только локально в этом браузере. Онлайн-аккаунты
-            и загрузка собственных файлов на сервер ещё не подключены.
+            {mode === 'cloud'
+              ? 'Изменения профиля сохраняются в вашем аккаунте Chessium.'
+              : 'Изменения сохраняются только локально в этом браузере.'}
           </p>
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-border-subtle">
-            <Button variant="ghost" size="sm" onClick={onClose}>
+            <Button variant="ghost" size="sm" onClick={onClose} disabled={saving}>
               Отмена
             </Button>
-            <Button type="submit" variant="primary" size="sm">
+            <Button type="submit" variant="primary" size="sm" loading={saving}>
               Сохранить
             </Button>
           </div>

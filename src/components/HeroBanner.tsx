@@ -53,7 +53,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
       </div>
 
       {/* Left Typography & CTAs */}
-      <div className="relative z-10 px-5 sm:px-7 py-6 max-w-[490px]">
+      <div className="relative z-10 px-5 sm:px-7 pt-6 pb-10 sm:py-6 max-w-[490px]">
         <h1 className="text-[23px] sm:text-[30px] xl:text-[34px] font-semibold leading-[1.15] tracking-[-0.025em] text-text-primary text-balance">
           {slide.titleTop}
           <br />
@@ -92,7 +92,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
       <div
         role="tablist"
         aria-label="Слайды"
-        className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1"
+        className="absolute bottom-1.5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1"
       >
         {slides.map((s, idx) => {
           const isCurrent = idx === activeSlideIndex;
@@ -121,9 +121,10 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
                   dotRefs.current[nextIdx]?.focus();
                 }
               }}
-              className="p-1.5 flex items-center justify-center cursor-pointer focus-ring rounded-full"
+              className="min-w-[24px] min-h-[24px] p-2 flex items-center justify-center cursor-pointer focus-ring rounded-full touch-target"
             >
               <span
+                aria-hidden="true"
                 className={`block h-1.5 rounded-full transition-all ${
                   isCurrent ? 'w-4 bg-accent' : 'w-1.5 bg-[#3d424d] hover:bg-[#646b7a]'
                 }`}

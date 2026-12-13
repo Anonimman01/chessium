@@ -47,7 +47,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
                   {crumb.to && !isLast ? (
                     <Link
                       to={crumb.to}
-                      className="hover:text-text-primary transition-colors rounded-sm focus-ring"
+                      className="inline-flex items-center min-h-[24px] py-0.5 -my-0.5 px-1 -mx-1 hover:text-text-primary transition-colors rounded-sm focus-ring"
                     >
                       {crumb.label}
                     </Link>

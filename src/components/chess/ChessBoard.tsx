@@ -418,7 +418,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     >
       <div
         ref={boardRef}
-        role="grid"
+        role="group"
         aria-label={ariaLabel}
         className="grid grid-cols-8 grid-rows-8 w-full h-full touch-none"
       >
@@ -505,18 +505,18 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             type="button"
             onClick={confirmPendingMove}
             aria-label="Подтвердить ход"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] bg-accent hover:bg-accent-hover text-[#0C0D10] text-[12px] font-semibold cursor-pointer transition-colors whitespace-nowrap focus-ring"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] bg-accent hover:bg-accent-hover text-[#0C0D10] text-[12px] font-semibold cursor-pointer transition-colors whitespace-nowrap focus-ring touch-target"
           >
-            <Check className="w-3.5 h-3.5" strokeWidth={2.25} />
+            <Check className="w-3.5 h-3.5" strokeWidth={2.25} aria-hidden="true" />
             <span>Подтвердить</span>
           </button>
           <button
             type="button"
             onClick={cancelPendingMove}
             aria-label="Отменить ход"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-[6px] bg-elevated hover:bg-[#252a35] border border-border-subtle text-text-secondary hover:text-text-primary text-[12px] font-medium cursor-pointer transition-colors whitespace-nowrap focus-ring"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-[6px] bg-elevated hover:bg-[#222630] border border-border-subtle text-text-secondary hover:text-text-primary text-[12px] font-medium cursor-pointer transition-colors whitespace-nowrap focus-ring touch-target"
           >
-            <X className="w-3.5 h-3.5" strokeWidth={2} />
+            <X className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
             <span className="hidden sm:inline">Отмена</span>
           </button>
         </div>

@@ -58,7 +58,8 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
         {tournament.rounds.length === 0 ? (
           <EmptyState
             compact
-            icon={<GitBranch className="w-4 h-4" strokeWidth={1.75} />}
+            headingAs="h3"
+            icon={<GitBranch className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />}
             title="Сетка ещё не сформирована"
             description="Пары и BYE-проходы будут рассчитаны автоматически при запуске турнира (нужно минимум 2 реальных участника)."
           />
@@ -185,7 +186,8 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
       {rows.length === 0 ? (
         <EmptyState
           compact
-          icon={<ListOrdered className="w-4 h-4" strokeWidth={1.75} />}
+          headingAs="h3"
+          icon={<ListOrdered className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />}
           title="Таблица пока пуста"
           description="После регистрации участников здесь появятся места, очки и статистика партий."
         />
@@ -193,13 +195,13 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
         <div className="overflow-x-auto border border-border-subtle rounded-subcard">
           <table className="w-full text-left border-collapse min-w-[520px]">
             <thead>
-              <tr className="bg-elevated/60 border-b border-border-subtle text-[11.5px] font-medium text-text-muted">
-                <th className="py-2.5 px-3 w-[72px]">Место</th>
-                <th className="py-2.5 px-3">Игрок</th>
-                <th className="py-2.5 px-3 text-right w-[84px]">Очки</th>
-                <th className="py-2.5 px-3 text-right w-[84px]">Победы</th>
-                <th className="py-2.5 px-3 text-right w-[84px]">Ничьи</th>
-                <th className="py-2.5 px-3 text-right w-[96px]">Поражения</th>
+              <tr className="bg-sidebar border-b border-border-subtle text-[11.5px] font-medium text-text-muted uppercase tracking-wider">
+                <th scope="col" className="py-2.5 px-3 w-[72px]">Место</th>
+                <th scope="col" className="py-2.5 px-3">Игрок</th>
+                <th scope="col" className="py-2.5 px-3 text-right w-[84px]">Очки</th>
+                <th scope="col" className="py-2.5 px-3 text-right w-[84px]">Победы</th>
+                <th scope="col" className="py-2.5 px-3 text-right w-[84px]">Ничьи</th>
+                <th scope="col" className="py-2.5 px-3 text-right w-[96px]">Поражения</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle text-[13px]">

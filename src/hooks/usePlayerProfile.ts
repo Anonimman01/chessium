@@ -1,10 +1,12 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {
   PROFILE_STORAGE_KEY,
   PROFILE_UPDATED_EVENT,
   PlayerProfile,
   loadPlayerProfile,
 } from '../chess';
+import {useAuth} from '../contexts/AuthContext';
+import {mapProfileRowToPlayerProfile} from '../lib/supabase/authValidation';
 
 function areProfilesEqual(a: PlayerProfile, b: PlayerProfile): boolean {
   return (
@@ -18,14 +20,15 @@ function areProfilesEqual(a: PlayerProfile, b: PlayerProfile): boolean {
 }
 
 export function usePlayerProfile(): PlayerProfile {
-  const [profile, setProfile] = useState<PlayerProfile>(() =>
+  const {authStatus, profile: cloudProfile} = useAuth();
+  const [localProfile, setLocalProfile] = useState<PlayerProfile>(() =>
     loadPlayerProfile()
   );
 
   useEffect(() => {
     const sync = () => {
       const latest = loadPlayerProfile();
-      setProfile((prev) => (areProfilesEqual(prev, latest) ? prev : latest));
+      setLocalProfile((prev) => (areProfilesEqual(prev, latest) ? prev : latest));
     };
 
     const handleStorage = (event: StorageEvent) => {
@@ -43,5 +46,10 @@ export function usePlayerProfile(): PlayerProfile {
     };
   }, []);
 
-  return profile;
+  return useMemo(() => {
+    if (authStatus === 'authenticated' && cloudProfile) {
+      return mapProfileRowToPlayerProfile(cloudProfile);
+    }
+    return localProfile;
+  }, [authStatus, cloudProfile, localProfile]);
 }

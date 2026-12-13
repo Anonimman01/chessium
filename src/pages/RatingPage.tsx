@@ -108,7 +108,7 @@ export const RatingPage: React.FC = () => {
         role="status"
         className="flex items-start gap-2.5 rounded-subcard bg-sidebar border border-border-subtle px-3.5 py-2.5 text-[12.5px] text-text-muted leading-relaxed"
       >
-        <Info className="w-4 h-4 text-info shrink-0 mt-0.5" strokeWidth={1.75} />
+        <Info className="w-4 h-4 text-info shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
         <p>
           Рейтинговая система работает в локальном режиме MVP. Глобальный рейтинг
           и онлайн-аккаунты ещё не подключены — локальные партии из раздела «Играть»

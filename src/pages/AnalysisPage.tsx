@@ -77,7 +77,20 @@ import {
 } from '../components/analysis';
 import {ChessBoard, ChessMovePayload} from '../components/chess';
 import {Button, Tabs} from '../components/ui';
+import {useAuth} from '../contexts/AuthContext';
 import {useChessiumSettings} from '../hooks';
+import {
+  deleteCloudSavedAnalysis,
+  enqueueAnalysisOp,
+  fetchCloudSavedAnalyses,
+  flushPendingAnalysisOps,
+  loadAnalysisSyncQueue,
+  loadCloudAnalysesCache,
+  mergeSavedAnalysesLists,
+  saveCloudAnalysesCache,
+  upsertCloudSavedAnalysis,
+} from '../lib/supabase/analysisService';
+import {supabase} from '../lib/supabase/client';
 import {RECENT_GAMES} from '../utils/dashboardLogic';
 
 type AnalysisPanelTab = 'moves' | 'info' | 'position';
@@ -220,6 +233,10 @@ function resolveAnalysisFromUrl(searchParams: URLSearchParams): ResolvedAnalysis
 
 export const AnalysisPage: React.FC = () => {
   const {settings} = useChessiumSettings();
+  const {authStatus, user} = useAuth();
+  const isAuthenticated =
+    authStatus === 'authenticated' && Boolean(user) && Boolean(supabase);
+
   const [searchParams] = useSearchParams();
   const searchKey = searchParams.toString();
 
@@ -233,27 +250,106 @@ export const AnalysisPage: React.FC = () => {
   const [previousSession, setPreviousSession] = useState<AnalysisSessionState | null>(
     initialResolved.previousSession
   );
-  const [savedAnalyses, setSavedAnalyses] = useState<SavedAnalysisEntry[]>(
-    initialResolved.savedAnalyses
-  );
+  const [savedAnalyses, setSavedAnalyses] = useState<SavedAnalysisEntry[]>(() => {
+    if (authStatus === 'authenticated' && user) {
+      return mergeSavedAnalysesLists(
+        loadCloudAnalysesCache(user.id),
+        loadAnalysisSyncQueue(user.id)
+      );
+    }
+    return initialResolved.savedAnalyses;
+  });
   const [session, setSession] = useState<AnalysisSessionState>(initialResolved.session);
   const [panelView, setPanelView] = useState<AnalysisPanelView>(initialResolved.panelView);
   const [activeTab, setActiveTab] = useState<AnalysisPanelTab>('moves');
+  const [activeSavedId, setActiveSavedId] = useState<string | null>(() =>
+    searchParams.get('saved')
+  );
+  const [analysisSyncError, setAnalysisSyncError] = useState<string | null>(null);
   const isInitialMountRef = useRef(true);
+  const cloudSyncSeqRef = useRef(0);
+  const cloudMutationChainRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     if (isInitialMountRef.current) {
       isInitialMountRef.current = false;
       return;
     }
-    const next = resolveAnalysisFromUrl(new URLSearchParams(searchKey));
+    const params = new URLSearchParams(searchKey);
+    const next = resolveAnalysisFromUrl(params);
     setSavedLocalMatch(next.savedLocalMatch);
     setPreviousSession(next.previousSession);
-    setSavedAnalyses(next.savedAnalyses);
+    if (!isAuthenticated) {
+      setSavedAnalyses(next.savedAnalyses);
+    }
     setSession(next.session);
     setPanelView(next.panelView);
     setActiveTab('moves');
-  }, [searchKey]);
+    setActiveSavedId(params.get('saved'));
+  }, [searchKey, isAuthenticated]);
+
+  // Sync saved analyses with Supabase for authenticated users without overwriting guest localStorage
+  useEffect(() => {
+    if (!isAuthenticated || !user || !supabase) {
+      setSavedAnalyses(listSavedAnalyses());
+      setAnalysisSyncError(null);
+      return;
+    }
+
+    const client = supabase;
+    const userId = user.id;
+
+    // Seed from user-scoped cloud cache immediately (never guest localStorage)
+    const cachedMerged = mergeSavedAnalysesLists(
+      loadCloudAnalysesCache(userId),
+      loadAnalysisSyncQueue(userId)
+    );
+    setSavedAnalyses(cachedMerged);
+
+    const syncCloud = async () => {
+      const seq = ++cloudSyncSeqRef.current;
+      const flushRes = await flushPendingAnalysisOps(client, userId);
+      const fetchRes = await fetchCloudSavedAnalyses(client, userId);
+      if (seq !== cloudSyncSeqRef.current) return;
+
+      if (fetchRes.ok) {
+        const merged = mergeSavedAnalysesLists(
+          fetchRes.entries,
+          flushRes.remaining
+        );
+        setSavedAnalyses(merged);
+        saveCloudAnalysesCache(userId, merged);
+        setAnalysisSyncError(flushRes.lastError ?? null);
+
+        const requestedSavedId = new URLSearchParams(searchKey).get('saved');
+        if (requestedSavedId) {
+          const matched = merged.find((e) => e.id === requestedSavedId);
+          if (matched) {
+            setSession(matched.session);
+            setPanelView('workspace');
+            setActiveSavedId(matched.id);
+          }
+        }
+      } else {
+        const remaining = loadAnalysisSyncQueue(userId);
+        const fallbackMerged = mergeSavedAnalysesLists(
+          loadCloudAnalysesCache(userId),
+          remaining
+        );
+        setSavedAnalyses(fallbackMerged);
+        setAnalysisSyncError(fetchRes.error);
+      }
+    };
+
+    void syncCloud();
+
+    const handleOnline = () => {
+      void syncCloud();
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [isAuthenticated, user, searchKey]);
+
   const [orientation, setOrientation] = useState<BoardOrientation>('w');
   const [showEvalBar, setShowEvalBar] = useState(true);
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -415,6 +511,7 @@ export const AnalysisPage: React.FC = () => {
       return {ok: false, error: 'Позиция должна содержать ровно по одному белому и чёрному королю без невозможных шахов.'};
     }
     setSession(res.state);
+    setActiveSavedId(null);
     setPanelView('workspace');
     setActiveTab('moves');
     return {ok: true};
@@ -427,6 +524,7 @@ export const AnalysisPage: React.FC = () => {
         return {ok: false, error: res.error};
       }
       setSession(res.state);
+      setActiveSavedId(null);
       setPanelView('workspace');
       setActiveTab('moves');
       return {ok: true};
@@ -461,6 +559,7 @@ export const AnalysisPage: React.FC = () => {
         return {ok: false, error: res.error};
       }
       setSession(res.state);
+      setActiveSavedId(null);
       setPanelView('workspace');
       return {ok: true};
     },
@@ -470,6 +569,7 @@ export const AnalysisPage: React.FC = () => {
   const handleLoadLocalGame = useCallback(() => {
     if (!savedLocalMatch) return;
     setSession(createAnalysisFromLocalGame(savedLocalMatch));
+    setActiveSavedId(null);
     setPanelView('workspace');
     setActiveTab('moves');
   }, [savedLocalMatch]);
@@ -485,6 +585,7 @@ export const AnalysisPage: React.FC = () => {
         sourceLabel: entry.category === 'opening' ? 'База дебютов' : 'Партия мастера',
       },
     });
+    setActiveSavedId(null);
     setPanelView('workspace');
     setActiveTab('moves');
   }, []);
@@ -492,6 +593,7 @@ export const AnalysisPage: React.FC = () => {
   const handleLoadPrevious = useCallback(() => {
     if (previousSession) {
       setSession(previousSession);
+      setActiveSavedId(null);
       setPanelView('workspace');
       setActiveTab('moves');
       return;
@@ -507,15 +609,61 @@ export const AnalysisPage: React.FC = () => {
       : session.metadata.white !== 'Не указан' && session.metadata.black !== 'Не указан'
         ? `${session.metadata.white} — ${session.metadata.black}`
         : `Разбор (${session.moves.length} ход.)`;
+
+    if (isAuthenticated && user && supabase) {
+      const targetId =
+        activeSavedId && savedAnalyses.some((item) => item.id === activeSavedId)
+          ? activeSavedId
+          : `analysis-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const nowIso = new Date().toISOString();
+      const entry: SavedAnalysisEntry = {
+        id: targetId,
+        title,
+        savedAt: nowIso,
+        movesCount: session.moves.length,
+        openingName: activeOpening?.name,
+        result: session.metadata.result,
+        session,
+      };
+
+      setActiveSavedId(targetId);
+      setSavedAnalyses((prev) => {
+        const nextList = [entry, ...prev.filter((item) => item.id !== targetId)];
+        saveCloudAnalysesCache(user.id, nextList);
+        return nextList;
+      });
+      setJustSaved(true);
+      if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = window.setTimeout(() => setJustSaved(false), 1800);
+
+      cloudMutationChainRef.current = cloudMutationChainRef.current.then(async () => {
+        const res = await upsertCloudSavedAnalysis(supabase!, user.id, entry);
+        if (!res.ok) {
+          enqueueAnalysisOp({
+            type: 'upsert',
+            userId: user.id,
+            entryId: entry.id,
+            entry,
+            queuedAt: nowIso,
+          });
+          setAnalysisSyncError(res.error);
+        } else {
+          setAnalysisSyncError(null);
+        }
+      });
+      return;
+    }
+
     const next = saveNamedAnalysis(title, session, activeOpening?.name);
     setSavedAnalyses(next);
     setJustSaved(true);
     if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
     savedTimerRef.current = window.setTimeout(() => setJustSaved(false), 1800);
-  }, [session, activeOpening]);
+  }, [session, activeOpening, isAuthenticated, user, activeSavedId, savedAnalyses]);
 
   const handleResetWorkspace = useCallback(() => {
     setSession(createEmptyAnalysisState());
+    setActiveSavedId(null);
     setOrientation('w');
   }, []);
 
@@ -576,6 +724,17 @@ export const AnalysisPage: React.FC = () => {
 
   return (
     <div className="w-full">
+      <h1 className="sr-only">Анализ партий — Chessium</h1>
+
+      {analysisSyncError && (
+        <div
+          role="status"
+          className="max-w-[1160px] mx-auto mb-3 rounded-subcard bg-warning/10 border border-warning/30 px-3.5 py-2 text-[12px] text-warning"
+        >
+          Облачная синхронизация анализов временно недоступна — изменения сохранены в очереди браузера и будут отправлены автоматически.
+        </div>
+      )}
+
       {/* Chess.com-style Viewport-fitted Two-Column Analysis Layout */}
       <div className="max-w-[1160px] mx-auto flex flex-col lg:flex-row lg:items-stretch lg:justify-center gap-4 xl:gap-5">
         {/* Left Zone: Vertical Eval Bar + Player Bars + Chessboard */}
@@ -593,7 +752,7 @@ export const AnalysisPage: React.FC = () => {
             />
           </div>
 
-          <div className="w-full max-w-[min(600px,calc(100vh-196px))] min-w-[260px] flex flex-col gap-2">
+          <div className="w-full max-w-[min(600px,calc(100vh-196px))] min-w-0 flex flex-col gap-2">
             {/* Top Player Bar (Chess.com style) */}
             <div className="h-[32px] flex items-center justify-between gap-2 px-0.5">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -615,35 +774,35 @@ export const AnalysisPage: React.FC = () => {
                   title={showEvalBar ? 'Скрыть шкалу оценки' : 'Показать шкалу оценки'}
                   aria-label={showEvalBar ? 'Скрыть шкалу оценки' : 'Показать шкалу оценки'}
                   aria-pressed={showEvalBar}
-                  className={`w-8 h-8 rounded-control border flex items-center justify-center transition-colors cursor-pointer focus-ring ${
+                  className={`w-8 h-8 rounded-control border flex items-center justify-center transition-colors cursor-pointer focus-ring touch-target ${
                     showEvalBar
                       ? 'bg-elevated border-border-strong text-text-primary'
                       : 'bg-surface border-border-subtle text-text-muted hover:text-text-primary'
                   }`}
                 >
-                  <BarChart2 className="w-4 h-4" strokeWidth={1.75} />
+                  <BarChart2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => setOrientation((prev) => (prev === 'w' ? 'b' : 'w'))}
                   title="Перевернуть доску"
                   aria-label="Перевернуть доску"
-                  className="w-8 h-8 rounded-control bg-surface hover:bg-elevated border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors cursor-pointer focus-ring"
+                  className="w-8 h-8 rounded-control bg-surface hover:bg-elevated border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors cursor-pointer focus-ring touch-target"
                 >
-                  <ArrowUpDown className="w-4 h-4" strokeWidth={1.75} />
+                  <ArrowUpDown className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={handleOpenSetup}
                   title="Настроить позицию"
                   aria-label="Настроить позицию"
-                  className={`w-8 h-8 rounded-control border flex items-center justify-center transition-colors cursor-pointer focus-ring ${
+                  className={`w-8 h-8 rounded-control border flex items-center justify-center transition-colors cursor-pointer focus-ring touch-target ${
                     panelView === 'setup'
-                      ? 'bg-accent-surface border-accent/50 text-accent-text'
+                      ? 'bg-accent-surface border-border-accent text-accent-text'
                       : 'bg-surface hover:bg-elevated border-border-subtle text-text-secondary hover:text-text-primary'
                   }`}
                 >
-                  <Settings className="w-4 h-4" strokeWidth={1.75} />
+                  <Settings className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -686,9 +845,9 @@ export const AnalysisPage: React.FC = () => {
                     }`}
                   >
                     {positionInfo.isCheckmate ? (
-                      <Trophy className="w-3.5 h-3.5 text-success-text" strokeWidth={1.75} />
+                      <Trophy className="w-3.5 h-3.5 text-success-text" strokeWidth={1.75} aria-hidden="true" />
                     ) : positionInfo.inCheck ? (
-                      <ShieldAlert className="w-3.5 h-3.5 text-danger" strokeWidth={1.75} />
+                      <ShieldAlert className="w-3.5 h-3.5 text-[#f08b8b]" strokeWidth={1.75} aria-hidden="true" />
                     ) : null}
                     {boardStatusText}
                   </span>
@@ -700,9 +859,9 @@ export const AnalysisPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setSession((prev) => returnToMainLine(prev))}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-control bg-elevated hover:bg-[#232731] border border-border-subtle text-gold font-medium cursor-pointer transition-colors whitespace-nowrap focus-ring"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-gold font-medium cursor-pointer transition-colors whitespace-nowrap focus-ring touch-target"
                   >
-                    <RotateCcw className="w-3 h-3" strokeWidth={1.75} />
+                    <RotateCcw className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />
                     <span>Вариант {activeVariationIndex + 1} · К основной</span>
                   </button>
                 ) : hasContent ? (
@@ -718,7 +877,7 @@ export const AnalysisPage: React.FC = () => {
         {/* Right Zone: Chess.com-style Unified Analysis Panel */}
         <aside
           aria-label="Панель анализа"
-          className="w-full lg:w-[390px] xl:w-[420px] lg:h-[min(680px,calc(100vh-100px))] shrink-0 rounded-[14px] bg-surface border border-border-subtle flex flex-col overflow-hidden"
+          className="w-full lg:w-[390px] xl:w-[420px] lg:h-[min(680px,calc(100vh-100px))] shrink-0 rounded-card bg-surface border border-border-subtle flex flex-col overflow-hidden"
         >
           {panelView === 'menu' && (
             <AnalysisHubMenu
@@ -778,10 +937,38 @@ export const AnalysisPage: React.FC = () => {
               entries={savedAnalyses}
               onLoadEntry={(entry) => {
                 setSession(entry.session);
+                setActiveSavedId(entry.id);
                 setPanelView('workspace');
                 setActiveTab('moves');
               }}
-              onDeleteEntry={(id) => setSavedAnalyses(deleteSavedAnalysis(id))}
+              onDeleteEntry={(id) => {
+                if (isAuthenticated && user && supabase) {
+                  setSavedAnalyses((prev) => {
+                    const nextList = prev.filter((item) => item.id !== id);
+                    saveCloudAnalysesCache(user.id, nextList);
+                    return nextList;
+                  });
+                  if (activeSavedId === id) {
+                    setActiveSavedId(null);
+                  }
+                  cloudMutationChainRef.current = cloudMutationChainRef.current.then(async () => {
+                    const res = await deleteCloudSavedAnalysis(supabase!, user.id, id);
+                    if (!res.ok) {
+                      enqueueAnalysisOp({
+                        type: 'delete',
+                        userId: user.id,
+                        entryId: id,
+                        queuedAt: new Date().toISOString(),
+                      });
+                      setAnalysisSyncError(res.error);
+                    } else {
+                      setAnalysisSyncError(null);
+                    }
+                  });
+                  return;
+                }
+                setSavedAnalyses(deleteSavedAnalysis(id));
+              }}
               onBack={() => setPanelView('menu')}
             />
           )}
@@ -796,13 +983,13 @@ export const AnalysisPage: React.FC = () => {
                     onClick={() => setPanelView('menu')}
                     title="Меню анализа"
                     aria-label="Вернуться в меню анализа"
-                    className="w-8 h-8 rounded-control bg-elevated hover:bg-[#232731] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring shrink-0"
+                    className="w-8 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring shrink-0 touch-target"
                   >
-                    <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
+                    <ArrowLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                   </button>
-                  <span className="text-[14.5px] font-bold text-text-primary truncate">
+                  <h2 className="text-[15px] font-semibold text-text-primary truncate">
                     Анализ партии
-                  </span>
+                  </h2>
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -810,16 +997,16 @@ export const AnalysisPage: React.FC = () => {
                     type="button"
                     onClick={handleSaveAnalysis}
                     title="Сохранить анализ"
-                    className="inline-flex items-center gap-1 px-2.5 h-8 rounded-control bg-elevated hover:bg-[#232731] border border-border-subtle text-[12px] font-medium text-text-secondary hover:text-text-primary cursor-pointer transition-colors whitespace-nowrap focus-ring"
+                    className="inline-flex items-center gap-1 px-2.5 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-[12px] font-medium text-text-secondary hover:text-text-primary cursor-pointer transition-colors whitespace-nowrap focus-ring touch-target"
                   >
                     {justSaved ? (
                       <>
-                        <Check className="w-3.5 h-3.5 text-success-text" strokeWidth={2} />
+                        <Check className="w-3.5 h-3.5 text-success-text" strokeWidth={2} aria-hidden="true" />
                         <span className="text-success-text">Сохранено</span>
                       </>
                     ) : (
                       <>
-                        <Bookmark className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        <Bookmark className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                         <span>Сохранить</span>
                       </>
                     )}
@@ -830,9 +1017,9 @@ export const AnalysisPage: React.FC = () => {
                     onClick={() => setImportModalOpen(true)}
                     title="Импорт PGN"
                     aria-label="Импорт PGN"
-                    className="w-8 h-8 rounded-control bg-elevated hover:bg-[#232731] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring"
+                    className="w-8 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring touch-target"
                   >
-                    <Upload className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <Upload className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                   </button>
 
                   <button
@@ -840,12 +1027,12 @@ export const AnalysisPage: React.FC = () => {
                     onClick={handleExportPgn}
                     title={justExported ? 'PGN экспортирован' : 'Экспорт PGN'}
                     aria-label={justExported ? 'PGN экспортирован' : 'Экспорт PGN'}
-                    className="w-8 h-8 rounded-control bg-elevated hover:bg-[#232731] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring"
+                    className="w-8 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring touch-target"
                   >
                     {justExported ? (
-                      <Check className="w-3.5 h-3.5 text-success-text" strokeWidth={2} />
+                      <Check className="w-3.5 h-3.5 text-success-text" strokeWidth={2} aria-hidden="true" />
                     ) : (
-                      <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <Download className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                     )}
                   </button>
                 </div>
@@ -889,7 +1076,7 @@ export const AnalysisPage: React.FC = () => {
                               promotion: line.promotion as ChessMovePayload['promotion'],
                             })
                           }
-                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[5px] bg-elevated hover:bg-[#242934] border border-border-subtle text-[11.5px] font-mono text-text-primary cursor-pointer transition-colors whitespace-nowrap shrink-0 focus-ring"
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] bg-elevated hover:bg-[#222630] border border-border-subtle text-[11.5px] font-mono text-text-primary cursor-pointer transition-colors whitespace-nowrap shrink-0 focus-ring"
                         >
                           <span className="text-text-muted tabular-nums">{line.evalLabel}</span>
                           <span className="font-semibold">{line.pvSan.join(' ')}</span>
@@ -982,7 +1169,7 @@ export const AnalysisPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setSession((prev) => returnToMainLine(prev))}
-                    className="font-sans text-accent-text hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                    className="font-sans text-accent-text hover:underline cursor-pointer whitespace-nowrap shrink-0 focus-ring rounded-sm touch-target"
                   >
                     Основная ({session.moves.length})
                   </button>
@@ -999,7 +1186,7 @@ export const AnalysisPage: React.FC = () => {
                     disabled={!canStepBack}
                     aria-label="В начало партии"
                   >
-                    <ChevronsLeft className="w-4 h-4" strokeWidth={1.75} />
+                    <ChevronsLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                   </Button>
                   <Button
                     variant="secondary"
@@ -1008,7 +1195,7 @@ export const AnalysisPage: React.FC = () => {
                     disabled={!canStepBack}
                     aria-label="Предыдущий ход"
                   >
-                    <ChevronLeft className="w-4 h-4" strokeWidth={1.75} />
+                    <ChevronLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                   </Button>
                   <Button
                     variant="secondary"
@@ -1017,7 +1204,7 @@ export const AnalysisPage: React.FC = () => {
                     disabled={!canStepForward}
                     aria-label="Следующий ход"
                   >
-                    <ChevronRight className="w-4 h-4" strokeWidth={1.75} />
+                    <ChevronRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                   </Button>
                   <Button
                     variant="secondary"
@@ -1026,7 +1213,7 @@ export const AnalysisPage: React.FC = () => {
                     disabled={!canStepForward}
                     aria-label="В конец партии"
                   >
-                    <ChevronsRight className="w-4 h-4" strokeWidth={1.75} />
+                    <ChevronsRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                   </Button>
                 </div>
 

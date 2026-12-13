@@ -35,7 +35,7 @@ export const RatingStatsCard: React.FC<RatingStatsCardProps> = ({
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Activity className="w-4 h-4 text-text-muted" strokeWidth={1.75} />
+          <Activity className="w-4 h-4 text-text-muted" strokeWidth={1.75} aria-hidden="true" />
           <h2 className="text-[15px] font-semibold text-text-primary">
             Статистика партий
           </h2>
@@ -92,7 +92,7 @@ export const RatingStatsCard: React.FC<RatingStatsCardProps> = ({
 
         <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5">
           <p className="text-[11.5px] text-text-muted flex items-center gap-1">
-            <Flame className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.75} />
+            <Flame className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.75} aria-hidden="true" />
             <span>Серия побед</span>
           </p>
           <p className="mt-1 text-[20px] font-semibold font-mono tabular-nums leading-tight text-text-primary">
@@ -102,7 +102,7 @@ export const RatingStatsCard: React.FC<RatingStatsCardProps> = ({
 
         <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5">
           <p className="text-[11.5px] text-text-muted flex items-center gap-1">
-            <Trophy className="w-3.5 h-3.5 text-gold" strokeWidth={1.75} />
+            <Trophy className="w-3.5 h-3.5 text-gold" strokeWidth={1.75} aria-hidden="true" />
             <span>Лучшая серия</span>
           </p>
           <p className="mt-1 text-[20px] font-semibold font-mono tabular-nums leading-tight text-text-primary">

@@ -29,12 +29,12 @@ export const AnalysisSavedPanel: React.FC<AnalysisSavedPanelProps> = ({
           type="button"
           onClick={onBack}
           aria-label="Назад в меню анализа"
-          className="w-8 h-8 rounded-control bg-elevated hover:bg-[#232731] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring shrink-0"
+          className="w-8 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring shrink-0 touch-target"
         >
-          <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
+          <ArrowLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
         </button>
         <div className="min-w-0">
-          <h2 className="text-[14.5px] font-bold text-text-primary truncate">
+          <h2 className="text-[15px] font-semibold text-text-primary truncate">
             Сохранённые анализы
           </h2>
           <p className="text-[11.5px] text-text-muted truncate">
@@ -47,7 +47,8 @@ export const AnalysisSavedPanel: React.FC<AnalysisSavedPanelProps> = ({
         {entries.length === 0 ? (
           <div className="h-full flex items-center justify-center py-8">
             <EmptyState
-              icon={<Bookmark className="w-5 h-5 text-accent-text" strokeWidth={1.75} />}
+              headingAs="h3"
+              icon={<Bookmark className="w-5 h-5 text-accent-text" strokeWidth={1.75} aria-hidden="true" />}
               title="Нет сохранённых анализов"
               description="Сделайте несколько ходов или загрузите PGN, затем нажмите «Сохранить» в панели разбора."
               action={
@@ -62,7 +63,7 @@ export const AnalysisSavedPanel: React.FC<AnalysisSavedPanelProps> = ({
             {entries.map((entry) => (
               <div
                 key={entry.id}
-                className="rounded-[10px] bg-elevated border border-border-subtle p-3 flex items-center justify-between gap-2.5"
+                className="rounded-subcard bg-elevated border border-border-subtle p-3 flex items-center justify-between gap-2.5"
               >
                 <button
                   type="button"
@@ -90,9 +91,9 @@ export const AnalysisSavedPanel: React.FC<AnalysisSavedPanelProps> = ({
                   type="button"
                   onClick={() => onDeleteEntry(entry.id)}
                   aria-label={`Удалить анализ ${entry.title}`}
-                  className="w-8 h-8 rounded-control bg-sidebar hover:bg-danger/15 border border-border-divider hover:border-danger/40 flex items-center justify-center text-text-muted hover:text-danger cursor-pointer transition-colors shrink-0 focus-ring"
+                  className="w-8 h-8 rounded-control bg-sidebar hover:bg-danger/15 border border-border-divider hover:border-danger/40 flex items-center justify-center text-text-muted hover:text-[#f08b8b] cursor-pointer transition-colors shrink-0 focus-ring touch-target"
                 >
-                  <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                 </button>
               </div>
             ))}

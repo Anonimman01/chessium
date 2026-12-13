@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {LineChart} from 'lucide-react';
 import {RatingGameResult, RatingHistoryEntry} from '../../chess';
 import {Badge, Card, EmptyState} from '../ui';
@@ -53,6 +53,7 @@ export const RatingHistoryChart: React.FC<RatingHistoryChartProps> = ({
   const [selectedIndex, setSelectedIndex] = useState<number>(
     Math.max(0, sortedEntries.length - 1)
   );
+  const pointRefs = useRef<Array<SVGCircleElement | null>>([]);
 
   useEffect(() => {
     setSelectedIndex(Math.max(0, sortedEntries.length - 1));
@@ -68,7 +69,7 @@ export const RatingHistoryChart: React.FC<RatingHistoryChartProps> = ({
       >
         <EmptyState
           compact
-          icon={<LineChart className="w-5 h-5" strokeWidth={1.75} />}
+          icon={<LineChart className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
           title="История рейтинга пока пуста"
           description={`В категории ${poolLabel} за выбранный период ещё нет завершённых рейтинговых партий. Каждое изменение Elo будет фиксироваться здесь хронологически.`}
         />
@@ -120,7 +121,7 @@ export const RatingHistoryChart: React.FC<RatingHistoryChartProps> = ({
     >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div className="flex items-center gap-2">
-          <LineChart className="w-4 h-4 text-text-muted" strokeWidth={1.75} />
+          <LineChart className="w-4 h-4 text-text-muted" strokeWidth={1.75} aria-hidden="true" />
           <h2 className="text-[15px] font-semibold text-text-primary">
             История рейтинга ({poolLabel})
           </h2>
@@ -155,7 +156,7 @@ export const RatingHistoryChart: React.FC<RatingHistoryChartProps> = ({
         <svg
           viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
           className="w-full h-auto block"
-          role="img"
+          role="group"
           aria-label={`График изменения рейтинга ${poolLabel}: ${sortedEntries.length} записей, от ${sortedEntries[0].ratingAfter} до ${sortedEntries[sortedEntries.length - 1].ratingAfter}`}
         >
           <defs>
@@ -168,7 +169,7 @@ export const RatingHistoryChart: React.FC<RatingHistoryChartProps> = ({
           {yTicks.map((tick) => {
             const y = PAD_TOP + plotHeight - ((tick - yMin) / yRange) * plotHeight;
             return (
-              <g key={tick}>
+              <g key={tick} aria-hidden="true">
                 <line
                   x1={PAD_LEFT}
                   x2={CHART_WIDTH - PAD_RIGHT}
@@ -192,7 +193,7 @@ export const RatingHistoryChart: React.FC<RatingHistoryChartProps> = ({
             );
           })}
 
-          {areaPath && <path d={areaPath} fill="url(#chessiumRatingArea)" />}
+          {areaPath && <path d={areaPath} fill="url(#chessiumRatingArea)" aria-hidden="true" />}
           {points.length > 1 && (
             <path
               d={linePath}
@@ -201,6 +202,7 @@ export const RatingHistoryChart: React.FC<RatingHistoryChartProps> = ({
               strokeWidth="2.25"
               strokeLinejoin="round"
               strokeLinecap="round"
+              aria-hidden="true"
             />
           )}
 
@@ -215,15 +217,44 @@ export const RatingHistoryChart: React.FC<RatingHistoryChartProps> = ({
             return (
               <g key={pt.entry.id}>
                 <circle
+                  ref={(el) => {
+                    pointRefs.current[pt.idx] = el;
+                  }}
                   cx={pt.x}
                   cy={pt.y}
                   r={isSelected ? 6 : 4}
                   fill={isSelected ? 'var(--color-accent)' : '#14161b'}
                   stroke="var(--color-accent)"
                   strokeWidth={isSelected ? 2 : 1.75}
-                  className="cursor-pointer transition-all"
+                  tabIndex={0}
+                  role="button"
+                  aria-pressed={isSelected}
+                  aria-label={`${formatFullDate(pt.entry.playedAt)}: рейтинг ${pt.entry.ratingAfter} (${pt.entry.delta > 0 ? '+' : ''}${pt.entry.delta}), против ${pt.entry.opponentUsername}`}
+                  className="cursor-pointer transition-all focus-ring"
                   onClick={() => setSelectedIndex(pt.idx)}
+                  onFocus={() => setSelectedIndex(pt.idx)}
                   onMouseEnter={() => setSelectedIndex(pt.idx)}
+                  onKeyDown={(e) => {
+                    let targetIdx: number | null = null;
+                    if (e.key === 'ArrowRight') {
+                      targetIdx = Math.min(points.length - 1, pt.idx + 1);
+                    } else if (e.key === 'ArrowLeft') {
+                      targetIdx = Math.max(0, pt.idx - 1);
+                    } else if (e.key === 'Home') {
+                      targetIdx = 0;
+                    } else if (e.key === 'End') {
+                      targetIdx = points.length - 1;
+                    } else if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedIndex(pt.idx);
+                      return;
+                    }
+                    if (targetIdx !== null) {
+                      e.preventDefault();
+                      setSelectedIndex(targetIdx);
+                      pointRefs.current[targetIdx]?.focus();
+                    }
+                  }}
                 >
                   <title>
                     {`${formatFullDate(pt.entry.playedAt)}: ${pt.entry.ratingAfter} (${pt.entry.delta > 0 ? '+' : ''}${pt.entry.delta}) vs ${pt.entry.opponentUsername}`}
@@ -238,6 +269,7 @@ export const RatingHistoryChart: React.FC<RatingHistoryChartProps> = ({
                     fill="#7d8592"
                     fontSize="10.5"
                     fontFamily="JetBrains Mono, monospace"
+                    aria-hidden="true"
                   >
                     {formatShortDate(pt.entry.playedAt)}
                   </text>

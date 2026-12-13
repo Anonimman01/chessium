@@ -17,6 +17,13 @@ import {RatingPage} from './pages/RatingPage';
 import {SettingsPage} from './pages/SettingsPage';
 import {TournamentsPage} from './pages/TournamentsPage';
 import {
+  ForgotPasswordPage,
+  LoginPage,
+  RegisterPage,
+  ResetPasswordPage,
+} from './pages/auth';
+import {useAuth} from './contexts/AuthContext';
+import {
   ONLINE_PLAYERS,
   TimeControlId,
   filterOnlinePlayers,
@@ -25,6 +32,7 @@ import {
 export default function App() {
   const navigate = useNavigate();
   const {pathname} = useLocation();
+  const {authStatus, signOut} = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
   const [hasUnreadNotifications, setHasUnreadNotifications] = useState(true);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
@@ -130,7 +138,13 @@ export default function App() {
               const input = document.getElementById('player-search-input') as HTMLInputElement | null;
               input?.focus();
             }}
-            onLogoutClick={() => navigate('/settings')}
+            onLogoutClick={() => {
+              if (authStatus === 'authenticated') {
+                void signOut();
+              } else {
+                navigate('/login');
+              }
+            }}
           />
         </div>
 
@@ -184,6 +198,10 @@ export default function App() {
                 <Route path="/messages" element={<MessagesPage />} />
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/register" element={<RegisterPage />} />
+                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </PageContainer>
@@ -202,7 +220,13 @@ export default function App() {
       <MobileMoreMenu
         open={mobileMoreOpen}
         onClose={() => setMobileMoreOpen(false)}
-        onLogoutClick={() => navigate('/settings')}
+        onLogoutClick={() => {
+          if (authStatus === 'authenticated') {
+            void signOut();
+          } else {
+            navigate('/login');
+          }
+        }}
         returnFocusRef={moreButtonRef}
       />
     </div>

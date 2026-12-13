@@ -79,7 +79,7 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
 
         <div className="relative z-10">
           <div className="flex items-center gap-1.5">
-            <Trophy className="w-3.5 h-3.5 text-gold" strokeWidth={1.75} />
+            <Trophy className="w-3.5 h-3.5 text-gold" strokeWidth={1.75} aria-hidden="true" />
             <span className="text-[12px] font-medium text-gold">Турниры</span>
           </div>
 
@@ -154,7 +154,7 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
         {/* Kicker + Status */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
-            <Trophy className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.75} />
+            <Trophy className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <span className="text-[12px] font-medium text-gold truncate">
               Локальный турнир
             </span>
@@ -165,21 +165,21 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
         </div>
 
         {/* Title */}
-        <h2 className="mt-1.5 text-[16.5px] font-semibold text-text-primary tracking-[-0.015em] leading-snug truncate">
+        <h2 className="mt-1.5 text-[16px] font-semibold text-text-primary tracking-[-0.015em] leading-snug truncate">
           {featured.name}
         </h2>
 
         {/* Details */}
         <div className="mt-2.5 space-y-1.5 text-[12.5px] text-text-secondary">
           <div className="flex items-center gap-2">
-            <Clock className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} />
+            <Clock className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <span className="truncate">
               {featured.timeControl.displayTime} · {formatMeta.label}
             </span>
           </div>
 
           <div className="flex items-center gap-2">
-            <Users className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} />
+            <Users className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <span className="tabular-nums">
               {formatParticipantCount(featured.participants.length)} /{' '}
               {featured.maxParticipants} участников
@@ -217,7 +217,7 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
           <button
             type="button"
             onClick={onOpenTournaments}
-            className="w-full text-center text-[11.5px] font-medium text-text-muted hover:text-text-primary transition-colors cursor-pointer py-0.5 focus-ring rounded-sm"
+            className="w-full text-center text-[11.5px] font-medium text-text-muted hover:text-text-primary transition-colors cursor-pointer py-0.5 focus-ring rounded-sm touch-target"
           >
             Подробнее в разделе турниров
           </button>

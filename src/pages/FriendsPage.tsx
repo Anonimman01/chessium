@@ -50,7 +50,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
               <button
                 type="button"
                 onClick={onClearSearch}
-                className="mt-2 text-[12.5px] font-medium text-accent-text hover:underline cursor-pointer focus-ring rounded-sm"
+                className="touch-target mt-2 text-[12.5px] font-medium text-accent-text hover:underline cursor-pointer focus-ring rounded-sm"
               >
                 Сбросить поиск
               </button>
@@ -72,7 +72,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                       {player.name}
                     </span>
                     {player.isCrown && (
-                      <Crown className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.75} />
+                      <Crown className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.75} aria-hidden="true" />
                     )}
                   </div>
 
@@ -85,7 +85,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
       ) : (
         <Card as="section" aria-label="Пустой список друзей">
           <EmptyState
-            icon={<Users className="w-5 h-5" strokeWidth={1.75} />}
+            icon={<Users className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
             title={activeTab === 'friends' ? 'Список друзей пока пуст' : 'Входящих заявок нет'}
             description="Добавление друзей и синхронизация контактов станут доступны после подключения аккаунтов и базы данных."
           />

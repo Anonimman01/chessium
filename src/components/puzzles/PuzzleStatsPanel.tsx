@@ -68,7 +68,7 @@ export const PuzzleStatsPanel: React.FC<PuzzleStatsPanelProps> = ({
           <div className="text-[11px] text-text-muted">Ошибки</div>
           <div
             data-stat-errors="true"
-            className="mt-1 text-[17px] font-semibold text-danger font-mono tabular-nums"
+            className="mt-1 text-[17px] font-semibold text-[#f08b8b] font-mono tabular-nums"
           >
             {stats.errors}
           </div>
@@ -120,14 +120,16 @@ export const PuzzleStatsPanel: React.FC<PuzzleStatsPanelProps> = ({
                     <CheckCircle2
                       className="w-3.5 h-3.5 text-success-text shrink-0"
                       strokeWidth={1.75}
+                      aria-hidden="true"
                     />
                   ) : item.outcome === 'failed' ? (
                     <ShieldAlert
-                      className="w-3.5 h-3.5 text-danger shrink-0"
+                      className="w-3.5 h-3.5 text-[#f08b8b] shrink-0"
                       strokeWidth={1.75}
+                      aria-hidden="true"
                     />
                   ) : (
-                    <Eye className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.75} />
+                    <Eye className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.75} aria-hidden="true" />
                   )}
                   <div className="min-w-0">
                     <div className="text-[12.5px] text-text-primary truncate font-medium">

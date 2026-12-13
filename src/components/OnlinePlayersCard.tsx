@@ -29,7 +29,7 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2 min-w-0">
-            <Users className="w-4 h-4 text-accent-text shrink-0" strokeWidth={1.75} />
+            <Users className="w-4 h-4 text-accent-text shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <h2 className="text-[15px] font-semibold text-text-primary tracking-[-0.01em] truncate">
               В сети
             </h2>
@@ -48,7 +48,7 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
             <button
               type="button"
               onClick={onClearSearch}
-              className="mt-2 text-[12px] font-medium text-accent-text hover:underline cursor-pointer focus-ring rounded-sm"
+              className="mt-2 min-h-[24px] px-2 py-0.5 inline-flex items-center justify-center text-[12px] font-medium text-accent-text hover:underline cursor-pointer focus-ring rounded-sm touch-target"
             >
               Сбросить поиск
             </button>
@@ -62,12 +62,12 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
                 onClick={() => onSelectPlayer(player)}
                 className="w-full flex items-center gap-2.5 py-1 rounded-control hover:bg-elevated px-1.5 -mx-1.5 transition-colors cursor-pointer text-left focus-ring"
               >
-                <Avatar src={player.avatarUrl} name={player.name} size="sm" />
+                <Avatar src={player.avatarUrl} name={player.name} size="sm" decorative />
                 <span className="text-[13px] font-medium text-text-primary truncate">
                   {player.name}
                 </span>
                 {player.isCrown && (
-                  <Crown className="w-3.5 h-3.5 text-gold shrink-0 ml-auto" strokeWidth={1.75} />
+                  <Crown className="w-3.5 h-3.5 text-gold shrink-0 ml-auto" strokeWidth={1.75} aria-hidden="true" />
                 )}
               </button>
             ))}
@@ -80,10 +80,10 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
         <button
           type="button"
           onClick={onAllPlayersClick}
-          className="text-[12px] font-medium text-text-secondary hover:text-text-primary inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap focus-ring rounded-sm"
+          className="min-h-[24px] py-0.5 -my-0.5 px-1 -mx-1 text-[12px] font-medium text-text-secondary hover:text-text-primary inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap focus-ring rounded-sm touch-target"
         >
           <span>Все игроки</span>
-          <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+          <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
     </Card>

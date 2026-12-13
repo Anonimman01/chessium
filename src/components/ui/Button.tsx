@@ -17,7 +17,7 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
     'bg-accent hover:bg-accent-hover text-[#0C0D10] border border-transparent',
   secondary:
-    'bg-elevated hover:bg-[#21252d] text-text-primary border border-border-strong',
+    'bg-elevated hover:bg-[#222630] text-text-primary border border-border-strong',
   ghost:
     'bg-transparent hover:bg-elevated text-text-secondary hover:text-text-primary border border-transparent',
   subtle:
@@ -33,6 +33,24 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
   md: 'h-[36px] px-4 text-[13px] gap-2 touch-target',
   lg: 'h-[42px] px-5 text-[14px] gap-2',
 };
+
+export interface GetButtonClassesOptions {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  fullWidth?: boolean;
+  className?: string;
+}
+
+export function getButtonClasses({
+  variant = 'primary',
+  size = 'md',
+  fullWidth = false,
+  className = '',
+}: GetButtonClassesOptions = {}): string {
+  return `inline-flex items-center justify-center rounded-control font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer select-none active:scale-[0.99] focus-ring disabled:opacity-50 disabled:pointer-events-none ${
+    VARIANT_CLASSES[variant]
+  } ${SIZE_CLASSES[size]} ${fullWidth ? 'w-full' : ''} ${className}`;
+}
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   (
@@ -59,20 +77,26 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         type={type}
         disabled={isDisabled}
         aria-busy={loading || undefined}
-        className={`inline-flex items-center justify-center rounded-control font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer select-none active:scale-[0.99] focus-ring disabled:opacity-50 disabled:pointer-events-none ${
-          VARIANT_CLASSES[variant]
-        } ${SIZE_CLASSES[size]} ${fullWidth ? 'w-full' : ''} ${className}`}
+        className={getButtonClasses({variant, size, fullWidth, className})}
         {...rest}
       >
         {loading ? (
           <Loader2 className="w-4 h-4 animate-spin shrink-0" strokeWidth={2} aria-hidden="true" />
         ) : (
-          leftIcon && <span className="inline-flex shrink-0">{leftIcon}</span>
+          leftIcon && (
+            <span aria-hidden="true" className="inline-flex shrink-0">
+              {leftIcon}
+            </span>
+          )
         )}
         {children !== undefined && children !== null && (
           <span className="inline-flex items-center">{children}</span>
         )}
-        {!loading && rightIcon && <span className="inline-flex shrink-0">{rightIcon}</span>}
+        {!loading && rightIcon && (
+          <span aria-hidden="true" className="inline-flex shrink-0">
+            {rightIcon}
+          </span>
+        )}
       </button>
     );
   }

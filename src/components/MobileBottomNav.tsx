@@ -73,7 +73,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               className="absolute top-0 inset-x-3 h-[2px] rounded-full bg-accent"
             />
           )}
-          <LayoutGrid className="w-[18px] h-[18px] shrink-0" strokeWidth={1.75} />
+          <LayoutGrid className="w-[18px] h-[18px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <span className="truncate max-w-full">Ещё</span>
         </button>
       </div>

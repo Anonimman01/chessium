@@ -37,7 +37,7 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
     >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 sm:px-[18px] py-3.5 border-b border-border-subtle">
         <div className="flex items-center gap-2 min-w-0">
-          <Trophy className="w-4 h-4 text-gold shrink-0" strokeWidth={1.75} />
+          <Trophy className="w-4 h-4 text-gold shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <h2 className="text-[15px] font-semibold text-text-primary truncate">
             Таблица лидеров — {poolLabel}
           </h2>
@@ -62,7 +62,8 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
         </div>
       ) : rows.length === 0 ? (
         <EmptyState
-          icon={<Trophy className="w-5 h-5" strokeWidth={1.75} />}
+          headingAs="h3"
+          icon={<Trophy className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
           title="Таблица лидеров пуста"
           description="Пока нет игроков в рейтинге. Сыграйте рейтинговые партии, чтобы появиться в таблице."
         />
@@ -72,26 +73,30 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
             <table className="w-full min-w-[540px] text-left border-collapse">
               <thead>
                 <tr className="border-b border-border-subtle bg-sidebar text-[11.5px] font-medium text-text-muted uppercase tracking-wider">
-                  <th className="py-2.5 px-4 w-[76px]">Место</th>
-                  <th className="py-2.5 px-3">Игрок</th>
-                  <th className="py-2.5 px-3 text-right">
+                  <th scope="col" className="py-2.5 px-4 w-[76px]">Место</th>
+                  <th scope="col" className="py-2.5 px-3">Игрок</th>
+                  <th
+                    scope="col"
+                    aria-sort={sortOrder === 'desc' ? 'descending' : 'ascending'}
+                    className="py-2.5 px-3 text-right"
+                  >
                     <button
                       type="button"
                       onClick={onToggleSort}
                       aria-label={`Сортировать по рейтингу (${sortOrder === 'desc' ? 'по убыванию' : 'по возрастанию'})`}
-                      className="inline-flex items-center gap-1 hover:text-text-primary transition-colors cursor-pointer uppercase focus-ring rounded-sm"
+                      className="inline-flex items-center gap-1 hover:text-text-primary transition-colors cursor-pointer uppercase focus-ring rounded-sm touch-target"
                     >
                       <span>Рейтинг</span>
                       {sortOrder === 'desc' ? (
-                        <ArrowDown className="w-3.5 h-3.5" strokeWidth={2} />
+                        <ArrowDown className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
                       ) : (
-                        <ArrowUp className="w-3.5 h-3.5" strokeWidth={2} />
+                        <ArrowUp className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
                       )}
                     </button>
                   </th>
-                  <th className="py-2.5 px-3 text-right">Партии</th>
-                  <th className="py-2.5 px-3 text-right">Победы</th>
-                  <th className="py-2.5 px-4 text-right">% побед</th>
+                  <th scope="col" className="py-2.5 px-3 text-right">Партии</th>
+                  <th scope="col" className="py-2.5 px-3 text-right">Победы</th>
+                  <th scope="col" className="py-2.5 px-4 text-right">% побед</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-subtle text-[13.5px]">
@@ -154,7 +159,7 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
                   size="sm"
                   disabled={currentPage <= 1}
                   onClick={() => onPageChange(currentPage - 1)}
-                  leftIcon={<ChevronLeft className="w-3.5 h-3.5" />}
+                  leftIcon={<ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />}
                 >
                   Назад
                 </Button>
@@ -163,7 +168,7 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
                   size="sm"
                   disabled={currentPage >= totalPages}
                   onClick={() => onPageChange(currentPage + 1)}
-                  rightIcon={<ChevronRight className="w-3.5 h-3.5" />}
+                  rightIcon={<ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />}
                 >
                   Вперёд
                 </Button>

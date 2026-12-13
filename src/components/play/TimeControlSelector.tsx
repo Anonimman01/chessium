@@ -144,12 +144,14 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
           aria-expanded={dropdownOpen}
           aria-controls={dropdownId}
           aria-label="Выбрать контроль времени"
-          className="w-full h-[48px] px-3.5 rounded-[10px] bg-elevated hover:bg-[#222630] border border-border-subtle hover:border-border-strong flex items-center justify-between gap-3 text-left transition-colors cursor-pointer focus-ring"
+          className="w-full h-[48px] px-3.5 rounded-subcard bg-elevated hover:bg-[#222630] border border-border-subtle hover:border-border-strong flex items-center justify-between gap-3 text-left transition-colors cursor-pointer focus-ring"
         >
           <span className="inline-flex items-center gap-3 min-w-0">
-            {useCustom
-              ? renderTimeControlIcon('custom', 'w-5 h-5 shrink-0')
-              : renderTimeControlIcon(selectedPreset.category, 'w-5 h-5 shrink-0')}
+            <span aria-hidden="true" className="inline-flex shrink-0">
+              {useCustom
+                ? renderTimeControlIcon('custom', 'w-5 h-5 shrink-0')
+                : renderTimeControlIcon(selectedPreset.category, 'w-5 h-5 shrink-0')}
+            </span>
             <span className="text-[14.5px] font-semibold text-text-primary tabular-nums truncate">
               {useCustom
                 ? `${customMinutes || '?'}+${customIncrement || '0'} (Свой)`
@@ -170,7 +172,7 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
             id={dropdownId}
             role="region"
             aria-label="Варианты контроля времени"
-            className="rounded-[10px] bg-sidebar border border-border-subtle p-2"
+            className="rounded-subcard bg-sidebar border border-border-subtle p-2"
           >
             <div className="grid grid-cols-2 gap-1.5">
               {TIME_CONTROL_PRESETS.map((preset) => {
@@ -194,7 +196,9 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
                     }`}
                   >
                     <span className="inline-flex items-center gap-2 min-w-0">
-                      {renderTimeControlIcon(preset.category, 'w-[17px] h-[17px] shrink-0')}
+                      <span aria-hidden="true" className="inline-flex shrink-0">
+                        {renderTimeControlIcon(preset.category, 'w-[17px] h-[17px] shrink-0')}
+                      </span>
                       <span className="text-[13px] font-semibold tabular-nums">
                         {preset.displayTime}
                       </span>
@@ -232,18 +236,20 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
             setDropdownOpen(false);
           }}
           aria-expanded={useCustom}
-          className={`w-full h-[44px] px-3.5 rounded-[10px] border flex items-center justify-center gap-2.5 text-[13.5px] font-semibold transition-colors cursor-pointer focus-ring ${
+          className={`w-full h-[44px] px-3.5 rounded-subcard border flex items-center justify-center gap-2.5 text-[13.5px] font-semibold transition-colors cursor-pointer focus-ring ${
             useCustom
               ? 'bg-accent-surface border-border-accent text-accent-text'
               : 'bg-elevated hover:bg-[#222630] border-border-subtle hover:border-border-strong text-text-primary'
           }`}
         >
-          <CustomBoardGearIcon className="w-[19px] h-[19px] shrink-0" />
+          <span aria-hidden="true" className="inline-flex shrink-0">
+            <CustomBoardGearIcon className="w-[19px] h-[19px] shrink-0" />
+          </span>
           <span>Нестандартный контроль</span>
         </button>
 
         {useCustom && (
-          <div className="rounded-[10px] bg-sidebar border border-border-subtle p-3 space-y-2.5">
+          <div className="rounded-subcard bg-sidebar border border-border-subtle p-3 space-y-2.5">
             <div className="grid grid-cols-2 gap-2.5">
               <Input
                 type="number"
@@ -273,7 +279,7 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
               />
             </div>
             {customError && (
-              <p role="alert" className="text-[12px] text-danger">
+              <p role="alert" className="text-[12px] text-[#f08b8b]">
                 {customError}
               </p>
             )}
@@ -284,9 +290,11 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
           <button
             type="button"
             onClick={onNavigateAnalysis}
-            className="w-full h-[44px] px-3.5 rounded-[10px] bg-elevated hover:bg-[#222630] border border-border-subtle hover:border-border-strong flex items-center justify-center gap-2.5 text-[13.5px] font-semibold text-text-primary transition-colors cursor-pointer focus-ring"
+            className="w-full h-[44px] px-3.5 rounded-subcard bg-elevated hover:bg-[#222630] border border-border-subtle hover:border-border-strong flex items-center justify-center gap-2.5 text-[13.5px] font-semibold text-text-primary transition-colors cursor-pointer focus-ring"
           >
-            <AnalysisMagnifierIcon className="w-[19px] h-[19px] shrink-0" />
+            <span aria-hidden="true" className="inline-flex shrink-0">
+              <AnalysisMagnifierIcon className="w-[19px] h-[19px] shrink-0" />
+            </span>
             <span>Анализ позиции</span>
           </button>
         )}
@@ -295,9 +303,11 @@ export const TimeControlSelector: React.FC<TimeControlSelectorProps> = ({
           <button
             type="button"
             onClick={onNavigateTournaments}
-            className="w-full h-[44px] px-3.5 rounded-[10px] bg-elevated hover:bg-[#222630] border border-border-subtle hover:border-border-strong flex items-center justify-center gap-2.5 text-[13.5px] font-semibold text-text-primary transition-colors cursor-pointer focus-ring"
+            className="w-full h-[44px] px-3.5 rounded-subcard bg-elevated hover:bg-[#222630] border border-border-subtle hover:border-border-strong flex items-center justify-center gap-2.5 text-[13.5px] font-semibold text-text-primary transition-colors cursor-pointer focus-ring"
           >
-            <TrophyCupIcon className="w-[19px] h-[19px] shrink-0" />
+            <span aria-hidden="true" className="inline-flex shrink-0">
+              <TrophyCupIcon className="w-[19px] h-[19px] shrink-0" />
+            </span>
             <span>Турниры</span>
           </button>
         )}

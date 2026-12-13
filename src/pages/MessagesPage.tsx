@@ -30,7 +30,7 @@ export const MessagesPage: React.FC = () => {
           className="flex flex-col justify-center min-h-[260px]"
         >
           <EmptyState
-            icon={<MessageSquare className="w-5 h-5" strokeWidth={1.75} />}
+            icon={<MessageSquare className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
             title="Сервис сообщений пока не подключён"
             description="Отправка сообщений в реальном времени появится после настройки авторизации и WebSocket-сервера."
           />

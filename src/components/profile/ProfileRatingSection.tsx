@@ -22,10 +22,10 @@ export interface ProfileRatingSectionProps {
 }
 
 const POOL_ICON: Record<RatingPool, React.ReactNode> = {
-  rapid: <Timer className="w-4 h-4 text-accent-text" strokeWidth={1.75} />,
-  blitz: <Zap className="w-4 h-4 text-gold" strokeWidth={1.75} />,
-  bullet: <Gauge className="w-4 h-4 text-[#f08b8b]" strokeWidth={1.75} />,
-  classical: <Clock className="w-4 h-4 text-[#86b1e6]" strokeWidth={1.75} />,
+  rapid: <Timer className="w-4 h-4 text-accent-text" strokeWidth={1.75} aria-hidden="true" />,
+  blitz: <Zap className="w-4 h-4 text-gold" strokeWidth={1.75} aria-hidden="true" />,
+  bullet: <Gauge className="w-4 h-4 text-[#f08b8b]" strokeWidth={1.75} aria-hidden="true" />,
+  classical: <Clock className="w-4 h-4 text-[#86b1e6]" strokeWidth={1.75} aria-hidden="true" />,
 };
 
 function pluralGamesRu(count: number): string {
@@ -43,13 +43,13 @@ export const ProfileRatingSection: React.FC<ProfileRatingSectionProps> = ({
   return (
     <section aria-label="Рейтинги по категориям" className="space-y-3">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[16px] font-semibold text-text-primary">Рейтинги</h2>
+        <h2 className="text-[15px] font-semibold text-text-primary">Рейтинги</h2>
         <Link
           to="/rating"
-          className="inline-flex items-center gap-1 text-[12.5px] font-medium text-text-secondary hover:text-text-primary transition-colors rounded-sm focus-ring"
+          className="touch-target min-h-[24px] py-0.5 -my-0.5 px-1 -mx-1 inline-flex items-center gap-1 text-[12.5px] font-medium text-text-secondary hover:text-text-primary transition-colors rounded-sm focus-ring"
         >
           <span>Подробнее</span>
-          <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+          <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
         </Link>
       </div>
 
@@ -88,7 +88,7 @@ export const ProfileRatingSection: React.FC<ProfileRatingSectionProps> = ({
                   <Badge
                     variant={deltaVariant}
                     size="sm"
-                    icon={<DeltaIcon className="w-3 h-3" strokeWidth={2} />}
+                    icon={<DeltaIcon className="w-3 h-3" strokeWidth={2} aria-hidden="true" />}
                   >
                     {deltaLabel}
                   </Badge>

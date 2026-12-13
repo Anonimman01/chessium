@@ -37,7 +37,7 @@ export const QuickStartCard: React.FC<QuickStartCardProps> = ({
       {/* Header */}
       <div className="flex items-center justify-between gap-2 mb-3.5">
         <div className="flex items-center gap-2 min-w-0">
-          <Zap className="w-4 h-4 text-gold shrink-0" strokeWidth={1.75} />
+          <Zap className="w-4 h-4 text-gold shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <h2 className="text-[15px] font-semibold text-text-primary tracking-[-0.01em] whitespace-nowrap">
             Быстрый старт
           </h2>
@@ -46,10 +46,10 @@ export const QuickStartCard: React.FC<QuickStartCardProps> = ({
         <button
           type="button"
           onClick={onAllModesClick}
-          className="text-[12px] font-medium text-text-secondary hover:text-text-primary inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-ring rounded-sm"
+          className="min-h-[24px] py-0.5 -my-0.5 px-1 -mx-1 text-[12px] font-medium text-text-secondary hover:text-text-primary inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-ring rounded-sm touch-target"
         >
           <span>Все режимы</span>
-          <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+          <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
 
@@ -69,7 +69,7 @@ export const QuickStartCard: React.FC<QuickStartCardProps> = ({
                   : 'bg-elevated border-border-subtle hover:border-border-strong'
               }`}
             >
-              <div className="mb-2 flex items-center justify-center h-6">
+              <div aria-hidden="true" className="mb-2 flex items-center justify-center h-6">
                 {renderModeIcon(mode.id)}
               </div>
               <div className="text-[18px] font-semibold text-text-primary leading-tight tabular-nums tracking-[-0.02em]">

@@ -248,9 +248,9 @@ export const PlayPage: React.FC = () => {
               type="button"
               onClick={dismissNotice}
               aria-label="Скрыть уведомление"
-              className="w-7 h-7 rounded-control bg-elevated border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer focus-ring"
+              className="w-7 h-7 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer focus-ring touch-target"
             >
-              <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <X className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -263,7 +263,7 @@ export const PlayPage: React.FC = () => {
           aria-label="Игровая доска и часы"
           className="flex items-stretch justify-center gap-2 lg:gap-2.5 min-w-0 lg:flex-1"
         >
-          <div className="w-full max-w-[min(600px,calc(100vh-204px))] min-w-[260px] flex flex-col gap-2">
+          <div className="w-full max-w-[min(600px,calc(100vh-204px))] min-w-0 flex flex-col gap-2">
             <PlayerClockBar
               player={topPlayer}
               remainingMs={topRemainingMs}
@@ -332,22 +332,26 @@ export const PlayPage: React.FC = () => {
               onClick={() => setSidebarTab('settings')}
               title="Настройки партии"
               aria-label="Настройки партии"
-              className={`w-8 h-8 rounded-control border flex items-center justify-center transition-colors cursor-pointer focus-ring ${
+              className={`w-8 h-8 rounded-control border flex items-center justify-center transition-colors cursor-pointer focus-ring touch-target ${
                 sidebarTab === 'settings'
                   ? 'bg-elevated border-border-strong text-text-primary'
                   : 'bg-surface border-border-subtle hover:bg-elevated text-text-secondary hover:text-text-primary'
               }`}
             >
-              <SettingsGearIcon className="w-[18px] h-[18px]" />
+              <span aria-hidden="true" className="inline-flex">
+                <SettingsGearIcon className="w-[18px] h-[18px]" />
+              </span>
             </button>
             <button
               type="button"
               onClick={flipBoard}
               title="Перевернуть доску"
               aria-label="Перевернуть доску"
-              className="w-8 h-8 rounded-control bg-surface border border-border-subtle hover:bg-elevated text-text-secondary hover:text-text-primary flex items-center justify-center transition-colors cursor-pointer focus-ring"
+              className="w-8 h-8 rounded-control bg-surface border border-border-subtle hover:bg-elevated text-text-secondary hover:text-text-primary flex items-center justify-center transition-colors cursor-pointer focus-ring touch-target"
             >
-              <FlipBoardIcon className="w-[18px] h-[18px]" />
+              <span aria-hidden="true" className="inline-flex">
+                <FlipBoardIcon className="w-[18px] h-[18px]" />
+              </span>
             </button>
             <button
               type="button"
@@ -355,13 +359,15 @@ export const PlayPage: React.FC = () => {
               title={soundEnabled ? 'Отключить звук' : 'Включить звук'}
               aria-label={soundEnabled ? 'Отключить звук ходов' : 'Включить звук ходов'}
               aria-pressed={soundEnabled}
-              className="w-8 h-8 rounded-control bg-surface border border-border-subtle hover:bg-elevated text-text-secondary hover:text-text-primary flex items-center justify-center transition-colors cursor-pointer focus-ring"
+              className="w-8 h-8 rounded-control bg-surface border border-border-subtle hover:bg-elevated text-text-secondary hover:text-text-primary flex items-center justify-center transition-colors cursor-pointer focus-ring touch-target"
             >
-              {soundEnabled ? (
-                <SoundOnIcon className="w-[18px] h-[18px]" />
-              ) : (
-                <SoundOffIcon className="w-[18px] h-[18px]" />
-              )}
+              <span aria-hidden="true" className="inline-flex">
+                {soundEnabled ? (
+                  <SoundOnIcon className="w-[18px] h-[18px]" />
+                ) : (
+                  <SoundOffIcon className="w-[18px] h-[18px]" />
+                )}
+              </span>
             </button>
           </div>
         </section>
@@ -369,7 +375,7 @@ export const PlayPage: React.FC = () => {
         {/* Right: Unified Chessium Control Panel */}
         <aside
           aria-label="Управление партией"
-          className="w-full lg:w-[390px] xl:w-[420px] lg:h-[min(680px,calc(100vh-100px))] shrink-0 rounded-[14px] bg-surface border border-border-subtle flex flex-col overflow-hidden"
+          className="w-full lg:w-[390px] xl:w-[420px] lg:h-[min(680px,calc(100vh-100px))] shrink-0 rounded-card bg-surface border border-border-subtle flex flex-col overflow-hidden"
         >
           {/* Unified 3-tab top header */}
           <div
@@ -438,7 +444,7 @@ export const PlayPage: React.FC = () => {
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-[15.5px] font-semibold text-text-primary">
+                  <h2 className="text-[15px] font-semibold text-text-primary">
                     Быстрая партия
                   </h2>
                   <p className="text-[12px] text-text-muted">
@@ -499,9 +505,9 @@ export const PlayPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => navigate('/analysis?source=local_game')}
-                        className="inline-flex items-center gap-1 text-[11.5px] font-medium text-accent-text hover:underline cursor-pointer rounded-sm focus-ring"
+                        className="inline-flex items-center gap-1 text-[11.5px] font-medium text-accent-text hover:underline cursor-pointer rounded-sm focus-ring touch-target"
                       >
-                        <Microscope className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        <Microscope className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                         <span>Анализ</span>
                       </button>
                     )}
@@ -516,7 +522,7 @@ export const PlayPage: React.FC = () => {
               )}
 
               {moveError && (
-                <p role="alert" className="mx-4 mt-2 text-[12px] text-danger shrink-0">
+                <p role="alert" className="mx-4 mt-2 text-[12px] text-[#f08b8b] shrink-0">
                   {moveError}
                 </p>
               )}
@@ -617,7 +623,9 @@ export const PlayPage: React.FC = () => {
                   className="w-full h-[42px] px-3.5 rounded-subcard bg-elevated hover:bg-[#222630] border border-border-subtle hover:border-border-strong flex items-center justify-between text-[13.5px] font-medium text-text-primary cursor-pointer transition-colors focus-ring"
                 >
                   <span className="inline-flex items-center gap-2.5">
-                    <FlipBoardIcon className="w-[18px] h-[18px]" />
+                    <span aria-hidden="true" className="inline-flex">
+                      <FlipBoardIcon className="w-[18px] h-[18px]" />
+                    </span>
                     Перевернуть доску
                   </span>
                   <span className="text-[12px] text-text-muted">
@@ -632,11 +640,13 @@ export const PlayPage: React.FC = () => {
                   className="w-full h-[42px] px-3.5 rounded-subcard bg-elevated hover:bg-[#222630] border border-border-subtle hover:border-border-strong flex items-center justify-between text-[13.5px] font-medium text-text-primary cursor-pointer transition-colors focus-ring"
                 >
                   <span className="inline-flex items-center gap-2.5">
-                    {soundEnabled ? (
-                      <SoundOnIcon className="w-[18px] h-[18px]" />
-                    ) : (
-                      <SoundOffIcon className="w-[18px] h-[18px]" />
-                    )}
+                    <span aria-hidden="true" className="inline-flex">
+                      {soundEnabled ? (
+                        <SoundOnIcon className="w-[18px] h-[18px]" />
+                      ) : (
+                        <SoundOffIcon className="w-[18px] h-[18px]" />
+                      )}
+                    </span>
                     Звук ходов
                   </span>
                   <span
@@ -659,22 +669,26 @@ export const PlayPage: React.FC = () => {
                 type="button"
                 onClick={flipBoard}
                 aria-label="Перевернуть доску"
-                className="w-8 h-8 rounded-control bg-elevated border border-border-subtle flex items-center justify-center cursor-pointer focus-ring touch-target"
+                className="w-8 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center cursor-pointer focus-ring touch-target"
               >
-                <FlipBoardIcon className="w-4 h-4" />
+                <span aria-hidden="true" className="inline-flex">
+                  <FlipBoardIcon className="w-4 h-4" />
+                </span>
               </button>
               <button
                 type="button"
                 onClick={() => setSoundEnabled((prev) => !prev)}
                 aria-label={soundEnabled ? 'Отключить звук' : 'Включить звук'}
                 aria-pressed={soundEnabled}
-                className="w-8 h-8 rounded-control bg-elevated border border-border-subtle flex items-center justify-center cursor-pointer focus-ring touch-target"
+                className="w-8 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center cursor-pointer focus-ring touch-target"
               >
-                {soundEnabled ? (
-                  <SoundOnIcon className="w-4 h-4" />
-                ) : (
-                  <SoundOffIcon className="w-4 h-4" />
-                )}
+                <span aria-hidden="true" className="inline-flex">
+                  {soundEnabled ? (
+                    <SoundOnIcon className="w-4 h-4" />
+                  ) : (
+                    <SoundOffIcon className="w-4 h-4" />
+                  )}
+                </span>
               </button>
             </div>
           </div>

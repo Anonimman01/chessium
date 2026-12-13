@@ -125,6 +125,18 @@ export function resolveTopBarRouteMeta(pathname: string): TopBarRouteMeta {
   if (cleanPath === '/profile' || cleanPath.startsWith('/profile/')) {
     return {path: '/profile', title: 'Профиль игрока', group: 'Аккаунт', isNotFound: false};
   }
+  if (cleanPath === '/login') {
+    return {path: '/login', title: 'Вход', group: 'Аккаунт', isNotFound: false};
+  }
+  if (cleanPath === '/register') {
+    return {path: '/register', title: 'Регистрация', group: 'Аккаунт', isNotFound: false};
+  }
+  if (cleanPath === '/forgot-password') {
+    return {path: '/forgot-password', title: 'Восстановление пароля', group: 'Аккаунт', isNotFound: false};
+  }
+  if (cleanPath === '/reset-password') {
+    return {path: '/reset-password', title: 'Новый пароль', group: 'Аккаунт', isNotFound: false};
+  }
   const matched = ROUTE_META_LIST.find(
     (item) => item.path !== '/' && (cleanPath === item.path || cleanPath.startsWith(`${item.path}/`))
   );

@@ -6,7 +6,7 @@ import {
   RatingHistoryEntry,
   getRatingPoolLabel,
 } from '../../chess';
-import {Badge, Button, Card, EmptyState} from '../ui';
+import {Badge, Card, EmptyState, getButtonClasses} from '../ui';
 
 export interface ProfileRecentGamesProps {
   games: readonly RatingHistoryEntry[];
@@ -43,7 +43,7 @@ export const ProfileRecentGames: React.FC<ProfileRecentGamesProps> = ({
     >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 px-4 sm:px-[18px] py-3.5 border-b border-border-subtle">
         <div className="flex items-center gap-2 min-w-0">
-          <History className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} />
+          <History className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <h2 className="text-[15px] font-semibold text-text-primary">
             Последние партии
           </h2>
@@ -62,14 +62,13 @@ export const ProfileRecentGames: React.FC<ProfileRecentGamesProps> = ({
 
       {games.length === 0 ? (
         <EmptyState
-          icon={<History className="w-5 h-5" strokeWidth={1.75} />}
+          headingAs="h3"
+          icon={<History className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
           title="История партий пока пуста"
           description="Здесь будут отображаться завершённые рейтинговые партии. Архив локальных партий станет доступен после подключения сервера."
           action={
-            <Link to="/play">
-              <Button variant="secondary" size="sm">
-                Перейти к игре
-              </Button>
+            <Link to="/play" className={getButtonClasses({variant: 'secondary', size: 'sm'})}>
+              Перейти к игре
             </Link>
           }
         />
@@ -78,12 +77,12 @@ export const ProfileRecentGames: React.FC<ProfileRecentGamesProps> = ({
           <table className="w-full min-w-[600px] text-left border-collapse">
             <thead>
               <tr className="border-b border-border-subtle bg-sidebar text-[11.5px] font-medium text-text-muted uppercase tracking-wider">
-                <th className="py-2.5 px-4">Контроль</th>
-                <th className="py-2.5 px-3">Соперник</th>
-                <th className="py-2.5 px-3">Цвет</th>
-                <th className="py-2.5 px-3">Результат</th>
-                <th className="py-2.5 px-3 text-right">Рейтинг</th>
-                <th className="py-2.5 px-4 text-right">Дата</th>
+                <th scope="col" className="py-2.5 px-4">Контроль</th>
+                <th scope="col" className="py-2.5 px-3">Соперник</th>
+                <th scope="col" className="py-2.5 px-3">Цвет</th>
+                <th scope="col" className="py-2.5 px-3">Результат</th>
+                <th scope="col" className="py-2.5 px-3 text-right">Рейтинг</th>
+                <th scope="col" className="py-2.5 px-4 text-right">Дата</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle text-[13px]">

@@ -10,7 +10,7 @@ import {
   createLocalTournament,
 } from '../../chess';
 import {useDialogAccessibility} from '../../hooks';
-import {Badge, Button, Input} from '../ui';
+import {Badge, Button, Input, Select} from '../ui';
 
 export interface CreateTournamentDialogProps {
   open: boolean;
@@ -98,7 +98,7 @@ export const CreateTournamentDialog: React.FC<CreateTournamentDialogProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-canvas/75 backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -121,9 +121,9 @@ export const CreateTournamentDialog: React.FC<CreateTournamentDialogProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Закрыть окно создания турнира"
-            className="w-8 h-8 rounded-control flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-elevated transition-colors cursor-pointer focus-ring"
+            className="touch-target w-8 h-8 rounded-control flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-[#222630] transition-colors cursor-pointer focus-ring"
           >
-            <X className="w-4 h-4" strokeWidth={1.75} />
+            <X className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 
@@ -158,6 +158,8 @@ export const CreateTournamentDialog: React.FC<CreateTournamentDialogProps> = ({
               onChange={(e) => setDescription(e.target.value)}
               maxLength={TOURNAMENT_CONSTRAINTS.descriptionMax}
               rows={3}
+              aria-invalid={Boolean(errors.description) || undefined}
+              aria-describedby={errors.description ? 'tournament-description-error' : undefined}
               placeholder="Краткие правила или заметка для участников..."
               className={`w-full rounded-control bg-surface border px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted transition-colors duration-150 focus:outline-none resize-none ${
                 errors.description
@@ -166,7 +168,13 @@ export const CreateTournamentDialog: React.FC<CreateTournamentDialogProps> = ({
               }`}
             />
             {errors.description && (
-              <p className="mt-1.5 text-[12px] text-danger">{errors.description}</p>
+              <p
+                id="tournament-description-error"
+                role="alert"
+                className="mt-1.5 text-[12px] text-[#f08b8b]"
+              >
+                {errors.description}
+              </p>
             )}
           </div>
 
@@ -190,7 +198,7 @@ export const CreateTournamentDialog: React.FC<CreateTournamentDialogProps> = ({
                         ? 'bg-sidebar/60 border-border-subtle opacity-60 cursor-not-allowed'
                         : selected
                           ? 'bg-accent-surface border-border-accent cursor-pointer'
-                          : 'bg-sidebar border-border-subtle hover:border-border-strong hover:bg-elevated cursor-pointer'
+                          : 'bg-sidebar border-border-subtle hover:border-border-strong hover:bg-[#222630] cursor-pointer'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -207,38 +215,26 @@ export const CreateTournamentDialog: React.FC<CreateTournamentDialogProps> = ({
               })}
             </div>
             {errors.format && (
-              <p className="text-[12px] text-danger">{errors.format}</p>
+              <p role="alert" className="text-[12px] text-[#f08b8b]">
+                {errors.format}
+              </p>
             )}
           </fieldset>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="tournament-time-control"
-                className="block mb-1.5 text-[12.5px] font-medium text-text-secondary"
-              >
-                Контроль времени
-              </label>
-              <select
-                id="tournament-time-control"
-                value={timeControlId}
-                onChange={(e) => setTimeControlId(e.target.value)}
-                className={`w-full h-[38px] sm:h-[36px] rounded-control bg-surface border px-3 text-[13px] text-text-primary focus:outline-none cursor-pointer transition-colors ${
-                  errors.timeControlId
-                    ? 'border-danger focus:border-danger focus:ring-2 focus:ring-danger/25'
-                    : 'border-border-subtle hover:border-border-strong focus:border-accent focus:ring-2 focus:ring-accent/25'
-                }`}
-              >
-                {TOURNAMENT_TIME_CONTROLS.map((tc) => (
-                  <option key={tc.id} value={tc.id}>
-                    {tc.displayTime} — {tc.label}
-                  </option>
-                ))}
-              </select>
-              {errors.timeControlId && (
-                <p className="mt-1.5 text-[12px] text-danger">{errors.timeControlId}</p>
-              )}
-            </div>
+            <Select
+              id="tournament-time-control"
+              label="Контроль времени"
+              value={timeControlId}
+              onChange={(e) => setTimeControlId(e.target.value)}
+              error={errors.timeControlId}
+            >
+              {TOURNAMENT_TIME_CONTROLS.map((tc) => (
+                <option key={tc.id} value={tc.id}>
+                  {tc.displayTime} — {tc.label}
+                </option>
+              ))}
+            </Select>
 
             <Input
               id="tournament-max-participants"
@@ -253,7 +249,7 @@ export const CreateTournamentDialog: React.FC<CreateTournamentDialogProps> = ({
             />
           </div>
 
-          <label className="flex items-start gap-2.5 rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5 cursor-pointer select-none">
+          <label className="flex items-start gap-2.5 rounded-subcard bg-sidebar border border-border-subtle hover:border-border-strong transition-colors px-3 py-2.5 cursor-pointer select-none">
             <input
               type="checkbox"
               checked={allowRegistration}

@@ -5,6 +5,7 @@ import {
   CheckCheck,
   ChevronDown,
   ChevronRight,
+  LogIn,
   LogOut,
   Play,
   Search,
@@ -14,7 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import {Link, useLocation} from 'react-router-dom';
-import {PROFILE_STORAGE_KEY, PROFILE_UPDATED_EVENT, loadPlayerProfile} from '../chess';
+import {useAuth} from '../contexts/AuthContext';
+import {usePlayerProfile} from '../hooks';
 import {ChessiumLogoIcon} from './Icons';
 import {resolveTopBarRouteMeta} from './layout';
 import {Avatar, Button, Input} from './ui';
@@ -40,7 +42,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   const routeMeta = resolveTopBarRouteMeta(pathname);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [profile, setProfile] = useState(() => loadPlayerProfile());
+  const profile = usePlayerProfile();
+  const {authStatus, user, isConfigured, signOut} = useAuth();
+  const isAuthenticated = authStatus === 'authenticated';
 
   const menuContainerRef = useRef<HTMLDivElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -55,19 +59,6 @@ export const TopBar: React.FC<TopBarProps> = ({
         ? 'Chessium — Играйте. Учитесь. Развивайтесь.'
         : `${routeMeta.title} — Chessium`;
   }, [routeMeta.path, routeMeta.title]);
-
-  useEffect(() => {
-    const sync = () => setProfile(loadPlayerProfile());
-    const handleStorage = (e: StorageEvent) => {
-      if (e.key === PROFILE_STORAGE_KEY || e.key === null) sync();
-    };
-    window.addEventListener(PROFILE_UPDATED_EVENT, sync);
-    window.addEventListener('storage', handleStorage);
-    return () => {
-      window.removeEventListener(PROFILE_UPDATED_EVENT, sync);
-      window.removeEventListener('storage', handleStorage);
-    };
-  }, []);
 
   useEffect(() => {
     setAccountMenuOpen(false);
@@ -231,9 +222,9 @@ export const TopBar: React.FC<TopBarProps> = ({
                     searchInputRef.current?.focus();
                   }}
                   aria-label="Очистить поиск"
-                  className="w-6 h-6 rounded-sm flex items-center justify-center text-text-muted hover:text-text-primary cursor-pointer focus-ring"
+                  className="w-6 h-6 rounded-sm flex items-center justify-center text-text-muted hover:text-text-primary cursor-pointer focus-ring touch-target"
                 >
-                  <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <X className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                 </button>
               ) : undefined
             }
@@ -259,7 +250,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             aria-haspopup="dialog"
             className="relative w-9 h-9 rounded-control flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-elevated transition-colors cursor-pointer shrink-0 focus-ring touch-target"
           >
-            <Bell className="w-[18px] h-[18px]" strokeWidth={1.75} />
+            <Bell className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
             {hasUnreadNotifications && (
               <span
                 aria-hidden="true"
@@ -283,9 +274,9 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <button
                     type="button"
                     onClick={onMarkNotificationsRead}
-                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-accent-text hover:underline cursor-pointer rounded-sm focus-ring"
+                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-accent-text hover:underline cursor-pointer rounded-sm focus-ring touch-target"
                   >
-                    <CheckCheck className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <CheckCheck className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                     <span>Отметить прочитанным</span>
                   </button>
                 ) : (
@@ -332,6 +323,17 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </div>
 
+        {/* Quick Sign-In when unauthenticated and configured */}
+        {!isAuthenticated && isConfigured && (
+          <Link
+            to="/login"
+            className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-control text-[12.5px] font-medium text-accent-text bg-accent-surface hover:bg-accent-surface-hover border border-border-accent transition-colors shrink-0 focus-ring"
+          >
+            <LogIn className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <span>Войти</span>
+          </Link>
+        )}
+
         {/* Account Trigger & Menu */}
         <div ref={menuContainerRef} className="relative shrink-0">
           <button
@@ -359,7 +361,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               src={profile.avatarUrl}
               name={profile.displayName}
               size="sm"
-              isOnline
+              isOnline={isAuthenticated}
             />
             <span className="hidden sm:inline text-[13px] font-medium text-text-primary max-w-[140px] truncate">
               {profile.displayName}
@@ -369,6 +371,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 accountMenuOpen ? 'rotate-180' : ''
               }`}
               strokeWidth={1.75}
+              aria-hidden="true"
             />
           </button>
 
@@ -378,14 +381,19 @@ export const TopBar: React.FC<TopBarProps> = ({
               role="menu"
               aria-label="Аккаунт"
               onKeyDown={handleMenuKeyDown}
-              className="absolute right-0 mt-1.5 w-[212px] rounded-card bg-surface border border-border-subtle shadow-xl py-1.5 z-50"
+              className="absolute right-0 mt-1.5 w-[224px] rounded-card bg-surface border border-border-subtle shadow-xl py-1.5 z-50"
             >
-              <div className="px-3 py-2 border-b border-border-divider">
+              <div className="px-3 py-2 border-b border-border-divider space-y-0.5">
                 <div className="text-[13px] font-semibold text-text-primary truncate">
                   {profile.displayName}
                 </div>
                 <div className="text-[11.5px] text-text-muted font-mono truncate">
                   @{profile.username}
+                </div>
+                <div className="text-[11px] text-text-muted truncate">
+                  {isAuthenticated
+                    ? user?.email ?? 'Аккаунт Chessium'
+                    : 'Локальный режим'}
                 </div>
               </div>
 
@@ -399,7 +407,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   onClick={() => handleNavigate('/profile')}
                   className="w-full px-3 py-2 text-left text-[13px] text-text-secondary hover:text-text-primary hover:bg-elevated flex items-center gap-2.5 transition-colors cursor-pointer focus-ring"
                 >
-                  <User className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} />
+                  <User className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
                   <span>Мой профиль</span>
                 </button>
                 <button
@@ -411,7 +419,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   onClick={() => handleNavigate('/settings')}
                   className="w-full px-3 py-2 text-left text-[13px] text-text-secondary hover:text-text-primary hover:bg-elevated flex items-center gap-2.5 transition-colors cursor-pointer focus-ring"
                 >
-                  <Settings className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} />
+                  <Settings className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
                   <span>Настройки</span>
                 </button>
                 <button
@@ -423,24 +431,42 @@ export const TopBar: React.FC<TopBarProps> = ({
                   onClick={() => handleNavigate('/rating')}
                   className="w-full px-3 py-2 text-left text-[13px] text-text-secondary hover:text-text-primary hover:bg-elevated flex items-center gap-2.5 transition-colors cursor-pointer focus-ring"
                 >
-                  <BarChart3 className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} />
+                  <BarChart3 className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
                   <span>Мой рейтинг</span>
                 </button>
               </div>
 
               <div className="pt-1 border-t border-border-divider">
-                <button
-                  ref={(el) => {
-                    menuItemsRef.current[3] = el;
-                  }}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => handleNavigate('/settings')}
-                  className="w-full px-3 py-2 text-left text-[13px] text-text-secondary hover:text-text-primary hover:bg-elevated flex items-center gap-2.5 transition-colors cursor-pointer focus-ring"
-                >
-                  <LogOut className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.75} />
-                  <span>Управление сессией</span>
-                </button>
+                {isAuthenticated ? (
+                  <button
+                    ref={(el) => {
+                      menuItemsRef.current[3] = el;
+                    }}
+                    type="button"
+                    role="menuitem"
+                    onClick={async () => {
+                      setAccountMenuOpen(false);
+                      await signOut();
+                    }}
+                    className="w-full px-3 py-2 text-left text-[13px] text-[#f08b8b] hover:bg-danger/10 flex items-center gap-2.5 transition-colors cursor-pointer focus-ring"
+                  >
+                    <LogOut className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Выйти</span>
+                  </button>
+                ) : (
+                  <button
+                    ref={(el) => {
+                      menuItemsRef.current[3] = el;
+                    }}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleNavigate('/login')}
+                    className="w-full px-3 py-2 text-left text-[13px] text-accent-text hover:bg-elevated flex items-center gap-2.5 transition-colors cursor-pointer focus-ring"
+                  >
+                    <LogIn className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Войти в аккаунт</span>
+                  </button>
+                )}
               </div>
             </div>
           )}

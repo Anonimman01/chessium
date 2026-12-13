@@ -248,7 +248,7 @@ export const AnalysisMovesTab: React.FC<AnalysisMovesTabProps> = ({
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-[12px] font-medium text-text-secondary">
-              <GitBranch className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.75} />
+              <GitBranch className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.75} aria-hidden="true" />
               <span>Линии разбора ({variations.length + 1})</span>
             </div>
           </div>
@@ -307,9 +307,9 @@ export const AnalysisMovesTab: React.FC<AnalysisMovesTabProps> = ({
                     type="button"
                     aria-label={`Удалить вариант ${activeVariationIndex + 1}`}
                     onClick={() => onRemoveVariation(activeVariation.id)}
-                    className="inline-flex items-center gap-1 text-[11.5px] text-text-muted hover:text-danger cursor-pointer transition-colors focus-ring rounded-control px-1.5 py-0.5"
+                    className="inline-flex items-center gap-1 text-[11.5px] text-text-muted hover:text-[#f08b8b] cursor-pointer transition-colors focus-ring rounded-control px-1.5 py-0.5 touch-target"
                   >
-                    <X className="w-3 h-3" strokeWidth={1.75} />
+                    <X className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />
                     <span>Удалить</span>
                   </button>
                 )}

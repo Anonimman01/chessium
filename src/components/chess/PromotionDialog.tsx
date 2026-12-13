@@ -49,16 +49,16 @@ export const PromotionDialog: React.FC<PromotionDialogProps> = ({
         className="w-full max-w-[290px] rounded-card bg-surface border border-border-strong p-3.5 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-2 mb-3">
-          <h3 id={titleId} className="text-[13.5px] font-semibold text-text-primary">
+          <h2 id={titleId} className="text-[14px] font-semibold text-text-primary">
             Превращение пешки
-          </h3>
+          </h2>
           <button
             type="button"
             onClick={onCancel}
             aria-label="Отменить превращение"
-            className="w-7 h-7 rounded-control bg-elevated border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer focus-ring"
+            className="w-7 h-7 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors cursor-pointer focus-ring touch-target"
           >
-            <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <X className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 

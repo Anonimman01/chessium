@@ -53,7 +53,8 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div
-              className={`w-9 h-9 rounded-subcard border flex items-center justify-center ${
+              aria-hidden="true"
+              className={`w-9 h-9 rounded-subcard border flex items-center justify-center shrink-0 ${
                 isDraw
                   ? 'bg-elevated border-border-strong text-gold'
                   : 'bg-success-surface border-border-success text-success-text'
@@ -80,9 +81,9 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Закрыть окно результата"
-            className="w-8 h-8 rounded-control bg-elevated border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer focus-ring touch-target"
+            className="w-8 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors cursor-pointer shrink-0 focus-ring touch-target"
           >
-            <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <X className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 

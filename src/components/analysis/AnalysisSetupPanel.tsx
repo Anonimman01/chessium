@@ -172,12 +172,12 @@ export const AnalysisSetupPanel: React.FC<AnalysisSetupPanelProps> = ({
             type="button"
             onClick={onBack}
             aria-label="Назад в меню анализа"
-            className="w-8 h-8 rounded-control bg-elevated hover:bg-[#232731] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring shrink-0"
+            className="w-8 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring shrink-0 touch-target"
           >
-            <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
+            <ArrowLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
           <div className="min-w-0">
-            <h2 className="text-[14.5px] font-bold text-text-primary truncate">
+            <h2 className="text-[15px] font-semibold text-text-primary truncate">
               Задать позицию
             </h2>
             <p className="text-[11.5px] text-text-muted truncate">
@@ -199,13 +199,13 @@ export const AnalysisSetupPanel: React.FC<AnalysisSetupPanelProps> = ({
               type="button"
               aria-pressed={selectedTool.kind === 'erase'}
               onClick={() => onSelectTool({kind: 'erase'})}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-control text-[12px] font-medium border cursor-pointer transition-colors focus-ring ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-control text-[12px] font-medium border cursor-pointer transition-colors focus-ring touch-target ${
                 selectedTool.kind === 'erase'
-                  ? 'bg-danger/15 border-danger/50 text-danger'
+                  ? 'bg-danger/15 border-danger/45 text-[#f08b8b]'
                   : 'bg-elevated border-border-subtle text-text-secondary hover:text-text-primary'
               }`}
             >
-              <Eraser className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <Eraser className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Убрать</span>
             </button>
           </div>
@@ -231,7 +231,9 @@ export const AnalysisSetupPanel: React.FC<AnalysisSetupPanelProps> = ({
                           : 'bg-elevated/70 border-border-subtle hover:bg-elevated hover:border-border-strong'
                       }`}
                     >
-                      <StauntonPieceSvg color={color} type={type} className="w-7 h-7" />
+                      <span aria-hidden="true" className="inline-flex">
+                        <StauntonPieceSvg color={color} type={type} className="w-7 h-7" />
+                      </span>
                     </button>
                   );
                 })}

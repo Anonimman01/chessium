@@ -44,7 +44,8 @@ export const TournamentParticipants: React.FC<TournamentParticipantsProps> = ({
       {participants.length === 0 ? (
         <EmptyState
           compact
-          icon={<Users className="w-4 h-4" strokeWidth={1.75} />}
+          headingAs="h3"
+          icon={<Users className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />}
           title="Участников пока нет"
           description="Зарегистрируйтесь, чтобы занять место в списке. В локальном режиме сейчас доступен один локальный профиль."
         />

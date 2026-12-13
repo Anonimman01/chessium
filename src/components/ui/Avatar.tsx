@@ -8,6 +8,7 @@ export interface AvatarProps {
   name: string;
   size?: AvatarSize;
   isOnline?: boolean;
+  decorative?: boolean;
   className?: string;
 }
 
@@ -39,6 +40,7 @@ export const Avatar: React.FC<AvatarProps> = ({
   name,
   size = 'md',
   isOnline,
+  decorative = false,
   className = '',
 }) => {
   const [imgError, setImgError] = useState(false);
@@ -51,11 +53,14 @@ export const Avatar: React.FC<AvatarProps> = ({
   const showImage = Boolean(src) && !isKnightEmblem && !imgError;
 
   return (
-    <span className={`relative inline-flex shrink-0 ${SIZE_CLASSES[size]} ${className}`}>
+    <span
+      aria-hidden={decorative ? 'true' : undefined}
+      className={`relative inline-flex shrink-0 ${SIZE_CLASSES[size]} ${className}`}
+    >
       {isKnightEmblem ? (
         <span
-          role="img"
-          aria-label={name}
+          role={decorative ? undefined : 'img'}
+          aria-label={decorative ? undefined : name}
           className="w-full h-full rounded-full bg-gradient-to-b from-[#5d6370] via-[#373b44] to-[#20232a] border border-[#3e434f] flex items-center justify-center overflow-hidden"
         >
           <KnightSilhouetteIcon className="w-[74%] h-[74%] text-[#101216] translate-y-[1px]" />
@@ -63,15 +68,15 @@ export const Avatar: React.FC<AvatarProps> = ({
       ) : showImage ? (
         <img
           src={src!}
-          alt={name}
+          alt={decorative ? '' : name}
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
           className="w-full h-full rounded-full object-cover border border-border-strong bg-elevated"
         />
       ) : (
         <span
-          role="img"
-          aria-label={name}
+          role={decorative ? undefined : 'img'}
+          aria-label={decorative ? undefined : name}
           className="w-full h-full rounded-full bg-elevated border border-border-strong text-text-secondary font-semibold flex items-center justify-center select-none"
         >
           {getInitials(name)}

@@ -1,5 +1,12 @@
-import React, {useEffect, useMemo, useState} from 'react';
-import {CheckCircle2} from 'lucide-react';
+import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  CloudUpload,
+  LogIn,
+  RefreshCw,
+} from 'lucide-react';
+import {Link} from 'react-router-dom';
 import {
   PROFILE_STORAGE_KEY,
   PROFILE_UPDATED_EVENT,
@@ -11,6 +18,7 @@ import {
   RatingStoreState,
   buildProfileRatingOverview,
   buildProfileStatsSummary,
+  createEmptyPuzzleStats,
   getRecentRatedGames,
   loadPlayerProfile,
   loadPuzzleStats,
@@ -20,15 +28,41 @@ import {
 import {PageHeader} from '../components/layout';
 import {
   EditProfileDialog,
+  type EditProfileSaveResult,
+  LocalMigrationDialog,
   ProfileAchievements,
   ProfileHeader,
   ProfileRatingSection,
   ProfileRecentGames,
   ProfileStatsSection,
 } from '../components/profile';
+import {Button, Card} from '../components/ui';
+import {useAuth} from '../contexts/AuthContext';
+import {mapProfileRowToPlayerProfile} from '../lib/supabase/authValidation';
+import {supabase} from '../lib/supabase/client';
+import {
+  dismissMigrationForAccount,
+  shouldPromptLocalMigration,
+} from '../lib/supabase/migrationService';
+import {
+  fetchCloudPuzzleState,
+  loadCloudPuzzleStatsCache,
+  saveCloudPuzzleStatsCache,
+} from '../lib/supabase/puzzleService';
 
 export const ProfilePage: React.FC = () => {
-  const [profile, setProfile] = useState<PlayerProfile>(() => loadPlayerProfile());
+  const {
+    authStatus,
+    authError,
+    profile: cloudProfileRow,
+    isConfigured,
+    refreshProfile,
+    updateProfile,
+  } = useAuth();
+
+  const [localProfile, setLocalProfile] = useState<PlayerProfile>(() =>
+    loadPlayerProfile()
+  );
   const [ratingStore, setRatingStore] = useState<RatingStoreState>(() =>
     loadRatingStore()
   );
@@ -37,24 +71,64 @@ export const ProfilePage: React.FC = () => {
   );
   const [statsScope, setStatsScope] = useState<ProfileStatsScope>('all');
   const [editOpen, setEditOpen] = useState(false);
+  const [migrationOpen, setMigrationOpen] = useState(false);
+  const [migrationTick, setMigrationTick] = useState(0);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+
+  const isAuthenticated = authStatus === 'authenticated' && Boolean(cloudProfileRow);
+
+  const activeProfile = useMemo(() => {
+    if (isAuthenticated && cloudProfileRow) {
+      return mapProfileRowToPlayerProfile(cloudProfileRow);
+    }
+    return localProfile;
+  }, [isAuthenticated, cloudProfileRow, localProfile]);
+
+  const migrationCheck = useMemo(() => {
+    if (!isAuthenticated || !cloudProfileRow) return null;
+    void migrationTick;
+    return shouldPromptLocalMigration(cloudProfileRow.id);
+  }, [isAuthenticated, cloudProfileRow, migrationTick]);
+
+  const loadCloudPuzzleStatsIfAuthenticated = useCallback(async () => {
+    if (!isAuthenticated || !cloudProfileRow || !supabase) {
+      setPuzzleStats(loadPuzzleStats());
+      return;
+    }
+    setPuzzleStats(
+      loadCloudPuzzleStatsCache(cloudProfileRow.id) ?? createEmptyPuzzleStats()
+    );
+    const res = await fetchCloudPuzzleState(supabase, cloudProfileRow.id);
+    if (res.ok) {
+      setPuzzleStats(res.stats);
+      saveCloudPuzzleStatsCache(cloudProfileRow.id, res.stats);
+    }
+  }, [isAuthenticated, cloudProfileRow]);
+
+  useEffect(() => {
+    void loadCloudPuzzleStatsIfAuthenticated();
+  }, [loadCloudPuzzleStatsIfAuthenticated]);
 
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
       if (e.key === PROFILE_STORAGE_KEY || e.key === null) {
-        setProfile(loadPlayerProfile());
+        setLocalProfile(loadPlayerProfile());
       }
       if (e.key === RATING_STORAGE_KEY || e.key === null) {
         setRatingStore(loadRatingStore());
       }
-      if (e.key === PUZZLE_STATS_STORAGE_KEY || e.key === null) {
+      if (
+        !isAuthenticated &&
+        (e.key === PUZZLE_STATS_STORAGE_KEY || e.key === null)
+      ) {
         setPuzzleStats(loadPuzzleStats());
       }
     };
 
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (!saveNotice) return;
@@ -77,20 +151,46 @@ export const ProfilePage: React.FC = () => {
     [ratingStore]
   );
 
-  const handleSaveProfile = (updated: PlayerProfile): boolean => {
+  const handleSaveProfile = async (
+    updated: PlayerProfile
+  ): Promise<EditProfileSaveResult> => {
+    if (isAuthenticated) {
+      const res = await updateProfile({
+        displayName: updated.displayName,
+        username: updated.username,
+        bio: updated.bio,
+        avatarUrl: updated.avatarUrl,
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: res.error,
+          fieldErrors: res.fieldErrors,
+        };
+      }
+      setSaveNotice('Профиль аккаунта сохранён');
+      return {ok: true};
+    }
+
     const ok = savePlayerProfile(updated);
-    if (!ok) return false;
-    setProfile(updated);
+    if (!ok) {
+      return {ok: false};
+    }
+    setLocalProfile(updated);
     setSaveNotice('Профиль сохранён локально');
     window.dispatchEvent(new Event(PROFILE_UPDATED_EVENT));
-    return true;
+    return {ok: true};
   };
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Профиль игрока"
-        description="Локальный профиль Chessium, рейтинги по категориям и доступная история партий."
+        description={
+          isAuthenticated
+            ? 'Профиль аккаунта Chessium, рейтинги по категориям и локальная история партий.'
+            : 'Локальный профиль Chessium, рейтинги по категориям и доступная история партий.'
+        }
         breadcrumbs={[{label: 'Главная', to: '/'}, {label: 'Профиль'}]}
       />
 
@@ -99,12 +199,120 @@ export const ProfilePage: React.FC = () => {
           role="status"
           className="flex items-center gap-2 rounded-subcard bg-success-surface border border-border-success px-3.5 py-2.5 text-[12.5px] text-success-text"
         >
-          <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={2} />
+          <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
           <span>{saveNotice}</span>
         </div>
       )}
 
-      <ProfileHeader profile={profile} onEditClick={() => setEditOpen(true)} />
+      {authStatus === 'error' && authError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-subcard bg-danger/10 border border-danger/30 px-3.5 py-2.5 text-[12.5px] text-[#f08b8b]"
+        >
+          <span className="inline-flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+            <span>{authError}</span>
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={retrying}
+            onClick={async () => {
+              setRetrying(true);
+              await refreshProfile();
+              setRetrying(false);
+            }}
+            leftIcon={<RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />}
+          >
+            Повторить
+          </Button>
+        </div>
+      )}
+
+      {authStatus === 'unauthenticated' && isConfigured && (
+        <Card
+          as="section"
+          padding="sm"
+          className="flex flex-wrap items-center justify-between gap-3"
+        >
+          <p className="text-[12.5px] text-text-secondary">
+            Сейчас открыт локальный профиль браузера. Войдите или зарегистрируйтесь, чтобы использовать облачный профиль аккаунта.
+          </p>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              to="/login"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-control bg-accent hover:bg-accent-hover text-[#0C0D10] text-[12.5px] font-semibold transition-colors focus-ring"
+            >
+              <LogIn className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+              <span>Войти</span>
+            </Link>
+            <Link
+              to="/register"
+              className="inline-flex items-center h-8 px-3 rounded-control bg-elevated hover:bg-[#222630] text-text-primary border border-border-strong text-[12.5px] font-semibold transition-colors focus-ring"
+            >
+              Регистрация
+            </Link>
+          </div>
+        </Card>
+      )}
+
+      {isAuthenticated && cloudProfileRow && migrationCheck?.shouldPrompt && (
+        <Card
+          as="section"
+          padding="sm"
+          aria-label="Перенос локальных данных"
+          className="flex flex-wrap items-center justify-between gap-3 border-border-accent/60 bg-accent-surface/35"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <CloudUpload
+              className="w-4 h-4 text-accent-text mt-0.5 shrink-0"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <div className="text-[12.5px] text-text-secondary">
+              <strong className="text-text-primary">
+                Найдены локальные данные в этом браузере.
+              </strong>{' '}
+              Вы можете перенести настройки, анализы и статистику задач в аккаунт
+              @{cloudProfileRow.username}.
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                dismissMigrationForAccount(cloudProfileRow.id);
+                setMigrationTick((t) => t + 1);
+              }}
+            >
+              Пропустить
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setMigrationOpen(true)}
+              leftIcon={<CloudUpload className="w-3.5 h-3.5" strokeWidth={1.75} />}
+            >
+              {migrationCheck.accountStatus === 'failed'
+                ? 'Повторить перенос'
+                : 'Перенести в облако'}
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {authStatus === 'loading' ? (
+        <Card padding="lg" className="text-[13px] text-text-muted">
+          Загрузка профиля аккаунта...
+        </Card>
+      ) : (
+        <ProfileHeader
+          profile={activeProfile}
+          isAuthenticated={isAuthenticated}
+          onEditClick={() => setEditOpen(true)}
+        />
+      )}
 
       <ProfileRatingSection ratings={ratingOverview} />
 
@@ -122,10 +330,26 @@ export const ProfilePage: React.FC = () => {
 
       <EditProfileDialog
         open={editOpen}
-        profile={profile}
+        profile={activeProfile}
+        mode={isAuthenticated ? 'cloud' : 'local'}
         onClose={() => setEditOpen(false)}
         onSave={handleSaveProfile}
       />
+
+      {isAuthenticated && cloudProfileRow && (
+        <LocalMigrationDialog
+          open={migrationOpen}
+          userId={cloudProfileRow.id}
+          cloudProfile={cloudProfileRow}
+          onClose={() => setMigrationOpen(false)}
+          onCompleted={() => {
+            setMigrationTick((t) => t + 1);
+            setSaveNotice('Локальные данные перенесены в аккаунт');
+            void loadCloudPuzzleStatsIfAuthenticated();
+          }}
+          onDismissed={() => setMigrationTick((t) => t + 1)}
+        />
+      )}
     </div>
   );
 };

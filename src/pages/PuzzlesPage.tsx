@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -20,7 +20,7 @@ import {
   PuzzleInfoPanel,
   PuzzleStatsPanel,
 } from '../components/puzzles';
-import {Button, EmptyState} from '../components/ui';
+import {Button, EmptyState, Select} from '../components/ui';
 import {useChessiumSettings, usePuzzleSession} from '../hooks';
 
 type PuzzleSidebarView = 'task' | 'stats' | 'catalog';
@@ -35,6 +35,7 @@ export const PuzzlesPage: React.FC = () => {
     difficulty,
     session,
     stats,
+    cloudSyncError,
     onSelectCategory,
     onSelectDifficulty,
     onBoardMove,
@@ -53,6 +54,7 @@ export const PuzzlesPage: React.FC = () => {
 
   const [panelView, setPanelView] = useState<PuzzleSidebarView>('task');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const categoryTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const isFinished = Boolean(
     session &&
@@ -108,6 +110,15 @@ export const PuzzlesPage: React.FC = () => {
     <div className="w-full">
       <h1 className="sr-only">Шахматные задачи — Chessium</h1>
 
+      {cloudSyncError && (
+        <div
+          role="status"
+          className="max-w-[1160px] mx-auto mb-3 rounded-subcard bg-warning/10 border border-warning/30 px-3.5 py-2 text-[12px] text-warning"
+        >
+          Облачная синхронизация задач временно недоступна — попытки поставлены в локальную очередь и отправятся при восстановлении связи.
+        </div>
+      )}
+
       {/* Unified Viewport-fitted 2-Column Workspace */}
       <div className="max-w-[1160px] mx-auto flex flex-col lg:flex-row lg:items-stretch lg:justify-center gap-4 xl:gap-5">
         {/* Left: Board */}
@@ -125,9 +136,9 @@ export const PuzzlesPage: React.FC = () => {
               onFlipOrientation={onFlipOrientation}
             />
           ) : (
-            <div className="w-full max-w-[min(600px,calc(100vh-196px))] aspect-square rounded-[10px] bg-surface border border-border-subtle flex items-center justify-center p-6">
+            <div className="w-full max-w-[min(600px,calc(100vh-196px))] aspect-square rounded-subcard bg-surface border border-border-subtle flex items-center justify-center p-6">
               <EmptyState
-                icon={<Puzzle className="w-5 h-5 text-accent-text" strokeWidth={1.75} />}
+                icon={<Puzzle className="w-5 h-5 text-accent-text" strokeWidth={1.75} aria-hidden="true" />}
                 title="Нет задач по выбранному фильтру"
                 description="Попробуйте выбрать другую категорию или уровень сложности, чтобы продолжить тренировку."
                 action={
@@ -138,7 +149,7 @@ export const PuzzlesPage: React.FC = () => {
                       onSelectCategory('all');
                       onSelectDifficulty('all');
                     }}
-                    leftIcon={<RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                    leftIcon={<RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />}
                   >
                     Сбросить фильтры
                   </Button>
@@ -151,7 +162,7 @@ export const PuzzlesPage: React.FC = () => {
         {/* Right: Unified Chessium Task Panel */}
         <aside
           aria-label="Панель задачи и статистики"
-          className="w-full lg:w-[390px] xl:w-[420px] lg:h-[min(680px,calc(100vh-100px))] shrink-0 rounded-[14px] bg-surface border border-border-subtle flex flex-col overflow-hidden"
+          className="w-full lg:w-[390px] xl:w-[420px] lg:h-[min(680px,calc(100vh-100px))] shrink-0 rounded-card bg-surface border border-border-subtle flex flex-col overflow-hidden"
         >
           {/* Unified Panel Header */}
           <div className="px-4 py-3 border-b border-border-divider bg-sidebar/60 flex items-center justify-between gap-2 shrink-0">
@@ -161,18 +172,18 @@ export const PuzzlesPage: React.FC = () => {
                   type="button"
                   onClick={() => setPanelView('task')}
                   aria-label="Вернуться к задаче"
-                  className="w-8 h-8 rounded-control bg-elevated hover:bg-[#232731] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring shrink-0"
+                  className="w-8 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring shrink-0 touch-target"
                 >
-                  <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
+                  <ArrowLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </button>
               )}
-              <span className="text-[15px] font-bold text-text-primary truncate">
+              <h2 className="text-[15px] font-semibold text-text-primary truncate">
                 {panelView === 'stats'
                   ? 'Статистика'
                   : panelView === 'catalog'
                     ? 'Каталог задач'
                     : 'Задачи'}
-              </span>
+              </h2>
               {panelView === 'task' && session && (
                 <span className="font-mono text-[12px] text-text-muted tabular-nums shrink-0">
                   {currentIndex >= 0 ? currentIndex + 1 : 1}/{filteredPuzzles.length}
@@ -191,9 +202,9 @@ export const PuzzlesPage: React.FC = () => {
                     }}
                     title="Предыдущая задача"
                     aria-label="Предыдущая задача"
-                    className="w-8 h-8 rounded-control bg-elevated border border-border-subtle hover:bg-[#232731] text-text-secondary hover:text-text-primary flex items-center justify-center cursor-pointer transition-colors focus-ring"
+                    className="w-8 h-8 rounded-control bg-elevated border border-border-subtle hover:bg-[#222630] text-text-secondary hover:text-text-primary flex items-center justify-center cursor-pointer transition-colors focus-ring touch-target"
                   >
-                    <ChevronLeft className="w-4 h-4" strokeWidth={1.75} />
+                    <ChevronLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                   </button>
                   <button
                     type="button"
@@ -203,9 +214,9 @@ export const PuzzlesPage: React.FC = () => {
                     }}
                     title="Следующая задача"
                     aria-label="Следующая задача"
-                    className="w-8 h-8 rounded-control bg-elevated border border-border-subtle hover:bg-[#232731] text-text-secondary hover:text-text-primary flex items-center justify-center cursor-pointer transition-colors focus-ring"
+                    className="w-8 h-8 rounded-control bg-elevated border border-border-subtle hover:bg-[#222630] text-text-secondary hover:text-text-primary flex items-center justify-center cursor-pointer transition-colors focus-ring touch-target"
                   >
-                    <ChevronRight className="w-4 h-4" strokeWidth={1.75} />
+                    <ChevronRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                   </button>
                 </>
               )}
@@ -217,13 +228,13 @@ export const PuzzlesPage: React.FC = () => {
                 title="Фильтры задач"
                 aria-label="Фильтры задач"
                 aria-pressed={panelView === 'catalog'}
-                className={`w-8 h-8 rounded-control border flex items-center justify-center cursor-pointer transition-colors focus-ring ${
+                className={`w-8 h-8 rounded-control border flex items-center justify-center cursor-pointer transition-colors focus-ring touch-target ${
                   panelView === 'catalog'
                     ? 'bg-accent-surface border-border-accent text-accent-text'
-                    : 'bg-elevated border-border-subtle hover:bg-[#232731] text-text-secondary hover:text-text-primary'
+                    : 'bg-elevated border-border-subtle hover:bg-[#222630] text-text-secondary hover:text-text-primary'
                 }`}
               >
-                <SlidersHorizontal className="w-4 h-4" strokeWidth={1.75} />
+                <SlidersHorizontal className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -284,9 +295,9 @@ export const PuzzlesPage: React.FC = () => {
                         }}
                         disabled={filteredPuzzles.length <= 1}
                         aria-label="Предыдущая задача"
-                        className="w-7 h-7 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none cursor-pointer focus-ring"
+                        className="w-7 h-7 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none cursor-pointer focus-ring touch-target"
                       >
-                        <ChevronLeft className="w-4 h-4" strokeWidth={1.75} />
+                        <ChevronLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
@@ -296,20 +307,20 @@ export const PuzzlesPage: React.FC = () => {
                         }}
                         disabled={filteredPuzzles.length <= 1}
                         aria-label="Следующая задача в списке"
-                        className="w-7 h-7 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none cursor-pointer focus-ring"
+                        className="w-7 h-7 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none cursor-pointer focus-ring touch-target"
                       >
-                        <ChevronRight className="w-4 h-4" strokeWidth={1.75} />
+                        <ChevronRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                       </button>
                     </div>
                   </div>
-                  <select
+                  <Select
                     id="puzzle-difficulty-select"
                     value={difficulty}
                     onChange={(e) => {
                       onSelectDifficulty(e.target.value as PuzzleDifficulty | 'all');
                       setElapsedSeconds(0);
                     }}
-                    className="w-full h-[38px] rounded-control bg-sidebar border border-border-subtle px-3 text-[13px] text-text-primary focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/25 cursor-pointer"
+                    className="bg-sidebar"
                   >
                     <option value="all">Любая сложность</option>
                     {PUZZLE_DIFFICULTIES.map((d) => (
@@ -317,7 +328,7 @@ export const PuzzlesPage: React.FC = () => {
                         {d.label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="space-y-2">
@@ -329,27 +340,53 @@ export const PuzzlesPage: React.FC = () => {
                     aria-label="Категории шахматных задач"
                     className="grid grid-cols-2 gap-1.5"
                   >
-                    {categoryItems.map((cat) => {
+                    {categoryItems.map((cat, idx) => {
                       const active = category === cat.id;
                       return (
                         <button
                           key={cat.id}
+                          ref={(el) => {
+                            categoryTabRefs.current[idx] = el;
+                          }}
                           type="button"
                           role="tab"
                           aria-selected={active}
+                          tabIndex={active ? 0 : -1}
                           onClick={() => {
                             onSelectCategory(cat.id);
                             setElapsedSeconds(0);
                             if (cat.count > 0) setPanelView('task');
                           }}
-                          className={`h-[36px] px-2.5 rounded-control border text-[12px] font-medium flex items-center justify-between gap-1.5 cursor-pointer transition-colors focus-ring ${
+                          onKeyDown={(e) => {
+                            let nextIdx: number | null = null;
+                            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                              nextIdx = (idx + 1) % categoryItems.length;
+                            } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                              nextIdx = (idx - 1 + categoryItems.length) % categoryItems.length;
+                            } else if (e.key === 'Home') {
+                              nextIdx = 0;
+                            } else if (e.key === 'End') {
+                              nextIdx = categoryItems.length - 1;
+                            }
+                            if (nextIdx !== null) {
+                              e.preventDefault();
+                              onSelectCategory(categoryItems[nextIdx].id);
+                              setElapsedSeconds(0);
+                              categoryTabRefs.current[nextIdx]?.focus();
+                            }
+                          }}
+                          className={`h-[36px] px-2.5 rounded-control border text-[12px] font-medium flex items-center justify-between gap-1.5 cursor-pointer transition-colors focus-ring touch-target ${
                             active
                               ? 'bg-accent-surface border-border-accent text-accent-text'
                               : 'bg-elevated border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-strong'
                           }`}
                         >
                           <span className="truncate">{cat.label}</span>
-                          <span className="font-mono text-[11px] tabular-nums opacity-75 shrink-0">
+                          <span
+                            className={`font-mono text-[11px] tabular-nums shrink-0 ${
+                              active ? 'text-accent-text' : 'text-text-muted'
+                            }`}
+                          >
                             {cat.count}
                           </span>
                         </button>
@@ -375,12 +412,12 @@ export const PuzzlesPage: React.FC = () => {
               }
               leftIcon={
                 !session || session.status === 'incorrect' ? (
-                  <RotateCcw className="w-4 h-4" strokeWidth={1.75} />
+                  <RotateCcw className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 ) : undefined
               }
               rightIcon={
                 session && session.status !== 'incorrect' ? (
-                  <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+                  <ArrowRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 ) : undefined
               }
             >
@@ -400,9 +437,9 @@ export const PuzzlesPage: React.FC = () => {
               }
               leftIcon={
                 panelView === 'catalog' ? (
-                  <Puzzle className="w-3.5 h-3.5 text-accent-text" strokeWidth={1.75} />
+                  <Puzzle className="w-3.5 h-3.5 text-accent-text" strokeWidth={1.75} aria-hidden="true" />
                 ) : (
-                  <List className="w-3.5 h-3.5 text-text-secondary" strokeWidth={1.75} />
+                  <List className="w-3.5 h-3.5 text-text-secondary" strokeWidth={1.75} aria-hidden="true" />
                 )
               }
             >

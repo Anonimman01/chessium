@@ -57,8 +57,8 @@ export const ChessSquare: React.FC<ChessSquareProps> = ({
       ? 'text-[#2c313b]'
       : 'text-[#e2e6ee]/90'
     : meta.isLight
-      ? 'text-[#55783a]'
-      : 'text-[#f4f1db]/95';
+      ? 'text-[#3f5d29]'
+      : 'text-[#141f0d]';
 
   const legalIndicatorBorderClass = isGraphite
     ? meta.isLight

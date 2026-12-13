@@ -32,6 +32,22 @@ test('resolveTopBarRouteMeta distinguishes /profile and unknown routes cleanly',
   assert.equal(profile.isNotFound, false);
   assert.equal(profile.title, 'Профиль игрока');
 
+  const login = resolveTopBarRouteMeta('/login');
+  assert.equal(login.isNotFound, false);
+  assert.equal(login.title, 'Вход');
+
+  const register = resolveTopBarRouteMeta('/register');
+  assert.equal(register.isNotFound, false);
+  assert.equal(register.title, 'Регистрация');
+
+  const forgot = resolveTopBarRouteMeta('/forgot-password');
+  assert.equal(forgot.isNotFound, false);
+  assert.equal(forgot.title, 'Восстановление пароля');
+
+  const reset = resolveTopBarRouteMeta('/reset-password');
+  assert.equal(reset.isNotFound, false);
+  assert.equal(reset.title, 'Новый пароль');
+
   const unknown = resolveTopBarRouteMeta('/some-missing-page');
   assert.equal(unknown.isNotFound, true);
   assert.equal(unknown.title, 'Страница не найдена');

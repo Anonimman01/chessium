@@ -158,17 +158,11 @@ export const AnalysisPositionTab: React.FC<AnalysisPositionTabProps> = ({
               setFenError(null);
               onLoadFen(STANDARD_INITIAL_FEN);
             }}
-            leftIcon={<RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />}
+            leftIcon={<RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />}
           >
             Начальная позиция
           </Button>
         </div>
-
-        {fenError && (
-          <div className="sr-only" role="alert">
-            {fenError}
-          </div>
-        )}
       </form>
 
       {/* Future Stockfish Integration Slot (No synthetic evaluations) */}
@@ -176,7 +170,7 @@ export const AnalysisPositionTab: React.FC<AnalysisPositionTabProps> = ({
         <div className="rounded-subcard bg-sidebar border border-border-subtle p-3 space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[12.5px] font-medium text-text-secondary">
-              <Cpu className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} />
+              <Cpu className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
               <span>Анализ движком Stockfish</span>
             </div>
             <span className="text-[11.5px] text-text-muted">Будущая функция</span>
@@ -187,8 +181,8 @@ export const AnalysisPositionTab: React.FC<AnalysisPositionTabProps> = ({
             подготовлена для последующей оценки.
           </p>
           {!validation.valid && (
-            <div className="flex items-center gap-1.5 text-[12px] text-danger">
-              <ShieldAlert className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+            <div className="flex items-center gap-1.5 text-[12px] text-[#f08b8b]">
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               <span>Проверьте корректность FEN перед анализом.</span>
             </div>
           )}

@@ -4,7 +4,7 @@ import {
   TournamentFilterFormat,
   TournamentFilterStatus,
 } from '../../chess';
-import {TabItem, Tabs} from '../ui';
+import {Select, TabItem, Tabs} from '../ui';
 
 export interface TournamentFiltersProps {
   statusFilter: TournamentFilterStatus;
@@ -49,11 +49,12 @@ export const TournamentFilters: React.FC<TournamentFiltersProps> = ({
         >
           Формат
         </label>
-        <select
+        <Select
           id="tournament-format-filter"
+          size="sm"
+          containerClassName="w-auto min-w-[168px]"
           value={formatFilter}
           onChange={(e) => onFormatFilterChange(e.target.value as TournamentFilterFormat)}
-          className="h-[34px] rounded-control bg-surface border border-border-subtle hover:border-border-strong focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none px-2.5 text-[12.5px] text-text-primary transition-colors cursor-pointer"
         >
           <option value="all">Все форматы</option>
           {TOURNAMENT_FORMAT_META.map((meta) => (
@@ -61,7 +62,7 @@ export const TournamentFilters: React.FC<TournamentFiltersProps> = ({
               {meta.supportedLocally ? meta.label : `${meta.label} (скоро)`}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
     </div>
   );
