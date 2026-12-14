@@ -25,14 +25,13 @@ export const GameAnalysisProgressView: React.FC<GameAnalysisProgressViewProps> =
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
+      role="status"
       aria-label="Анализ партии"
       aria-live="polite"
-      className="fixed inset-0 z-50 flex flex-col bg-[#181a1e] text-text-primary"
+      className="w-full max-w-[1160px] mx-auto min-h-[min(680px,calc(100vh-140px))] rounded-card bg-[#181a1e] border border-border-subtle flex flex-col text-text-primary overflow-hidden"
     >
       {/* Top header */}
-      <div className="w-full max-w-[720px] mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-3 shrink-0">
+      <div className="w-full px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 shrink-0 border-b border-border-divider/60">
         <button
           type="button"
           onClick={onCancel}

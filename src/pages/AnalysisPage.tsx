@@ -874,7 +874,17 @@ export const AnalysisPage: React.FC = () => {
         </div>
       )}
 
-      {/* Chess.com-style Viewport-fitted Two-Column Analysis Layout */}
+      {panelView === 'workspace' && gameAnalysisProgress.running ? (
+        <GameAnalysisProgressView
+          completed={gameAnalysisProgress.completed}
+          total={gameAnalysisProgress.total}
+          source={gameAnalysisProgress.source}
+          queuePrompt={queuePrompt}
+          onCancel={handleCancelGameAnalysis}
+          onSwitchToFasterWasm={switchToFasterWasm}
+        />
+      ) : (
+      /* Chess.com-style Viewport-fitted Two-Column Analysis Layout */
       <div className="max-w-[1160px] mx-auto flex flex-col lg:flex-row lg:items-stretch lg:justify-center gap-3 sm:gap-4 xl:gap-5">
         {/* Left Zone: Vertical Eval Bar + Player Bars + Chessboard */}
         <section
@@ -1670,23 +1680,13 @@ export const AnalysisPage: React.FC = () => {
           )}
         </aside>
       </div>
+      )}
 
       <PgnImportModal
         open={importModalOpen}
         onClose={() => setImportModalOpen(false)}
         onImport={handleImportPgn}
       />
-
-      {panelView === 'workspace' && gameAnalysisProgress.running && (
-        <GameAnalysisProgressView
-          completed={gameAnalysisProgress.completed}
-          total={gameAnalysisProgress.total}
-          source={gameAnalysisProgress.source}
-          queuePrompt={queuePrompt}
-          onCancel={handleCancelGameAnalysis}
-          onSwitchToFasterWasm={switchToFasterWasm}
-        />
-      )}
     </div>
   );
 };
