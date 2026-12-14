@@ -7,3 +7,6 @@ export * from './AnalysisHubMenu';
 export * from './AnalysisSetupPanel';
 export * from './AnalysisDatabasePanel';
 export * from './AnalysisSavedPanel';
+export * from './moveClassificationMeta';
+export * from './EvaluationGraph';
+export * from './MoveReviewCard';

@@ -20,6 +20,18 @@ export interface LastMoveHighlight {
   to: string;
 }
 
+export interface ChessBoardMoveBadge {
+  square: string;
+  classification: 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder';
+  title?: string;
+}
+
+export interface ChessBoardHintArrow {
+  from: string;
+  to: string;
+  color?: string;
+}
+
 export interface ChessBoardProps {
   /** Current position in FEN format */
   fen: string;
@@ -33,6 +45,10 @@ export interface ChessBoardProps {
   disabled?: boolean;
   /** Highlight last move squares */
   lastMove?: LastMoveHighlight | null;
+  /** Optional move classification badge placed on the top-right corner of a square */
+  moveBadge?: ChessBoardMoveBadge | null;
+  /** Optional translucent arrow overlay for best-move hints in analysis mode */
+  hintArrow?: ChessBoardHintArrow | null;
   /** Restrict moves to a single color if desired (optional; defaults to side to move in fen) */
   allowedColor?: PieceColor | null;
   /** Visual board color theme */

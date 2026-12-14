@@ -22,6 +22,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import {Chess} from 'chess.js';
 import {useSearchParams} from 'react-router-dom';
 import {
   ANALYSIS_UPDATED_EVENT,
@@ -72,12 +73,20 @@ import {
   AnalysisSavedPanel,
   AnalysisSetupPanel,
   EvaluationBar,
+  EvaluationGraph,
+  MOVE_CLASSIFICATION_META,
+  MoveReviewCard,
   PgnImportModal,
   SetupToolSelection,
   buildSetupFen,
   parseBoardPiecesFromFen,
 } from '../components/analysis';
-import {ChessBoard, ChessMovePayload} from '../components/chess';
+import {
+  ChessBoard,
+  ChessBoardHintArrow,
+  ChessBoardMoveBadge,
+  ChessMovePayload,
+} from '../components/chess';
 import {Button, Tabs} from '../components/ui';
 import {useAuth} from '../contexts/AuthContext';
 import {useChessiumSettings, useHybridStockfishAnalysis} from '../hooks';
@@ -388,6 +397,71 @@ export const AnalysisPage: React.FC = () => {
     !activeVariation && session.currentPly > 0 && gameReport
       ? gameReport.byPly[session.currentPly] ?? null
       : null;
+
+  const [previewBestArrow, setPreviewBestArrow] = useState<{
+    fen: string;
+    from: string;
+    to: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (previewBestArrow && previewBestArrow.fen !== activeFen) {
+      setPreviewBestArrow(null);
+    }
+  }, [activeFen, previewBestArrow]);
+
+  const currentMoveBadge = useMemo<ChessBoardMoveBadge | null>(() => {
+    if (panelView !== 'workspace' || !currentMoveAnalysis || !activeLastMove?.to) {
+      return null;
+    }
+    const meta = MOVE_CLASSIFICATION_META[currentMoveAnalysis.classification];
+    return {
+      square: activeLastMove.to,
+      classification: currentMoveAnalysis.classification,
+      title: `${currentMoveAnalysis.san} — ${meta.label}`,
+    };
+  }, [panelView, currentMoveAnalysis, activeLastMove]);
+
+  const boardHintArrow = useMemo<ChessBoardHintArrow | null>(() => {
+    if (panelView !== 'workspace' || !showEvalBar) return null;
+    if (previewBestArrow && previewBestArrow.fen === activeFen) {
+      return {
+        from: previewBestArrow.from,
+        to: previewBestArrow.to,
+        color: '#d8b454',
+      };
+    }
+    const topLine = evaluation.topLines[0];
+    if (!topLine) return null;
+    return {
+      from: topLine.from,
+      to: topLine.to,
+      color: '#66B85A',
+    };
+  }, [panelView, showEvalBar, previewBestArrow, activeFen, evaluation.topLines]);
+
+  const handlePreviewBestMove = useCallback(() => {
+    if (!currentMoveAnalysis?.bestMoveSan || session.currentPly <= 0) return;
+    const prevPly = session.currentPly - 1;
+    const prevFen =
+      prevPly === 0
+        ? session.initialFen
+        : session.moves[prevPly - 1]?.fenAfter ?? session.initialFen;
+    try {
+      const chess = new Chess(prevFen);
+      const parsedMove = chess.move(currentMoveAnalysis.bestMoveSan);
+      if (parsedMove) {
+        setSession((prev) => goToAnalysisPly(prev, prevPly));
+        setPreviewBestArrow({
+          fen: prevFen,
+          from: parsedMove.from,
+          to: parsedMove.to,
+        });
+      }
+    } catch {
+      // ignore invalid SAN
+    }
+  }, [currentMoveAnalysis, session.currentPly, session.initialFen, session.moves]);
 
   const activeOpening = useMemo(() => {
     if (activeVariation) {
@@ -798,6 +872,8 @@ export const AnalysisPage: React.FC = () => {
                 mode="analysis"
                 disabled={panelView === 'setup'}
                 lastMove={panelView === 'setup' ? null : activeLastMove}
+                moveBadge={panelView === 'setup' ? null : currentMoveBadge}
+                hintArrow={panelView === 'setup' ? null : boardHintArrow}
                 boardTheme={settings.boardTheme}
                 showLegalMoves={settings.showLegalMoves}
                 onMove={handleBoardMove}
@@ -1182,43 +1258,54 @@ export const AnalysisPage: React.FC = () => {
                   )}
 
                   {gameReport && !gameAnalysisProgress.running && (
-                    <div className="rounded-control bg-elevated/80 border border-border-subtle px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-                      <div className="flex items-center gap-2 tabular-nums">
-                        <span className="text-text-secondary">Точность:</span>
-                        <span className="font-mono font-semibold text-text-primary">
-                          Б {gameReport.whiteAccuracy}%
-                        </span>
-                        <span className="text-text-muted">·</span>
-                        <span className="font-mono font-semibold text-text-primary">
-                          Ч {gameReport.blackAccuracy}%
-                        </span>
+                    <div className="space-y-2">
+                      <div className="rounded-control bg-elevated/80 border border-border-subtle px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                        <div className="flex items-center gap-2 tabular-nums">
+                          <span className="text-text-secondary">Точность:</span>
+                          <span className="font-mono font-semibold text-text-primary">
+                            Б {gameReport.whiteAccuracy}%
+                          </span>
+                          <span className="text-text-muted">·</span>
+                          <span className="font-mono font-semibold text-text-primary">
+                            Ч {gameReport.blackAccuracy}%
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 font-mono tabular-nums text-[11px]">
+                          <span className="text-accent-text" title="Лучшие ходы">
+                            ★ {gameReport.counts.w.best + gameReport.counts.b.best}
+                          </span>
+                          <span className="text-gold" title="Неточности">
+                            ?! {gameReport.counts.w.inaccuracy + gameReport.counts.b.inaccuracy}
+                          </span>
+                          <span className="text-[#e59454]" title="Ошибки">
+                            ? {gameReport.counts.w.mistake + gameReport.counts.b.mistake}
+                          </span>
+                          <span className="text-[#f08b8b]" title="Зевки">
+                            ?? {gameReport.counts.w.blunder + gameReport.counts.b.blunder}
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 font-mono tabular-nums text-[11px]">
-                        <span className="text-gold" title="Неточности">
-                          ?! {gameReport.counts.w.inaccuracy + gameReport.counts.b.inaccuracy}
-                        </span>
-                        <span className="text-[#e59454]" title="Ошибки">
-                          ? {gameReport.counts.w.mistake + gameReport.counts.b.mistake}
-                        </span>
-                        <span className="text-[#f08b8b]" title="Зевки">
-                          ?? {gameReport.counts.w.blunder + gameReport.counts.b.blunder}
-                        </span>
-                      </div>
+
+                      <EvaluationGraph
+                        report={gameReport}
+                        currentPly={session.currentPly}
+                        onSelectPly={(ply) => setSession((prev) => goToAnalysisPly(prev, ply))}
+                      />
                     </div>
                   )}
 
-                  {currentMoveAnalysis &&
-                    currentMoveAnalysis.classification !== 'best' &&
-                    currentMoveAnalysis.classification !== 'good' &&
-                    currentMoveAnalysis.bestMoveSan && (
-                      <div className="text-[11.5px] text-text-secondary">
-                        Ход <span className="font-mono font-semibold text-text-primary">{currentMoveAnalysis.san}</span>
-                        {' · '}лучше было{' '}
-                        <span className="font-mono font-semibold text-accent-text">
-                          {currentMoveAnalysis.bestMoveSan}
-                        </span>
-                      </div>
-                    )}
+                  {currentMoveAnalysis && (
+                    <MoveReviewCard
+                      analysis={currentMoveAnalysis}
+                      canGoNext={session.currentPly < session.moves.length}
+                      onNextMove={() =>
+                        setSession((prev) =>
+                          goToAnalysisPly(prev, Math.min(prev.moves.length, prev.currentPly + 1))
+                        )
+                      }
+                      onJumpToBest={handlePreviewBestMove}
+                    />
+                  )}
 
                   {evaluation.topLines.length > 0 && (
                     <div className="space-y-1">

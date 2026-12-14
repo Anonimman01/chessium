@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Check, X} from 'lucide-react';
+import {Check, Star, ThumbsUp, X} from 'lucide-react';
 import {
   BoardPiece,
   PromotionPieceType,
@@ -52,6 +52,30 @@ function resolveSquareFromPoint(
   return squares[row * 8 + col]?.square ?? null;
 }
 
+const MOVE_BADGE_STYLES: Record<
+  'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder',
+  {bg: string; fg: string; text?: string}
+> = {
+  best: {bg: '#66B85A', fg: '#0C0D10'},
+  good: {bg: '#4aa876', fg: '#0C0D10'},
+  inaccuracy: {bg: '#d8b454', fg: '#0C0D10', text: '?!'},
+  mistake: {bg: '#e59454', fg: '#0C0D10', text: '?'},
+  blunder: {bg: '#d45757', fg: '#ffffff', text: '??'},
+};
+
+function squareToGridPosition(
+  square: string,
+  orientation: 'w' | 'b'
+): {col: number; row: number} | null {
+  if (!/^[a-h][1-8]$/.test(square)) return null;
+  const fileIdx = square.charCodeAt(0) - 97; // a=0..h=7
+  const rankIdx = Number(square[1]) - 1; // 1=0..8=7
+  if (orientation === 'w') {
+    return {col: fileIdx, row: 7 - rankIdx};
+  }
+  return {col: 7 - fileIdx, row: rankIdx};
+}
+
 export const ChessBoard: React.FC<ChessBoardProps> = ({
   fen,
   piecesOverride,
@@ -59,6 +83,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   mode = 'play',
   disabled = false,
   lastMove = null,
+  moveBadge = null,
+  hintArrow = null,
   allowedColor = null,
   boardTheme = 'emerald-classic',
   showLegalMoves = true,
@@ -464,6 +490,94 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           );
         })}
       </div>
+
+      {/* Best-move hint arrow overlay */}
+      {!piecesOverride &&
+        hintArrow &&
+        (() => {
+          const fromPos = squareToGridPosition(hintArrow.from, orientation);
+          const toPos = squareToGridPosition(hintArrow.to, orientation);
+          if (!fromPos || !toPos || (fromPos.col === toPos.col && fromPos.row === toPos.row)) {
+            return null;
+          }
+          const x1 = fromPos.col * 100 + 50;
+          const y1 = fromPos.row * 100 + 50;
+          const x2 = toPos.col * 100 + 50;
+          const y2 = toPos.row * 100 + 50;
+          const dx = x2 - x1;
+          const dy = y2 - y1;
+          const len = Math.hypot(dx, dy);
+          if (len < 1) return null;
+          const ux = dx / len;
+          const uy = dy / len;
+          const headLen = 30;
+          const headHalf = 19;
+          const startX = x1 + ux * 16;
+          const startY = y1 + uy * 16;
+          const endX = x2 - ux * (headLen - 4);
+          const endY = y2 - uy * (headLen - 4);
+          const tipX = x2 - ux * 6;
+          const tipY = y2 - uy * 6;
+          const px = -uy;
+          const py = ux;
+          const color = hintArrow.color ?? '#66B85A';
+
+          return (
+            <svg
+              viewBox="0 0 800 800"
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full z-[4] pointer-events-none"
+            >
+              <line
+                x1={startX}
+                y1={startY}
+                x2={endX}
+                y2={endY}
+                stroke={color}
+                strokeWidth={16}
+                strokeLinecap="round"
+                opacity={0.78}
+              />
+              <polygon
+                points={`${tipX},${tipY} ${endX + px * headHalf},${endY + py * headHalf} ${endX - px * headHalf},${endY - py * headHalf}`}
+                fill={color}
+                opacity={0.86}
+              />
+            </svg>
+          );
+        })()}
+
+      {/* Move classification badge anchored on top-right corner of destination square */}
+      {!piecesOverride &&
+        moveBadge &&
+        (() => {
+          const pos = squareToGridPosition(moveBadge.square, orientation);
+          if (!pos) return null;
+          const style = MOVE_BADGE_STYLES[moveBadge.classification];
+          const leftPct = Math.min(96.5, (pos.col + 1) * 12.5);
+          const topPct = Math.max(3.5, pos.row * 12.5);
+          return (
+            <span
+              aria-label={moveBadge.title}
+              title={moveBadge.title}
+              style={{
+                left: `${leftPct}%`,
+                top: `${topPct}%`,
+                backgroundColor: style.bg,
+                color: style.fg,
+              }}
+              className="absolute -translate-x-1/2 -translate-y-1/2 z-[5] w-[clamp(18px,4.5%,28px)] h-[clamp(18px,4.5%,28px)] rounded-full border-2 border-[#0c0d10]/85 shadow-md flex items-center justify-center font-extrabold text-[clamp(9px,2vw,12px)] leading-none pointer-events-none"
+            >
+              {moveBadge.classification === 'best' ? (
+                <Star className="w-[62%] h-[62%]" fill="currentColor" strokeWidth={1.5} />
+              ) : moveBadge.classification === 'good' ? (
+                <ThumbsUp className="w-[60%] h-[60%]" strokeWidth={2.25} />
+              ) : (
+                style.text
+              )}
+            </span>
+          );
+        })()}
 
       {/* Floating dragged piece */}
       {dragSession?.isDragging && (

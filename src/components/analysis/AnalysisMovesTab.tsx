@@ -9,23 +9,36 @@ import {
 } from '../../chess';
 import {Button, EmptyState} from '../ui';
 
-const MOVE_BADGE_MAP: Partial<
-  Record<MoveClassification, {symbol: string; title: string; className: string}>
+import {MOVE_CLASSIFICATION_META} from './moveClassificationMeta';
+
+const MOVE_BADGE_MAP: Record<
+  MoveClassification,
+  {symbol: string; title: string; className: string}
 > = {
+  best: {
+    symbol: MOVE_CLASSIFICATION_META.best.symbol,
+    title: MOVE_CLASSIFICATION_META.best.label,
+    className: MOVE_CLASSIFICATION_META.best.textClass,
+  },
+  good: {
+    symbol: MOVE_CLASSIFICATION_META.good.symbol,
+    title: MOVE_CLASSIFICATION_META.good.label,
+    className: 'text-success-text/80',
+  },
   inaccuracy: {
-    symbol: '?!',
-    title: 'Неточность',
-    className: 'text-gold',
+    symbol: MOVE_CLASSIFICATION_META.inaccuracy.symbol,
+    title: MOVE_CLASSIFICATION_META.inaccuracy.label,
+    className: MOVE_CLASSIFICATION_META.inaccuracy.textClass,
   },
   mistake: {
-    symbol: '?',
-    title: 'Ошибка',
-    className: 'text-[#e59454]',
+    symbol: MOVE_CLASSIFICATION_META.mistake.symbol,
+    title: MOVE_CLASSIFICATION_META.mistake.label,
+    className: MOVE_CLASSIFICATION_META.mistake.textClass,
   },
   blunder: {
-    symbol: '??',
-    title: 'Зевок',
-    className: 'text-[#f08b8b]',
+    symbol: MOVE_CLASSIFICATION_META.blunder.symbol,
+    title: MOVE_CLASSIFICATION_META.blunder.label,
+    className: MOVE_CLASSIFICATION_META.blunder.textClass,
   },
 };
 
