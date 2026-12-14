@@ -28,6 +28,7 @@ class NativeStockfishProcess {
   private activeListener: ((line: string) => void) | null = null;
   private activeExitReject: ((err: Error) => void) | null = null;
   private stdoutBuffer = '';
+  private lastMultiPv: number | null = null;
 
   private ensureReady(): Promise<void> {
     if (this.readyPromise) return this.readyPromise;
@@ -101,8 +102,10 @@ class NativeStockfishProcess {
               uciOk = true;
               const threads = Number.isFinite(STOCKFISH_THREADS) && STOCKFISH_THREADS >= 1 ? Math.floor(STOCKFISH_THREADS) : 1;
               const hashMb = Number.isFinite(STOCKFISH_HASH_MB) && STOCKFISH_HASH_MB >= 16 ? Math.floor(STOCKFISH_HASH_MB) : 64;
+              this.lastMultiPv = 3;
               child.stdin.write(`setoption name Threads value ${threads}\n`);
               child.stdin.write(`setoption name Hash value ${hashMb}\n`);
+              child.stdin.write('setoption name MultiPV value 3\n');
               child.stdin.write('isready\n');
             }
             continue;
@@ -171,9 +174,25 @@ class NativeStockfishProcess {
     });
   }
 
+  public async newGame(signal?: AbortSignal): Promise<void> {
+    await this.ensureReady();
+    if (!this.proc) return;
+    if (signal?.aborted) {
+      throw new Error('Aborted');
+    }
+    this.proc.stdin.write('ucinewgame\n');
+    await this.waitForReadyOk(this.proc, signal);
+  }
+
   public async analyzeFen(
     fen: string,
-    options: {movetimeMs: number; depth: number; multiPv: number; signal?: AbortSignal}
+    options: {
+      movetimeMs?: number;
+      depth: number;
+      multiPv: number;
+      fixedDepth?: boolean;
+      signal?: AbortSignal;
+    }
   ): Promise<EngineAnalysisResult> {
     const chess = new Chess(fen);
     if (chess.isGameOver()) {
@@ -188,15 +207,25 @@ class NativeStockfishProcess {
     }
 
     const proc = this.proc;
-    await this.waitForReadyOk(proc, options.signal);
-
     const turn = chess.turn();
     const rawMultiPv = Number.isFinite(options.multiPv) ? Math.floor(options.multiPv) : 3;
-    const rawMovetime = Number.isFinite(options.movetimeMs) ? Math.floor(options.movetimeMs) : 450;
-    const rawDepth = Number.isFinite(options.depth) ? Math.floor(options.depth) : 16;
+    const rawDepth = Number.isFinite(options.depth) ? Math.floor(options.depth) : 14;
     const multiPv = Math.max(1, Math.min(3, rawMultiPv));
-    const movetimeMs = Math.max(40, Math.min(3000, rawMovetime));
     const maxDepth = Math.max(6, Math.min(22, rawDepth));
+    const useFixedDepth =
+      options.fixedDepth === true ||
+      !(typeof options.movetimeMs === 'number' && Number.isFinite(options.movetimeMs) && options.movetimeMs > 0);
+    const movetimeMs = useFixedDepth
+      ? null
+      : Math.max(40, Math.min(3000, Math.floor(options.movetimeMs!)));
+    const safetyTimeoutMs = movetimeMs !== null ? movetimeMs + 2500 : 12000;
+
+    // Apply MultiPV before isready/readyok so the engine synchronizes options cleanly
+    if (this.lastMultiPv !== multiPv) {
+      proc.stdin.write(`setoption name MultiPV value ${multiPv}\n`);
+      this.lastMultiPv = multiPv;
+    }
+    await this.waitForReadyOk(proc, options.signal);
 
     return await new Promise<EngineAnalysisResult>((resolve, reject) => {
       const linesByMultiPv = new Map<number, ParsedUciLine>();
@@ -244,7 +273,7 @@ class NativeStockfishProcess {
           // ignore
         }
         finish();
-      }, movetimeMs + 2500);
+      }, safetyTimeoutMs);
 
       options.signal?.addEventListener('abort', onAbort, {once: true});
 
@@ -272,9 +301,12 @@ class NativeStockfishProcess {
         }
       };
 
-      proc.stdin.write(`setoption name MultiPV value ${multiPv}\n`);
       proc.stdin.write(`position fen ${chess.fen()}\n`);
-      proc.stdin.write(`go movetime ${movetimeMs} depth ${maxDepth}\n`);
+      proc.stdin.write(
+        movetimeMs !== null
+          ? `go movetime ${movetimeMs} depth ${maxDepth}\n`
+          : `go depth ${maxDepth}\n`
+      );
     });
   }
 }
@@ -374,9 +406,10 @@ app.post('/analyze-position', (req, res) => {
     return;
   }
 
-  const movetimeMs = Number(req.body?.movetimeMs ?? 450);
-  const depth = Number(req.body?.depth ?? 16);
+  const movetimeMs = Number(req.body?.movetimeMs ?? 2800);
+  const depth = Number(req.body?.depth ?? 14);
   const multiPv = Number(req.body?.multiPv ?? 3);
+  const fixedDepth = req.body?.fixedDepth === true;
 
   const abortController = new AbortController();
   const job: QueuedJob = {
@@ -385,9 +418,10 @@ app.post('/analyze-position', (req, res) => {
     run: async () => {
       try {
         const result = await engine.analyzeFen(fen, {
-          movetimeMs: Number.isFinite(movetimeMs) ? movetimeMs : 450,
-          depth: Number.isFinite(depth) ? depth : 16,
+          movetimeMs: Number.isFinite(movetimeMs) ? movetimeMs : 2800,
+          depth: Number.isFinite(depth) ? depth : 14,
           multiPv: Number.isFinite(multiPv) ? multiPv : 3,
+          fixedDepth,
           signal: abortController.signal,
         });
         if (!res.writableEnded) {
@@ -443,20 +477,40 @@ app.post('/analyze-game', (req, res) => {
   res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache');
 
-  const rawMovetimeMs = Number(req.body?.movetimeMs ?? 110);
-  const movetimeMs = Math.max(50, Math.min(400, Number.isFinite(rawMovetimeMs) ? rawMovetimeMs : 110));
+  const fixedDepth = req.body?.fixedDepth === true;
+  const rawDepth = Number(req.body?.depth ?? 12);
+  const depth = Math.max(
+    6,
+    Math.min(18, Number.isFinite(rawDepth) ? Math.floor(rawDepth) : 12)
+  );
+  const rawMovetimeMs = Number(req.body?.movetimeMs ?? 400);
+  const movetimeMs = Math.max(
+    50,
+    Math.min(2500, Number.isFinite(rawMovetimeMs) ? rawMovetimeMs : 400)
+  );
   const abortController = new AbortController();
   const job: QueuedJob = {
-    estimatedSeconds: Math.max(2, Math.round((fens.length * movetimeMs) / 1000)),
+    estimatedSeconds: fixedDepth
+      ? Math.max(3, Math.round(fens.length * 0.45))
+      : Math.max(2, Math.round((fens.length * movetimeMs) / 1000)),
     aborted: false,
     run: async () => {
+      try {
+        await engine.newGame(abortController.signal);
+      } catch (err) {
+        if (!job.aborted) {
+          console.error('[Chessium Stockfish Worker] /analyze-game ucinewgame error:', err);
+        }
+      }
+
       for (let i = 0; i < fens.length; i += 1) {
         if (job.aborted || abortController.signal.aborted) break;
         try {
           const result = await engine.analyzeFen(fens[i], {
-            movetimeMs,
-            depth: 14,
+            movetimeMs: fixedDepth ? 0 : movetimeMs,
+            depth,
             multiPv: 1,
+            fixedDepth,
             signal: abortController.signal,
           });
           if (!res.writableEnded) {

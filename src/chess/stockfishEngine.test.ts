@@ -1,9 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildFullGameReportFromEvaluations,
   buildPositionEvaluationFromUciMap,
+  centipawnsToWhiteAdvantagePct,
   classifyCpLoss,
+  classifyWinPctLoss,
   computeAccuracyFromCpLosses,
+  computeAccuracyFromWinPctLosses,
+  evalToWhiteCp,
+  evalToWhiteWinPct,
   formatCandidateLineMoves,
   isAbortError,
   parseUciInfoLine,
@@ -102,4 +108,109 @@ test('isAbortError recognizes AbortError DOMExceptions and AbortError-named obje
   assert.equal(isAbortError({name: 'AbortError', message: 'aborted'}), true);
   assert.equal(isAbortError(new Error('network failure')), false);
   assert.equal(isAbortError(null), false);
+});
+
+test('evalToWhiteCp recovers unrounded centipawns from whiteAdvantagePct within bar range', () => {
+  const evalObj = {
+    valid: true,
+    turn: 'w' as const,
+    scorePawns: 0.6, // rounded from +55 cp
+    evalLabel: '+0.6',
+    whiteAdvantagePct: centipawnsToWhiteAdvantagePct(55, null),
+    mateIn: null,
+    isGameOver: false,
+    topLines: [],
+  };
+  const recovered = evalToWhiteCp(evalObj);
+  assert.ok(Math.abs(recovered - 55) <= 2, `expected ~55, got ${recovered}`);
+});
+
+test('Win% classification avoids false inaccuracies in winning positions and mate transitions', () => {
+  const win65 = {
+    valid: true,
+    turn: 'b' as const,
+    scorePawns: 6.5,
+    evalLabel: '+6.5',
+    whiteAdvantagePct: centipawnsToWhiteAdvantagePct(650, null),
+    mateIn: null,
+    isGameOver: false,
+    topLines: [],
+  };
+  const win57 = {
+    valid: true,
+    turn: 'b' as const,
+    scorePawns: 5.7,
+    evalLabel: '+5.7',
+    whiteAdvantagePct: centipawnsToWhiteAdvantagePct(570, null),
+    mateIn: null,
+    isGameOver: false,
+    topLines: [],
+  };
+  const dropWinning = evalToWhiteWinPct(win65) - evalToWhiteWinPct(win57);
+  assert.equal(classifyWinPctLoss(dropWinning), 'good');
+
+  const mate8 = {...win65, mateIn: 8, whiteAdvantagePct: 100};
+  const mate9 = {...win65, mateIn: 9, whiteAdvantagePct: 100};
+  assert.equal(evalToWhiteWinPct(mate8) - evalToWhiteWinPct(mate9), 0);
+  assert.equal(classifyWinPctLoss(0), 'best');
+
+  const win90 = {
+    ...win65,
+    scorePawns: 9.0,
+    evalLabel: '+9.0',
+    whiteAdvantagePct: centipawnsToWhiteAdvantagePct(900, null),
+  };
+  const mate10 = {...win65, mateIn: 10, whiteAdvantagePct: 100};
+  assert.equal(
+    classifyWinPctLoss(evalToWhiteWinPct(mate10) - evalToWhiteWinPct(win90)),
+    'good'
+  );
+
+  assert.equal(computeAccuracyFromWinPctLosses([0, 0, 0]), 100);
+});
+
+test('buildFullGameReportFromEvaluations skips missing evaluations and uses Win% loss', () => {
+  const makeEval = (cp: number, bestSan?: string) => ({
+    valid: true,
+    turn: 'w' as const,
+    scorePawns: Math.round(cp / 10) / 10,
+    evalLabel: `${cp}`,
+    whiteAdvantagePct: centipawnsToWhiteAdvantagePct(cp, null),
+    mateIn: null,
+    isGameOver: false,
+    topLines: bestSan
+      ? [{san: bestSan, from: 'e2', to: 'e4', evalLabel: '+0.3', scorePawns: 0.3, pvSan: [bestSan]}]
+      : [],
+  });
+
+  const report = buildFullGameReportFromEvaluations(
+    [
+      {
+        ply: 1,
+        fenBefore: STANDARD_INITIAL_FEN,
+        fenAfter: 'fen1',
+        san: 'Qd3',
+        color: 'w',
+        evalBefore: makeEval(650, 'Qf5'),
+        evalAfter: makeEval(570),
+        depthAfter: 14,
+      },
+      {
+        ply: 2,
+        fenBefore: 'fen1',
+        fenAfter: 'fen2',
+        san: 'Ke7',
+        color: 'b',
+        evalBefore: makeEval(570),
+        evalAfter: null, // missing eval from server
+        depthAfter: 0,
+      },
+    ],
+    2,
+    'server'
+  );
+
+  assert.equal(report.completedPlies, 1);
+  assert.equal(report.byPly[1]?.classification, 'good');
+  assert.equal(report.byPly[2], undefined);
 });

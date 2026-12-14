@@ -82,6 +82,16 @@ export interface FullGameAnalysisReport {
 export const SERVER_BUSY_QUEUE_THRESHOLD = 2;
 export const SERVER_BUSY_WAIT_SECONDS_THRESHOLD = 10;
 
+// Shared analysis targets kept consistent across live position view and full-game review.
+// Note: Current Oracle worker clamps /analyze-position movetimeMs to [40, 3000]
+// and /analyze-game movetimeMs to [50, 400] with hardcoded depth: 14, multiPv: 1.
+export const POSITION_ANALYSIS_DEPTH = 14;
+export const POSITION_SERVER_MOVETIME_MS = 2800;
+export const GAME_ANALYSIS_DEPTH = 12;
+export const GAME_ANALYSIS_SERVER_MOVETIME_MS = 400;
+export const POSITION_WASM_SAFETY_MS = 12000;
+export const GAME_WASM_SAFETY_MS = 10000;
+
 export function getConfiguredStockfishServerUrl(): string | null {
   const raw =
     typeof import.meta !== 'undefined' && import.meta.env
@@ -351,11 +361,67 @@ export function buildPositionEvaluationFromUciMap(
   }
 }
 
+export function cpToWinPct(scoreCpWhite: number): number {
+  const pct = 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * scoreCpWhite)) - 1);
+  return Math.max(0, Math.min(100, pct));
+}
+
+/**
+ * Recovers White-perspective centipawns without the 10-cp rounding applied to
+ * `scorePawns` by inverting `whiteAdvantagePct` (computed on the engine from
+ * raw unrounded centipawns using 0.48 * pawns) when not clamped to [4, 96].
+ */
 export function evalToWhiteCp(evalObj: PositionEvaluation): number {
   if (evalObj.mateIn !== null) {
-    return evalObj.mateIn > 0 ? 1500 : -1500;
+    const absMate = Math.max(1, Math.abs(evalObj.mateIn));
+    return (
+      (evalObj.mateIn > 0 ? 1 : -1) *
+      (10000 - Math.min(99, absMate) * 10)
+    );
+  }
+  const pct = evalObj.whiteAdvantagePct;
+  if (Number.isFinite(pct) && pct > 4 && pct < 96) {
+    const y = (pct - 50) / 50;
+    const pawns = Math.log((1 + y) / (1 - y)) / 0.48;
+    if (Number.isFinite(pawns)) {
+      return Math.round(pawns * 100);
+    }
   }
   return Math.round(evalObj.scorePawns * 100);
+}
+
+/**
+ * Converts a PositionEvaluation to White win probability (0..100).
+ * Uses exact mate probability (100 / 0) and Lichess-calibrated sigmoid over
+ * recovered unrounded centipawns so winning/losing margins (+6.5 -> +5.7,
+ * M8 -> M9, M10 -> +9.0) are not distorted into false inaccuracies/blunders.
+ */
+export function evalToWhiteWinPct(evalObj: PositionEvaluation): number {
+  if (evalObj.mateIn !== null) {
+    return evalObj.mateIn > 0 ? 100 : 0;
+  }
+  if (evalObj.isGameOver) {
+    return 50;
+  }
+  return cpToWinPct(evalToWhiteCp(evalObj));
+}
+
+export function classifyWinPctLoss(winPctLoss: number): MoveClassification {
+  if (winPctLoss <= 2.0) return 'best';
+  if (winPctLoss <= 5.5) return 'good';
+  if (winPctLoss <= 10.5) return 'inaccuracy';
+  if (winPctLoss <= 20.0) return 'mistake';
+  return 'blunder';
+}
+
+export function computeAccuracyFromWinPctLosses(losses: number[]): number {
+  if (losses.length === 0) return 100;
+  const sum = losses.reduce((acc, loss) => {
+    const clamped = Math.max(0, Math.min(100, loss));
+    const moveScore = 103.1668 * Math.exp(-0.04354 * clamped) - 3.1669;
+    return acc + Math.max(0, Math.min(100, moveScore));
+  }, 0);
+  return Math.max(0, Math.min(100, Math.round(sum / losses.length)));
 }
 
 export function classifyCpLoss(cpLoss: number): MoveClassification {
@@ -393,8 +459,8 @@ export function buildFullGameReportFromEvaluations(
     fenAfter: string;
     san: string;
     color: PieceColor;
-    evalBefore: PositionEvaluation;
-    evalAfter: PositionEvaluation;
+    evalBefore: PositionEvaluation | null;
+    evalAfter: PositionEvaluation | null;
     depthAfter: number;
   }>,
   totalPlies: number,
@@ -405,23 +471,37 @@ export function buildFullGameReportFromEvaluations(
     w: createEmptyClassificationCounts(),
     b: createEmptyClassificationCounts(),
   };
-  const losses = {
+  const winLosses = {
     w: [] as number[],
     b: [] as number[],
   };
 
   for (const item of entries) {
+    // Do not fabricate classifications from missing evaluations or heuristic fallbacks
+    if (!item.evalBefore || !item.evalAfter) {
+      continue;
+    }
+
     const beforeCp = evalToWhiteCp(item.evalBefore);
     const afterCp = evalToWhiteCp(item.evalAfter);
-    const rawLoss =
+    const rawCpLoss =
       item.color === 'w' ? beforeCp - afterCp : afterCp - beforeCp;
+
+    const beforeWinPct = evalToWhiteWinPct(item.evalBefore);
+    const afterWinPct = evalToWhiteWinPct(item.evalAfter);
+    const rawWinLoss =
+      item.color === 'w'
+        ? beforeWinPct - afterWinPct
+        : afterWinPct - beforeWinPct;
+
     const bestMoveSan = item.evalBefore.topLines[0]?.san;
-    const isBestPlayed = bestMoveSan === item.san;
-    const cpLoss = isBestPlayed ? 0 : Math.max(0, rawLoss);
-    const classification = isBestPlayed ? 'best' : classifyCpLoss(cpLoss);
+    const isBestPlayed = Boolean(bestMoveSan && bestMoveSan === item.san);
+    const cpLoss = isBestPlayed ? 0 : Math.max(0, rawCpLoss);
+    const winPctLoss = isBestPlayed ? 0 : Math.max(0, rawWinLoss);
+    const classification = isBestPlayed ? 'best' : classifyWinPctLoss(winPctLoss);
 
     counts[item.color][classification] += 1;
-    losses[item.color].push(cpLoss);
+    winLosses[item.color].push(winPctLoss);
 
     byPly[item.ply] = {
       ply: item.ply,
@@ -438,9 +518,9 @@ export function buildFullGameReportFromEvaluations(
 
   return {
     totalPlies,
-    completedPlies: entries.length,
-    whiteAccuracy: computeAccuracyFromCpLosses(losses.w),
-    blackAccuracy: computeAccuracyFromCpLosses(losses.b),
+    completedPlies: Object.keys(byPly).length,
+    whiteAccuracy: computeAccuracyFromWinPctLosses(winLosses.w),
+    blackAccuracy: computeAccuracyFromWinPctLosses(winLosses.b),
     counts,
     byPly,
     source,
@@ -462,6 +542,8 @@ class StockfishWasmManager {
   private readyTimeoutId: number | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private activeListener: ((line: string) => void) | null = null;
+  private waitForStopBestmove: Promise<void> | null = null;
+  private lastMultiPv: number | null = null;
 
   private clearReadyInitState(): void {
     if (this.readyTimeoutId !== null) {
@@ -469,6 +551,95 @@ class StockfishWasmManager {
       this.readyTimeoutId = null;
     }
     this.readyReject = null;
+  }
+
+  private waitForReadyOk(
+    worker: Worker,
+    timeoutMs = 5000,
+    signal?: AbortSignal
+  ): Promise<void> {
+    if (signal?.aborted) {
+      return Promise.reject(new DOMException('Aborted', 'AbortError'));
+    }
+
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+
+      const cleanup = () => {
+        if (this.activeListener === onLine) {
+          this.activeListener = null;
+        }
+        window.clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+      };
+
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new DOMException('Aborted', 'AbortError'));
+      };
+
+      const onLine = (line: string) => {
+        if (settled) return;
+        if (line === 'readyok') {
+          settled = true;
+          cleanup();
+          resolve();
+        }
+      };
+
+      const timer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve();
+      }, timeoutMs);
+
+      if (signal) {
+        signal.addEventListener('abort', onAbort, {once: true});
+      }
+      this.activeListener = onLine;
+      worker.postMessage('isready');
+    });
+  }
+
+  private stopAndDrain(worker: Worker): Promise<void> {
+    const drain = new Promise<void>((resolve) => {
+      let settled = false;
+
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (this.activeListener === onLine) {
+          this.activeListener = null;
+        }
+        window.clearTimeout(timer);
+        resolve();
+      };
+
+      const onLine = (line: string) => {
+        if (line.startsWith('bestmove')) {
+          finish();
+        }
+      };
+
+      const timer = window.setTimeout(finish, 1500);
+      this.activeListener = onLine;
+      try {
+        worker.postMessage('stop');
+      } catch {
+        finish();
+      }
+    });
+
+    this.waitForStopBestmove = drain;
+    void drain.finally(() => {
+      if (this.waitForStopBestmove === drain) {
+        this.waitForStopBestmove = null;
+      }
+    });
+    return drain;
   }
 
   private ensureWorkerReady(): Promise<void> {
@@ -507,6 +678,7 @@ class StockfishWasmManager {
           if (!uciOk) {
             if (line === 'uciok') {
               uciOk = true;
+              this.lastMultiPv = 3;
               worker.postMessage('setoption name MultiPV value 3');
               worker.postMessage('isready');
             }
@@ -533,6 +705,22 @@ class StockfishWasmManager {
     });
 
     return this.readyPromise;
+  }
+
+  public newGame(): Promise<void> {
+    const run = async (): Promise<void> => {
+      if (!this.worker || !this.readyPromise) return;
+      if (this.waitForStopBestmove) {
+        await this.waitForStopBestmove;
+      }
+      if (!this.worker) return;
+      this.worker.postMessage('ucinewgame');
+      await this.waitForReadyOk(this.worker, 5000);
+    };
+
+    const next = this.queue.then(run, run);
+    this.queue = next.catch(() => undefined);
+    return next;
   }
 
   public analyzeFen(
@@ -562,10 +750,33 @@ class StockfishWasmManager {
       }
 
       const worker = this.worker;
+      if (this.waitForStopBestmove) {
+        await this.waitForStopBestmove;
+      }
+      if (options.signal?.aborted || this.worker !== worker) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
       const sideToMove = chess.turn();
       const multiPv = Math.max(1, Math.min(3, options.multiPv ?? 3));
-      const movetimeMs = Math.max(40, Math.min(5000, options.movetimeMs ?? 1600));
-      const maxDepth = options.depth ?? 18;
+      const maxDepth = Math.max(6, Math.min(22, options.depth ?? POSITION_ANALYSIS_DEPTH));
+      const useMovetime =
+        typeof options.movetimeMs === 'number' &&
+        Number.isFinite(options.movetimeMs) &&
+        options.movetimeMs > 0;
+      const movetimeMs = useMovetime
+        ? Math.max(40, Math.min(15000, Math.floor(options.movetimeMs!)))
+        : null;
+      const safetyTimeoutMs = movetimeMs !== null ? movetimeMs + 2500 : POSITION_WASM_SAFETY_MS;
+
+      if (this.lastMultiPv !== multiPv) {
+        worker.postMessage(`setoption name MultiPV value ${multiPv}`);
+        this.lastMultiPv = multiPv;
+      }
+      await this.waitForReadyOk(worker, 5000, options.signal);
+      if (options.signal?.aborted || this.worker !== worker) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
 
       return await new Promise<EnginePositionResult>((resolve, reject) => {
         const linesByMultiPv = new Map<number, ParsedUciLine>();
@@ -573,7 +784,9 @@ class StockfishWasmManager {
         let settled = false;
 
         const cleanup = () => {
-          this.activeListener = null;
+          if (this.activeListener === onLine) {
+            this.activeListener = null;
+          }
           options.signal?.removeEventListener('abort', onAbort);
           window.clearTimeout(safetyTimer);
         };
@@ -598,28 +811,11 @@ class StockfishWasmManager {
           if (settled) return;
           settled = true;
           cleanup();
-          try {
-            worker.postMessage('stop');
-          } catch {
-            // ignore
-          }
+          void this.stopAndDrain(worker);
           reject(new DOMException('Aborted', 'AbortError'));
         };
 
-        const safetyTimer = window.setTimeout(() => {
-          try {
-            worker.postMessage('stop');
-          } catch {
-            // ignore
-          }
-          finishWithBest();
-        }, movetimeMs + 2500);
-
-        if (options.signal) {
-          options.signal.addEventListener('abort', onAbort, {once: true});
-        }
-
-        this.activeListener = (line: string) => {
+        const onLine = (line: string) => {
           if (settled) return;
           if (line.startsWith('info ')) {
             const parsed = parseUciInfoLine(line, sideToMove);
@@ -651,9 +847,34 @@ class StockfishWasmManager {
           }
         };
 
-        worker.postMessage(`setoption name MultiPV value ${multiPv}`);
+        const safetyTimer = window.setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          void this.stopAndDrain(worker);
+          const built = buildPositionEvaluationFromUciMap(fen, linesByMultiPv);
+          if (built) {
+            resolve({
+              evaluation: built.evaluation,
+              depth: Math.max(bestDepth, built.depth),
+              source: 'wasm',
+            });
+          } else {
+            reject(new Error('Stockfish не вернул оценку позиции.'));
+          }
+        }, safetyTimeoutMs);
+
+        if (options.signal) {
+          options.signal.addEventListener('abort', onAbort, {once: true});
+        }
+
+        this.activeListener = onLine;
         worker.postMessage(`position fen ${chess.fen()}`);
-        worker.postMessage(`go movetime ${movetimeMs} depth ${maxDepth}`);
+        worker.postMessage(
+          movetimeMs !== null
+            ? `go movetime ${movetimeMs} depth ${maxDepth}`
+            : `go depth ${maxDepth}`
+        );
       });
     };
 
@@ -670,6 +891,8 @@ class StockfishWasmManager {
       this.worker = null;
     }
     this.activeListener = null;
+    this.waitForStopBestmove = null;
+    this.lastMultiPv = null;
     this.readyPromise = null;
     pendingReject?.(new DOMException('Aborted', 'AbortError'));
   }
@@ -751,7 +974,13 @@ export type RemotePositionResult =
 export async function analyzePositionOnServer(
   serverUrl: string,
   fen: string,
-  options: {movetimeMs?: number; depth?: number; multiPv?: number; signal?: AbortSignal} = {}
+  options: {
+    movetimeMs?: number;
+    depth?: number;
+    multiPv?: number;
+    fixedDepth?: boolean;
+    signal?: AbortSignal;
+  } = {}
 ): Promise<RemotePositionResult> {
   try {
     const res = await fetch(`${serverUrl}/analyze-position`, {
@@ -759,9 +988,10 @@ export async function analyzePositionOnServer(
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
         fen,
-        movetimeMs: options.movetimeMs ?? 450,
-        depth: options.depth ?? 16,
+        movetimeMs: options.movetimeMs ?? POSITION_SERVER_MOVETIME_MS,
+        depth: options.depth ?? POSITION_ANALYSIS_DEPTH,
         multiPv: options.multiPv ?? 3,
+        fixedDepth: options.fixedDepth === true,
       }),
       signal: options.signal,
     });
@@ -833,6 +1063,8 @@ export async function analyzeGameWithRemoteStream(
     }) => void;
     signal?: AbortSignal;
     movetimeMs?: number;
+    depth?: number;
+    fixedDepth?: boolean;
   }
 ): Promise<
   | {ok: true}
@@ -850,7 +1082,9 @@ export async function analyzeGameWithRemoteStream(
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
         fens,
-        movetimeMs: callbacks.movetimeMs ?? 110,
+        movetimeMs: callbacks.movetimeMs ?? GAME_ANALYSIS_SERVER_MOVETIME_MS,
+        depth: callbacks.depth ?? GAME_ANALYSIS_DEPTH,
+        fixedDepth: callbacks.fixedDepth === true,
       }),
       signal: callbacks.signal,
     });

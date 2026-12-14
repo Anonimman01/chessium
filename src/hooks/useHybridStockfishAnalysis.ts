@@ -4,7 +4,11 @@ import {
   EnginePositionResult,
   EngineSourceMode,
   FullGameAnalysisReport,
+  GAME_ANALYSIS_DEPTH,
+  GAME_ANALYSIS_SERVER_MOVETIME_MS,
   MoveRecord,
+  POSITION_ANALYSIS_DEPTH,
+  POSITION_SERVER_MOVETIME_MS,
   PositionEvaluation,
   analyzeGameWithRemoteStream,
   analyzePositionOnServer,
@@ -15,6 +19,14 @@ import {
   isAbortError,
   stockfishWasm,
 } from '../chess';
+
+function buildCacheKey(
+  fen: string,
+  source: 'server' | 'wasm',
+  multiPv: number
+): string {
+  return `${fen}|src=${source}|pv=${multiPv}`;
+}
 
 export interface ServerQueuePrompt {
   queueLength: number;
@@ -103,17 +115,70 @@ export function useHybridStockfishAnalysis(
     setQueuePrompt(null);
   }, [gameIdentityKey]);
 
-  const cacheFenResult = useCallback((fen: string, result: EnginePositionResult) => {
-    const cache = fenCacheRef.current;
-    if (cache.size >= 300) {
-      const oldestKey = cache.keys().next().value;
-      if (oldestKey) cache.delete(oldestKey);
-    }
-    cache.set(fen, result);
-  }, []);
+  const cacheFenResult = useCallback(
+    (fen: string, multiPv: number, result: EnginePositionResult) => {
+      if (result.source !== 'server' && result.source !== 'wasm') return;
+      const cache = fenCacheRef.current;
+      const key = buildCacheKey(fen, result.source, multiPv);
+      const existing = cache.get(key);
+      // Never overwrite a deeper evaluation with a shallower one
+      if (existing && existing.depth > result.depth) {
+        return;
+      }
+      if (!existing && cache.size >= 600) {
+        const oldestKey = cache.keys().next().value;
+        if (oldestKey) cache.delete(oldestKey);
+      }
+      cache.set(key, result);
+    },
+    []
+  );
 
-  // Evaluate current board position automatically
+  const getCachedPositionResult = useCallback(
+    (
+      fen: string,
+      multiPv: number,
+      mode: EngineSourceMode,
+      preferredSource?: 'server' | 'wasm' | null
+    ): EnginePositionResult | null => {
+      const cache = fenCacheRef.current;
+      if (mode === 'wasm' || mode === 'server') {
+        return cache.get(buildCacheKey(fen, mode, multiPv)) ?? null;
+      }
+      const serverHit = cache.get(buildCacheKey(fen, 'server', multiPv));
+      const wasmHit = cache.get(buildCacheKey(fen, 'wasm', multiPv));
+      if (preferredSource === 'server' && serverHit) return serverHit;
+      if (preferredSource === 'wasm' && wasmHit) return wasmHit;
+      if (serverHit && wasmHit) {
+        return serverHit.depth >= wasmHit.depth ? serverHit : wasmHit;
+      }
+      return serverHit ?? wasmHit ?? null;
+    },
+    []
+  );
+
+  const reportMatchForTarget = useMemo(() => {
+    if (!gameReport) return null;
+    for (const entry of Object.values(gameReport.byPly)) {
+      if (entry.fen === targetFen && entry.depth > 0) {
+        return {
+          evaluation: entry.evaluation,
+          depth: entry.depth,
+          source: gameReport.source,
+        };
+      }
+    }
+    return null;
+  }, [gameReport, targetFen]);
+
+  // Evaluate current board position automatically (paused while full-game review runs)
   useEffect(() => {
+    if (gameAnalysisProgress.running) {
+      posAbortRef.current?.abort();
+      setIsEvaluatingPosition(false);
+      return;
+    }
+
     if (!fallbackEvaluation.valid || fallbackEvaluation.isGameOver) {
       posAbortRef.current?.abort();
       setIsEvaluatingPosition(false);
@@ -121,18 +186,36 @@ export function useHybridStockfishAnalysis(
       return;
     }
 
-    const cached = fenCacheRef.current.get(targetFen);
-    if (
-      cached &&
-      (engineMode === 'auto' ||
-        (engineMode === 'wasm' && cached.source === 'wasm') ||
-        (engineMode === 'server' && cached.source === 'server'))
-    ) {
+    const cached = getCachedPositionResult(
+      targetFen,
+      3,
+      engineMode,
+      gameReport?.source ?? null
+    );
+    if (cached && cached.depth >= POSITION_ANALYSIS_DEPTH) {
       setLiveEval({
         fen: targetFen,
         evaluation: cached.evaluation,
         depth: cached.depth,
         source: cached.source,
+      });
+      setIsEvaluatingPosition(false);
+      return;
+    }
+
+    // If a full-game report already analyzed this exact position at decent depth
+    // and we are not forced onto another backend, keep that stable result instead
+    // of spawning a competing live search with jumping depth.
+    if (
+      engineMode === 'auto' &&
+      reportMatchForTarget &&
+      reportMatchForTarget.depth >= GAME_ANALYSIS_DEPTH
+    ) {
+      setLiveEval({
+        fen: targetFen,
+        evaluation: reportMatchForTarget.evaluation,
+        depth: reportMatchForTarget.depth,
+        source: reportMatchForTarget.source,
       });
       setIsEvaluatingPosition(false);
       return;
@@ -148,9 +231,9 @@ export function useHybridStockfishAnalysis(
 
     const runWasmEvaluation = async () => {
       try {
+        // Fixed depth search (no short movetime cut-off) for stable, repeatable results
         const res = await stockfishWasm.analyzeFen(targetFen, {
-          movetimeMs: 1600,
-          depth: 18,
+          depth: POSITION_ANALYSIS_DEPTH,
           multiPv: 3,
           signal: controller.signal,
           onUpdate: (partial) => {
@@ -164,7 +247,7 @@ export function useHybridStockfishAnalysis(
           },
         });
         if (cancelled || controller.signal.aborted) return;
-        cacheFenResult(targetFen, res);
+        cacheFenResult(targetFen, 3, res);
         setLiveEval({
           fen: targetFen,
           evaluation: res.evaluation,
@@ -203,15 +286,16 @@ export function useHybridStockfishAnalysis(
 
           if (status.online) {
             const remoteRes = await analyzePositionOnServer(serverUrl, targetFen, {
-              movetimeMs: 450,
-              depth: 16,
+              movetimeMs: POSITION_SERVER_MOVETIME_MS,
+              depth: POSITION_ANALYSIS_DEPTH,
               multiPv: 3,
+              fixedDepth: true,
               signal: controller.signal,
             });
             if (cancelled || controller.signal.aborted) return;
 
             if (remoteRes.ok) {
-              cacheFenResult(targetFen, remoteRes.result);
+              cacheFenResult(targetFen, 3, remoteRes.result);
               setLiveEval({
                 fen: targetFen,
                 evaluation: remoteRes.result.evaluation,
@@ -260,7 +344,18 @@ export function useHybridStockfishAnalysis(
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [targetFen, fallbackEvaluation.valid, fallbackEvaluation.isGameOver, serverUrl, engineMode, cacheFenResult]);
+  }, [
+    targetFen,
+    fallbackEvaluation.valid,
+    fallbackEvaluation.isGameOver,
+    serverUrl,
+    engineMode,
+    gameAnalysisProgress.running,
+    gameReport?.source,
+    reportMatchForTarget,
+    cacheFenResult,
+    getCachedPositionResult,
+  ]);
 
   const runFullGameAnalysis = useCallback(
     async (
@@ -299,24 +394,23 @@ export function useHybridStockfishAnalysis(
           fenAfter: string;
           san: string;
           color: MoveRecord['color'];
-          evalBefore: PositionEvaluation;
-          evalAfter: PositionEvaluation;
+          evalBefore: PositionEvaluation | null;
+          evalAfter: PositionEvaluation | null;
           depthAfter: number;
         }> = [];
 
         for (let i = 0; i < moves.length; i += 1) {
-          const evalBefore = evaluations[i]?.evaluation ?? evaluatePosition(fens[i]);
+          const evalBeforeObj = evaluations[i];
           const evalAfterObj = evaluations[i + 1];
-          const evalAfter = evalAfterObj?.evaluation ?? evaluatePosition(fens[i + 1]);
           entries.push({
             ply: moves[i].ply,
             fenBefore: fens[i],
             fenAfter: fens[i + 1],
             san: moves[i].san,
             color: moves[i].color,
-            evalBefore,
-            evalAfter,
-            depthAfter: evalAfterObj?.depth ?? 12,
+            evalBefore: evalBeforeObj?.evaluation ?? null,
+            evalAfter: evalAfterObj?.evaluation ?? null,
+            depthAfter: evalAfterObj?.depth ?? 0,
           });
         }
 
@@ -343,20 +437,24 @@ export function useHybridStockfishAnalysis(
         });
 
         try {
+          // Reset engine hash table once per full-game analysis for repeatable depth
+          await stockfishWasm.newGame();
+          if (controller.signal.aborted) return;
+
           for (let i = 0; i < fens.length; i += 1) {
             if (controller.signal.aborted) return;
 
             const fen = fens[i];
-            const cached = fenCacheRef.current.get(fen);
-            if (cached && cached.source === 'wasm' && cached.depth >= 12) {
+            const cached = fenCacheRef.current.get(buildCacheKey(fen, 'wasm', 1));
+            if (cached && cached.depth >= GAME_ANALYSIS_DEPTH) {
               evaluations[i] = {
                 evaluation: cached.evaluation,
                 depth: cached.depth,
               };
             } else {
+              // Fixed depth (no movetime cut-off) so every ply is evaluated evenly
               const res = await stockfishWasm.analyzeFen(fen, {
-                movetimeMs: 120,
-                depth: 14,
+                depth: GAME_ANALYSIS_DEPTH,
                 multiPv: 1,
                 signal: controller.signal,
               });
@@ -365,7 +463,7 @@ export function useHybridStockfishAnalysis(
                 evaluation: res.evaluation,
                 depth: res.depth,
               };
-              cacheFenResult(fen, res);
+              cacheFenResult(fen, 1, res);
             }
 
             setGameAnalysisProgress({
@@ -425,7 +523,10 @@ export function useHybridStockfishAnalysis(
 
           const streamRes = await analyzeGameWithRemoteStream(serverUrl, fens, {
             signal: controller.signal,
-            movetimeMs: 110,
+            // fixedDepth: true is used by updated Oracle worker; movetimeMs: 400 stays as safe fallback for old worker
+            movetimeMs: GAME_ANALYSIS_SERVER_MOVETIME_MS,
+            depth: GAME_ANALYSIS_DEPTH,
+            fixedDepth: true,
             onQueueStatus: (q) => {
               if (q.overloaded) {
                 setQueuePrompt({
@@ -444,7 +545,7 @@ export function useHybridStockfishAnalysis(
               };
               const fen = fens[item.index];
               if (fen) {
-                cacheFenResult(fen, {
+                cacheFenResult(fen, 1, {
                   evaluation: item.evaluation,
                   depth: item.depth,
                   source: 'server',
