@@ -24,3 +24,4 @@ export * from './tournamentLogic';
 export * from './tournamentStorage';
 export * from './settingsTypes';
 export * from './settingsStorage';
+export * from './recentGames';

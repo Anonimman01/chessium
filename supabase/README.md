@@ -21,6 +21,14 @@ Apply migrations sequentially via `supabase db push` or the Supabase Dashboard S
 
 1. `supabase/migrations/202612130001_phase2a_profiles_and_avatars.sql` (Phase 2A)
 2. `supabase/migrations/202612130002_phase2b_sync_tables_and_rls.sql` (Phase 2B)
+3. `supabase/migrations/202612130003_stage7_security_hardening.sql`
+4. `supabase/migrations/202612130004_puzzle_draft_and_reset_guard.sql`
+5. `supabase/migrations/202612130005_admin_crm_puzzles_tournaments.sql`
+6. `supabase/migrations/202612130006_online_ratings_and_leaderboard.sql`
+7. `supabase/migrations/202612130007_devteam_updates.sql`
+8. `supabase/migrations/202612130008_devteam_admin_strict.sql`
+9. `supabase/migrations/202612140001_supabase_linter_fixes.sql` (Database Linter performance & security fixes)
+10. `supabase/migrations/202612140002_recent_played_games_5d.sql` (5-day recent played game replays & RLS)
 
 ### Phase 2A (`202612130001_phase2a_profiles_and_avatars.sql`)
 1. **`public.profiles` table** (1:1 with `auth.users.id ON DELETE CASCADE`):

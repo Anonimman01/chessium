@@ -7,29 +7,33 @@ import {
   UserPlus,
   UserRoundX,
 } from 'lucide-react';
-import {Link} from 'react-router-dom';
+import {Link, useNavigate} from 'react-router-dom';
 import {
+  AnalysisSessionState,
   PUZZLE_STATS_STORAGE_KEY,
   PlayerProfile,
   ProfileStatsScope,
   PuzzleStats,
   RatingStoreState,
+  RecentPlayedGameRecord,
   applyPuzzleAttemptDraftToStats,
   buildProfileRatingOverview,
+  buildProfileRecentGameItems,
   buildProfileStatsSummary,
   createEmptyPuzzleStats,
   createEmptyRatingStore,
   getRatingStorageKey,
-  getRecentRatedGames,
   loadGuestPuzzleDraft,
   loadPuzzleStats,
   loadRatingStore,
+  saveLastAnalysisSession,
 } from '../chess';
 import {PageHeader} from '../components/layout';
 import {
   EditProfileDialog,
   type EditProfileSaveResult,
   ProfileAchievements,
+  ProfileGameViewerModal,
   ProfileHeader,
   ProfileRatingSection,
   ProfileRecentGames,
@@ -56,6 +60,13 @@ import {
   flushPendingRatedGames,
   loadCloudRatingCache,
 } from '../lib/supabase/ratingService';
+import {
+  CHESSIUM_RECENT_GAMES_UPDATED_EVENT,
+  CLOUD_RECENT_GAMES_CACHE_KEY,
+  fetchCloudRecentPlayedGames,
+  flushPendingRecentGames,
+  loadCloudRecentGamesCache,
+} from '../lib/supabase/recentGamesService';
 
 export const ProfilePage: React.FC = () => {
   const {
@@ -82,6 +93,7 @@ export const ProfilePage: React.FC = () => {
     return 'guest';
   }, [authStatus, isAuthenticated, cloudUserId]);
 
+  const navigate = useNavigate();
   const [ratingStore, setRatingStore] = useState<RatingStoreState>(() => {
     if (isCloudUserReady && cloudUserId) {
       return loadCloudRatingCache(cloudUserId) ?? createEmptyRatingStore();
@@ -90,6 +102,12 @@ export const ProfilePage: React.FC = () => {
       ? loadRatingStore(undefined, ratingScopeKey)
       : createEmptyRatingStore();
   });
+  const [recentReplays, setRecentReplays] = useState<RecentPlayedGameRecord[]>(() =>
+    cloudUserId && isAuthenticated ? loadCloudRecentGamesCache(cloudUserId) : []
+  );
+  const [selectedReplay, setSelectedReplay] = useState<RecentPlayedGameRecord | null>(
+    null
+  );
   const [puzzleStats, setPuzzleStats] = useState<PuzzleStats>(() => {
     if (authStatus === 'unauthenticated') {
       return applyPuzzleAttemptDraftToStats(
@@ -196,11 +214,51 @@ export const ProfilePage: React.FC = () => {
   }, [isCloudUserReady, cloudUserId, ratingScopeKey]);
 
   useEffect(() => {
+    if (!isAuthenticated || !cloudUserId) {
+      setRecentReplays([]);
+      setSelectedReplay(null);
+      return;
+    }
+
+    let cancelled = false;
+    setRecentReplays(loadCloudRecentGamesCache(cloudUserId));
+
+    const client = isConfigured ? supabase : null;
+    if (client) {
+      const loadReplays = async () => {
+        await flushPendingRecentGames(client, cloudUserId);
+        const res = await fetchCloudRecentPlayedGames(client, cloudUserId);
+        if (!cancelled && res.ok) {
+          setRecentReplays(res.games);
+        }
+      };
+      void loadReplays();
+    }
+
+    const handleReplaysUpdated = () => {
+      setRecentReplays(loadCloudRecentGamesCache(cloudUserId));
+    };
+    window.addEventListener(CHESSIUM_RECENT_GAMES_UPDATED_EVENT, handleReplaysUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(
+        CHESSIUM_RECENT_GAMES_UPDATED_EVENT,
+        handleReplaysUpdated
+      );
+    };
+  }, [isAuthenticated, isConfigured, cloudUserId]);
+
+  useEffect(() => {
     const expectedRatingKey = ratingScopeKey
       ? getRatingStorageKey(ratingScopeKey)
       : null;
 
     const handleStorage = (e: StorageEvent) => {
+      if (isAuthenticated && cloudUserId) {
+        if (e.key === CLOUD_RECENT_GAMES_CACHE_KEY || e.key === null) {
+          setRecentReplays(loadCloudRecentGamesCache(cloudUserId));
+        }
+      }
       if (isCloudUserReady && cloudUserId) {
         if (e.key === CLOUD_RATINGS_CACHE_KEY || e.key === null) {
           const nextCached = loadCloudRatingCache(cloudUserId);
@@ -230,7 +288,7 @@ export const ProfilePage: React.FC = () => {
 
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [puzzleScopeKey, ratingScopeKey, isCloudUserReady, cloudUserId]);
+  }, [puzzleScopeKey, ratingScopeKey, isAuthenticated, isCloudUserReady, cloudUserId]);
 
   useEffect(() => {
     if (!saveNotice) return;
@@ -262,8 +320,18 @@ export const ProfilePage: React.FC = () => {
   );
 
   const recentGames = useMemo(
-    () => getRecentRatedGames(ratingStore, 10),
-    [ratingStore]
+    () => buildProfileRecentGameItems(ratingStore, recentReplays, 15),
+    [ratingStore, recentReplays]
+  );
+
+  const handleOpenReplayInAnalysis = useCallback(
+    (session: AnalysisSessionState) => {
+      const scopeKey = cloudUserId ? `user:${cloudUserId}` : 'guest';
+      saveLastAnalysisSession(session, scopeKey);
+      setSelectedReplay(null);
+      navigate('/analysis?source=last');
+    },
+    [cloudUserId, navigate]
   );
 
   const handleSaveProfile = async (
@@ -360,9 +428,18 @@ export const ProfilePage: React.FC = () => {
           />
 
           <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.9fr)] gap-3 sm:gap-4 items-start">
-            <ProfileRecentGames games={recentGames} />
+            <ProfileRecentGames
+              games={recentGames}
+              onViewGame={(record) => setSelectedReplay(record)}
+            />
             <ProfileAchievements />
           </div>
+
+          <ProfileGameViewerModal
+            game={selectedReplay}
+            onClose={() => setSelectedReplay(null)}
+            onOpenInAnalysis={handleOpenReplayInAnalysis}
+          />
 
           <EditProfileDialog
             open={editOpen}

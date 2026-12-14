@@ -7,6 +7,7 @@ import {
   RatingPool,
   RatingStoreState,
   STANDARD_INITIAL_FEN,
+  buildRecentPlayedGameRecord,
   computeLiveClock,
   createEmptyRatingStore,
   isTerminalStatus,
@@ -26,6 +27,10 @@ import {
   recordOnlineRatedGame,
   resolveRatingPoolFromTimeControl,
 } from '../lib/supabase/ratingService';
+import {
+  flushPendingRecentGames,
+  saveRecentPlayedGame,
+} from '../lib/supabase/recentGamesService';
 import {playChessSound} from '../utils/chessAudio';
 import {useChessiumSettings} from './useChessiumSettings';
 import {PreferredColor} from './useLocalChessGame';
@@ -210,6 +215,7 @@ export function useOnlineChessGame(
   const roomIdRef = useRef<string | null>(null);
   const soundEnabledRef = useRef(soundEnabled);
   const recordedGameKeysRef = useRef<Set<string>>(new Set());
+  const recordedReplayKeysRef = useRef<Set<string>>(new Set());
   const mountedRef = useRef(true);
   const lastAutoJoinKeyRef = useRef<string | null>(null);
 
@@ -243,7 +249,10 @@ export function useOnlineChessGame(
     }
 
     const syncCloudRatings = async () => {
-      await flushPendingRatedGames(client, user.id);
+      await Promise.all([
+        flushPendingRatedGames(client, user.id),
+        flushPendingRecentGames(client, user.id),
+      ]);
       const res = await fetchCloudRatingState(client, user.id);
       if (!cancelled && res.ok) {
         setCloudRatingStore(res.state);
@@ -891,6 +900,27 @@ export function useOnlineChessGame(
       return;
     }
 
+    const uniqueGameId = `${game.id}:${game.createdAt}`;
+    const finishedAtIso = new Date().toISOString();
+
+    if (
+      authStatus === 'authenticated' &&
+      user &&
+      myColor &&
+      game.moves.length >= 1 &&
+      !recordedReplayKeysRef.current.has(uniqueGameId)
+    ) {
+      const replayRecord = buildRecentPlayedGameRecord(game, myColor, finishedAtIso);
+      if (replayRecord) {
+        recordedReplayKeysRef.current.add(uniqueGameId);
+        void saveRecentPlayedGame(
+          isConfigured ? supabase : null,
+          user.id,
+          replayRecord
+        );
+      }
+    }
+
     const pool = resolveRatingPoolFromTimeControl(game.timeControl);
 
     if (!isConfigured || !supabase) {
@@ -933,7 +963,6 @@ export function useOnlineChessGame(
       return;
     }
 
-    const uniqueGameId = `${game.id}:${game.createdAt}`;
     if (recordedGameKeysRef.current.has(uniqueGameId)) {
       return;
     }
