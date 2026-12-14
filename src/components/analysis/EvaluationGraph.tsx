@@ -1,4 +1,4 @@
-import React, {useMemo} from 'react';
+import React, {useId, useMemo} from 'react';
 import {FullGameAnalysisReport} from '../../chess';
 import {MOVE_CLASSIFICATION_META} from './moveClassificationMeta';
 
@@ -16,6 +16,8 @@ export const EvaluationGraph: React.FC<EvaluationGraphProps> = ({
   currentPly,
   onSelectPly,
 }) => {
+  const gradientId = useId();
+
   const points = useMemo(() => {
     const entries: Array<{
       ply: number;
@@ -27,7 +29,7 @@ export const EvaluationGraph: React.FC<EvaluationGraphProps> = ({
 
     const total = Math.max(1, report.totalPlies);
 
-    // Start anchor at ply 0 (50% equality unless ply 1 gives a better hint)
+    // Start anchor at ply 0 (50% equality)
     entries.push({
       ply: 0,
       pct: 50,
@@ -94,81 +96,101 @@ export const EvaluationGraph: React.FC<EvaluationGraphProps> = ({
   };
 
   return (
-    <div className="rounded-control bg-[#101216] border border-border-subtle overflow-hidden">
-      <svg
-        viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
-        preserveAspectRatio="none"
-        role="img"
-        aria-label="График оценки партии"
-        onClick={handleClick}
-        className="w-full h-[64px] block cursor-pointer select-none"
+    <div className="rounded-[10px] bg-[#161920] border border-border-subtle overflow-hidden flex items-stretch h-[64px]">
+      {/* Y-axis scale labels */}
+      <div
+        aria-hidden="true"
+        className="w-[28px] shrink-0 flex flex-col justify-between items-end pr-1.5 py-1.5 text-[9.5px] font-mono leading-none text-text-muted/85 select-none tabular-nums bg-[#12141a] border-r border-border-divider/70"
       >
-        {/* Black territory background */}
-        <rect x={0} y={0} width={SVG_WIDTH} height={SVG_HEIGHT} fill="#1d2027" />
+        <span>+10</span>
+        <span>0</span>
+        <span>-10</span>
+      </div>
 
-        {/* White advantage area */}
-        <path d={whiteAreaPath} fill="#e8eaee" fillOpacity={0.9} />
+      <div className="relative flex-1 min-w-0">
+        <svg
+          viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
+          preserveAspectRatio="none"
+          role="img"
+          aria-label="График оценки партии"
+          onClick={handleClick}
+          className="w-full h-full block cursor-pointer select-none"
+        >
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#f1f3f6" stopOpacity={0.95} />
+              <stop offset="55%" stopColor="#cdd3dc" stopOpacity={0.86} />
+              <stop offset="100%" stopColor="#8f98a6" stopOpacity={0.78} />
+            </linearGradient>
+          </defs>
 
-        {/* Equality midline */}
-        <line
-          x1={0}
-          y1={SVG_HEIGHT / 2}
-          x2={SVG_WIDTH}
-          y2={SVG_HEIGHT / 2}
-          stroke="#6b7280"
-          strokeWidth={1}
-          strokeDasharray="3 3"
-          opacity={0.55}
-        />
+          {/* Dark territory background */}
+          <rect x={0} y={0} width={SVG_WIDTH} height={SVG_HEIGHT} fill="#1d2028" />
 
-        {/* Evaluation contour */}
-        <path
-          d={linePath}
-          fill="none"
-          stroke="#9ca3af"
-          strokeWidth={1.25}
-          strokeLinejoin="round"
-        />
+          {/* White advantage area with subtle vertical gradient */}
+          <path d={whiteAreaPath} fill={`url(#${gradientId})`} />
 
-        {/* Active ply indicator line */}
-        {activePoint && (
+          {/* Equality midline */}
           <line
-            x1={activePoint.x}
-            y1={0}
-            x2={activePoint.x}
-            y2={SVG_HEIGHT}
-            stroke="#66B85A"
-            strokeWidth={2}
+            x1={0}
+            y1={SVG_HEIGHT / 2}
+            x2={SVG_WIDTH}
+            y2={SVG_HEIGHT / 2}
+            stroke="#59606d"
+            strokeWidth={0.9}
+            opacity={0.5}
           />
-        )}
 
-        {/* Notable move markers (inaccuracies / mistakes / blunders) */}
-        {points.map((pt) =>
-          pt.dotColor ? (
-            <circle
-              key={pt.ply}
-              cx={pt.x}
-              cy={pt.y}
-              r={pt.ply === currentPly ? 4 : 2.6}
-              fill={pt.dotColor}
-              stroke="#0c0d10"
-              strokeWidth={1}
+          {/* Smooth evaluation contour */}
+          <path
+            d={linePath}
+            fill="none"
+            stroke="#ffffff"
+            strokeOpacity={0.55}
+            strokeWidth={1.1}
+            strokeLinejoin="round"
+          />
+
+          {/* Active ply green playhead line */}
+          {activePoint && (
+            <line
+              x1={activePoint.x}
+              y1={0}
+              x2={activePoint.x}
+              y2={SVG_HEIGHT}
+              stroke="#66B85A"
+              strokeWidth={2}
             />
-          ) : null
-        )}
+          )}
 
-        {/* Active ply dot */}
-        {activePoint && (
-          <circle
-            cx={activePoint.x}
-            cy={activePoint.y}
-            r={3.5}
-            fill="#66B85A"
-            stroke="#0c0d10"
-            strokeWidth={1.25}
-          />
-        )}
-      </svg>
+          {/* Notable move dots (inaccuracies / mistakes / blunders) */}
+          {points.map((pt) =>
+            pt.dotColor ? (
+              <circle
+                key={pt.ply}
+                cx={pt.x}
+                cy={pt.y}
+                r={pt.ply === currentPly ? 4.2 : 2.8}
+                fill={pt.dotColor}
+                stroke="#0c0d10"
+                strokeWidth={1}
+              />
+            ) : null
+          )}
+
+          {/* Active ply dot */}
+          {activePoint && (
+            <circle
+              cx={activePoint.x}
+              cy={activePoint.y}
+              r={3.8}
+              fill="#66B85A"
+              stroke="#0c0d10"
+              strokeWidth={1.25}
+            />
+          )}
+        </svg>
+      </div>
     </div>
   );
 };

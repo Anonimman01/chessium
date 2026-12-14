@@ -10,3 +10,5 @@ export * from './AnalysisSavedPanel';
 export * from './moveClassificationMeta';
 export * from './EvaluationGraph';
 export * from './MoveReviewCard';
+export * from './GameAnalysisProgressView';
+export * from './GameComparisonPanel';

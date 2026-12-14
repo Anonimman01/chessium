@@ -1,22 +1,26 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   ArrowUpDown,
   BarChart2,
   Bookmark,
   Check,
   ChevronLeft,
   ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
   Cpu,
   Download,
   FileText,
   Info,
+  Pause,
+  Play,
   RotateCcw,
   Settings,
   ShieldAlert,
+  SkipBack,
+  SkipForward,
   SlidersHorizontal,
+  Star,
   Trophy,
   Upload,
   X,
@@ -74,6 +78,8 @@ import {
   AnalysisSetupPanel,
   EvaluationBar,
   EvaluationGraph,
+  GameAnalysisProgressView,
+  GameComparisonPanel,
   MOVE_CLASSIFICATION_META,
   MoveReviewCard,
   PgnImportModal,
@@ -87,6 +93,7 @@ import {
   ChessBoardMoveBadge,
   ChessMovePayload,
 } from '../components/chess';
+import {ChessiumLogoIcon} from '../components/Icons';
 import {Button, Tabs} from '../components/ui';
 import {useAuth} from '../contexts/AuthContext';
 import {useChessiumSettings, useHybridStockfishAnalysis} from '../hooks';
@@ -327,6 +334,7 @@ export const AnalysisPage: React.FC = () => {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [justExported, setJustExported] = useState(false);
+  const [isAutoPlaying, setIsAutoPlaying] = useState(false);
   const savedTimerRef = useRef<number | null>(null);
   const exportedTimerRef = useRef<number | null>(null);
 
@@ -392,6 +400,38 @@ export const AnalysisPage: React.FC = () => {
     cancelGameAnalysis,
     switchToFasterWasm,
   } = useHybridStockfishAnalysis(targetEvalFen, gameIdentityKey);
+
+  const [showComparisonView, setShowComparisonView] = useState(false);
+  const wasAnalyzingRef = useRef(false);
+  const canceledAnalysisRef = useRef(false);
+
+  const handleStartGameAnalysis = useCallback(() => {
+    if (session.moves.length === 0) return;
+    setIsAutoPlaying(false);
+    setShowComparisonView(false);
+    canceledAnalysisRef.current = false;
+    void runFullGameAnalysis(session.initialFen, session.moves);
+  }, [session.initialFen, session.moves, runFullGameAnalysis]);
+
+  const handleCancelGameAnalysis = useCallback(() => {
+    canceledAnalysisRef.current = true;
+    cancelGameAnalysis();
+  }, [cancelGameAnalysis]);
+
+  useEffect(() => {
+    const prevRunning = wasAnalyzingRef.current;
+    wasAnalyzingRef.current = gameAnalysisProgress.running;
+    if (prevRunning && !gameAnalysisProgress.running) {
+      if (!canceledAnalysisRef.current && gameReport) {
+        setShowComparisonView(true);
+      }
+      canceledAnalysisRef.current = false;
+    }
+  }, [gameAnalysisProgress.running, gameReport]);
+
+  useEffect(() => {
+    setShowComparisonView(false);
+  }, [gameIdentityKey]);
 
   const currentMoveAnalysis =
     !activeVariation && session.currentPly > 0 && gameReport
@@ -463,6 +503,27 @@ export const AnalysisPage: React.FC = () => {
     }
   }, [currentMoveAnalysis, session.currentPly, session.initialFen, session.moves]);
 
+  const handleBestAction = useCallback(() => {
+    setIsAutoPlaying(false);
+    const hasBetter =
+      Boolean(currentMoveAnalysis) &&
+      currentMoveAnalysis!.classification !== 'best' &&
+      Boolean(currentMoveAnalysis!.bestMoveSan) &&
+      currentMoveAnalysis!.bestMoveSan !== currentMoveAnalysis!.san;
+    if (hasBetter) {
+      handlePreviewBestMove();
+      return;
+    }
+    const topLine = evaluation.topLines[0];
+    if (topLine) {
+      setPreviewBestArrow({
+        fen: activeFen,
+        from: topLine.from,
+        to: topLine.to,
+      });
+    }
+  }, [currentMoveAnalysis, handlePreviewBestMove, evaluation.topLines, activeFen]);
+
   const activeOpening = useMemo(() => {
     if (activeVariation) {
       const combined = [
@@ -493,6 +554,7 @@ export const AnalysisPage: React.FC = () => {
       if (!action) return;
 
       e.preventDefault();
+      setIsAutoPlaying(false);
       setSession((prev) => {
         switch (action.type) {
           case 'first':
@@ -718,6 +780,8 @@ export const AnalysisPage: React.FC = () => {
   }, [session, activeOpening, isAuthenticated, user, activeSavedId, savedAnalyses]);
 
   const handleResetWorkspace = useCallback(() => {
+    setIsAutoPlaying(false);
+    setShowComparisonView(false);
     setSession(createEmptyAnalysisState());
     setActiveSavedId(null);
     setOrientation('w');
@@ -727,6 +791,25 @@ export const AnalysisPage: React.FC = () => {
   const canStepForward = activeVariation
     ? activeVariation.currentPly < activeVariation.moves.length
     : session.currentPly < session.moves.length;
+
+  useEffect(() => {
+    if (!isAutoPlaying) return;
+    if (panelView !== 'workspace' || !canStepForward) {
+      setIsAutoPlaying(false);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setSession((prev) => stepAnalysisPly(prev, 1));
+    }, 1150);
+    return () => window.clearInterval(timer);
+  }, [isAutoPlaying, panelView, canStepForward]);
+
+  const canShowBestAction =
+    (Boolean(currentMoveAnalysis) &&
+      currentMoveAnalysis!.classification !== 'best' &&
+      Boolean(currentMoveAnalysis!.bestMoveSan) &&
+      currentMoveAnalysis!.bestMoveSan !== currentMoveAnalysis!.san) ||
+    evaluation.topLines.length > 0;
 
   const tabItems = useMemo(
     () => [
@@ -931,43 +1014,73 @@ export const AnalysisPage: React.FC = () => {
             </div>
 
             {panelView === 'workspace' && hasContent && (
-              <div className="lg:hidden grid grid-cols-4 gap-1.5 pt-0.5">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setSession((prev) => goToActiveLineStart(prev))}
+              <div className="lg:hidden grid grid-cols-5 gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAutoPlaying(false);
+                    setSession((prev) => goToActiveLineStart(prev));
+                  }}
                   disabled={!canStepBack}
                   aria-label="В начало партии"
+                  className="h-10 rounded-[10px] bg-elevated hover:bg-[#242833] disabled:opacity-35 disabled:pointer-events-none border border-border-subtle flex items-center justify-center text-text-primary transition-colors cursor-pointer focus-ring"
                 >
-                  <ChevronsLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setSession((prev) => stepAnalysisPly(prev, -1))}
+                  <SkipBack className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAutoPlaying(false);
+                    setSession((prev) => stepAnalysisPly(prev, -1));
+                  }}
                   disabled={!canStepBack}
                   aria-label="Предыдущий ход"
+                  className="h-10 rounded-[10px] bg-elevated hover:bg-[#242833] disabled:opacity-35 disabled:pointer-events-none border border-border-subtle flex items-center justify-center text-text-primary transition-colors cursor-pointer focus-ring"
                 >
-                  <ChevronLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setSession((prev) => stepAnalysisPly(prev, 1))}
+                  <ChevronLeft className="w-4 h-4" strokeWidth={2.2} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsAutoPlaying((prev) => !prev)}
+                  disabled={!canStepForward && !isAutoPlaying}
+                  aria-label={isAutoPlaying ? 'Пауза' : 'Автопроигрывание'}
+                  aria-pressed={isAutoPlaying}
+                  className={`h-10 rounded-[10px] border flex items-center justify-center transition-colors cursor-pointer focus-ring disabled:opacity-35 disabled:pointer-events-none ${
+                    isAutoPlaying
+                      ? 'bg-[#22361f] border-[#66B85A]/70 text-[#eef6ed]'
+                      : 'bg-elevated hover:bg-[#242833] border-border-subtle text-text-primary'
+                  }`}
+                >
+                  {isAutoPlaying ? (
+                    <Pause className="w-4 h-4" fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
+                  ) : (
+                    <Play className="w-4 h-4" fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAutoPlaying(false);
+                    setSession((prev) => stepAnalysisPly(prev, 1));
+                  }}
                   disabled={!canStepForward}
                   aria-label="Следующий ход"
+                  className="h-10 rounded-[10px] bg-elevated hover:bg-[#242833] disabled:opacity-35 disabled:pointer-events-none border border-border-subtle flex items-center justify-center text-text-primary transition-colors cursor-pointer focus-ring"
                 >
-                  <ChevronRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setSession((prev) => goToActiveLineEnd(prev))}
+                  <ChevronRight className="w-4 h-4" strokeWidth={2.2} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAutoPlaying(false);
+                    setSession((prev) => goToActiveLineEnd(prev));
+                  }}
                   disabled={!canStepForward}
                   aria-label="В конец партии"
+                  className="h-10 rounded-[10px] bg-elevated hover:bg-[#242833] disabled:opacity-35 disabled:pointer-events-none border border-border-subtle flex items-center justify-center text-text-primary transition-colors cursor-pointer focus-ring"
                 >
-                  <ChevronsRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-                </Button>
+                  <SkipForward className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+                </button>
               </div>
             )}
           </div>
@@ -1072,276 +1185,154 @@ export const AnalysisPage: React.FC = () => {
             />
           )}
 
-          {panelView === 'workspace' && (
+          {panelView === 'workspace' &&
+            !gameAnalysisProgress.running &&
+            showComparisonView &&
+            gameReport && (
+              <GameComparisonPanel
+                report={gameReport}
+                currentPly={session.currentPly}
+                whiteName={whiteName}
+                blackName={blackName}
+                onSelectPly={(ply) => {
+                  setIsAutoPlaying(false);
+                  setSession((prev) => goToAnalysisPly(prev, ply));
+                }}
+                onViewReport={() => {
+                  setShowComparisonView(false);
+                  setActiveTab('moves');
+                  if (
+                    session.moves.length > 0 &&
+                    (session.currentPly === 0 ||
+                      session.currentPly >= session.moves.length)
+                  ) {
+                    setSession((prev) => goToAnalysisPly(prev, 1));
+                  }
+                }}
+                onBack={() => setShowComparisonView(false)}
+                onRerun={handleStartGameAnalysis}
+              />
+            )}
+
+          {panelView === 'workspace' &&
+            !gameAnalysisProgress.running &&
+            !(showComparisonView && gameReport) && (
             <div className="flex-1 flex flex-col min-h-0">
-              {/* Panel Top Header */}
-              <div className="px-3.5 py-2.5 border-b border-border-divider flex items-center justify-between gap-2 shrink-0 bg-sidebar/60">
-                <div className="flex items-center gap-2 min-w-0">
+              {/* Clean Centered Header: ← Bookmark | ★ Анализ партии | Import PGN */}
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0 bg-sidebar/50 border-b border-border-divider/70">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setPanelView('menu')}
+                    onClick={() => {
+                      setIsAutoPlaying(false);
+                      setPanelView('menu');
+                    }}
                     title="Меню анализа"
                     aria-label="Вернуться в меню анализа"
-                    className="w-8 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring shrink-0 touch-target"
+                    className="w-8 h-8 rounded-[8px] bg-elevated/90 hover:bg-[#242833] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring touch-target"
                   >
-                    <ArrowLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                    <ArrowLeft className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
                   </button>
-                  <h2 className="text-[15px] font-semibold text-text-primary truncate">
+                  <button
+                    type="button"
+                    onClick={handleSaveAnalysis}
+                    title={justSaved ? 'Сохранено' : 'Сохранить анализ'}
+                    aria-label={justSaved ? 'Сохранено' : 'Сохранить анализ'}
+                    className="w-8 h-8 rounded-[8px] bg-transparent hover:bg-elevated flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring touch-target"
+                  >
+                    {justSaved ? (
+                      <Check className="w-4 h-4 text-accent-text" strokeWidth={2.25} aria-hidden="true" />
+                    ) : (
+                      <Bookmark className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 min-w-0 justify-center">
+                  <ChessiumLogoIcon className="w-[22px] h-[22px] shrink-0" />
+                  <h2 className="text-[15px] font-bold text-text-primary truncate whitespace-nowrap">
                     Анализ партии
                   </h2>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleSaveAnalysis}
-                    title="Сохранить анализ"
-                    className="inline-flex items-center gap-1 px-2.5 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-[12px] font-medium text-text-secondary hover:text-text-primary cursor-pointer transition-colors whitespace-nowrap focus-ring touch-target"
-                  >
-                    {justSaved ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-success-text" strokeWidth={2} aria-hidden="true" />
-                        <span className="text-success-text">Сохранено</span>
-                      </>
-                    ) : (
-                      <>
-                        <Bookmark className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-                        <span>Сохранить</span>
-                      </>
-                    )}
-                  </button>
-
+                <div className="flex items-center justify-end shrink-0">
                   <button
                     type="button"
                     onClick={() => setImportModalOpen(true)}
                     title="Импорт PGN"
                     aria-label="Импорт PGN"
-                    className="w-8 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring touch-target"
+                    className="w-8 h-8 rounded-[8px] bg-elevated/90 hover:bg-[#242833] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring touch-target"
                   >
-                    <Upload className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleExportPgn}
-                    title={justExported ? 'PGN экспортирован' : 'Экспорт PGN'}
-                    aria-label={justExported ? 'PGN экспортирован' : 'Экспорт PGN'}
-                    className="w-8 h-8 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer transition-colors focus-ring touch-target"
-                  >
-                    {justExported ? (
-                      <Check className="w-3.5 h-3.5 text-success-text" strokeWidth={2} aria-hidden="true" />
-                    ) : (
-                      <Download className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-                    )}
+                    <Upload className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
                   </button>
                 </div>
               </div>
 
-              {/* Live Evaluation & Opening Strip */}
-              {showEvalBar && (
-                <div className="px-3 sm:px-3.5 py-2.5 sm:py-3 border-b border-border-divider bg-sidebar/35 space-y-2 sm:space-y-2.5 shrink-0">
-                  <div className="space-y-2">
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <span
-                        className={`px-2 py-0.5 rounded-[5px] text-[12px] font-mono font-bold tabular-nums shrink-0 mt-0.5 ${
-                          evaluation.scorePawns >= 0
-                            ? 'bg-[#f0f2f5] text-[#14161b]'
-                            : 'bg-[#2a2926] text-[#f0f2f5] border border-[#3d3b36]'
-                        }`}
-                      >
-                        {evaluation.evalLabel}
-                      </span>
-                      <span
-                        className="text-[13px] font-medium text-text-primary leading-snug line-clamp-2 min-w-0"
-                        title={activeOpening ? activeOpening.name : undefined}
-                      >
-                        {activeOpening
-                          ? activeOpening.name
-                          : session.moves.length === 0
-                            ? 'Начальная позиция'
-                            : 'Разбор позиции'}
-                      </span>
-                    </div>
+              {/* 3-Button Action Row */}
+              <div className="px-3.5 pt-2.5 pb-2 shrink-0 space-y-2">
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleBestAction}
+                    disabled={!canShowBestAction}
+                    className="h-9 px-2 rounded-[9px] bg-[#191d25] hover:bg-[#242936] disabled:opacity-40 disabled:pointer-events-none border border-border-subtle flex items-center justify-center gap-1.5 text-[12px] font-medium text-text-primary cursor-pointer transition-colors whitespace-nowrap focus-ring"
+                  >
+                    <Star className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={2} aria-hidden="true" />
+                    <span className="truncate">Лучший</span>
+                  </button>
 
-                    <div className="flex items-center justify-between gap-3 pt-0.5">
-                      <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[6px] bg-elevated border border-border-subtle text-[11px] font-mono text-text-muted tabular-nums">
-                        <Cpu className="w-3 h-3 text-accent-text" strokeWidth={1.75} aria-hidden="true" />
-                        <span>
-                          {engineSource === 'server'
-                            ? 'Сервер'
-                            : engineSource === 'wasm'
-                              ? 'SF 19'
-                              : '...'}
-                          {engineDepth !== null && engineDepth > 0 ? ` d${engineDepth}` : ''}
-                        </span>
-                      </span>
+                  <button
+                    type="button"
+                    onClick={handleStartGameAnalysis}
+                    disabled={session.moves.length === 0}
+                    className="h-9 px-2 rounded-[9px] bg-[#20361e] hover:bg-[#284425] disabled:opacity-40 disabled:pointer-events-none border border-[#66B85A]/75 flex items-center justify-center gap-1.5 text-[12px] font-semibold text-[#eef7ed] cursor-pointer transition-colors whitespace-nowrap focus-ring"
+                  >
+                    <BarChart2 className="w-3.5 h-3.5 text-accent-text shrink-0" strokeWidth={2} aria-hidden="true" />
+                    <span className="truncate">{gameReport ? 'Повторить' : 'Разбор'}</span>
+                  </button>
 
-                      {session.moves.length > 0 && !gameAnalysisProgress.running && (
-                        <button
-                          type="button"
-                          onClick={() => void runFullGameAnalysis(session.initialFen, session.moves)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-accent-surface hover:bg-accent-surface-hover border border-border-accent text-[11.5px] font-medium text-accent-text cursor-pointer transition-colors whitespace-nowrap focus-ring"
-                        >
-                          <BarChart2 className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-                          <span>{gameReport ? 'Повторить' : 'Разбор партии'}</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {gameAnalysisProgress.running && (
-                    <div className="rounded-control bg-elevated border border-border-subtle px-2.5 py-2 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-[11.5px]">
-                        <span className="text-text-secondary font-medium">
-                          {gameAnalysisProgress.source === 'server'
-                            ? 'Серверный анализ партии...'
-                            : 'Анализ Stockfish WASM...'}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-text-muted tabular-nums">
-                            {gameAnalysisProgress.completed}/{gameAnalysisProgress.total}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={cancelGameAnalysis}
-                            aria-label="Остановить анализ партии"
-                            className="text-text-muted hover:text-text-primary cursor-pointer rounded-sm focus-ring"
-                          >
-                            <X className="w-3.5 h-3.5" strokeWidth={2} />
-                          </button>
-                        </div>
-                      </div>
-                      <div className="h-1.5 w-full rounded-full bg-sidebar overflow-hidden">
-                        <div
-                          className="h-full bg-accent transition-[width] duration-150"
-                          style={{
-                            width: `${
-                              gameAnalysisProgress.total > 0
-                                ? Math.round(
-                                    (gameAnalysisProgress.completed /
-                                      gameAnalysisProgress.total) *
-                                      100
-                                  )
-                                : 0
-                            }%`,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {queuePrompt && (
-                    <div
-                      role="status"
-                      className="rounded-control bg-elevated border border-gold/40 px-2.5 py-2 flex flex-col gap-2"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-[12px]">
-                        <span className="text-gold font-medium">
-                          Сервер нагружен (в очереди {queuePrompt.queueLength}, ~
-                          {queuePrompt.estimatedWaitSeconds} сек.)
-                        </span>
-                      </div>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        fullWidth
-                        onClick={switchToFasterWasm}
-                        leftIcon={<Zap className="w-3.5 h-3.5" strokeWidth={2} />}
-                      >
-                        Хотите анализ быстрее? Запустить WASM Stockfish
-                      </Button>
-                    </div>
-                  )}
-
-                  {engineError && (
-                    <div className="text-[11.5px] text-[#f08b8b]">{engineError}</div>
-                  )}
-
-                  {gameReport && !gameAnalysisProgress.running && (
-                    <div className="space-y-2">
-                      <div className="rounded-control bg-elevated/80 border border-border-subtle px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-                        <div className="flex items-center gap-2 tabular-nums">
-                          <span className="text-text-secondary">Точность:</span>
-                          <span className="font-mono font-semibold text-text-primary">
-                            Б {gameReport.whiteAccuracy}%
-                          </span>
-                          <span className="text-text-muted">·</span>
-                          <span className="font-mono font-semibold text-text-primary">
-                            Ч {gameReport.blackAccuracy}%
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 font-mono tabular-nums text-[11px]">
-                          <span className="text-accent-text" title="Лучшие ходы">
-                            ★ {gameReport.counts.w.best + gameReport.counts.b.best}
-                          </span>
-                          <span className="text-gold" title="Неточности">
-                            ?! {gameReport.counts.w.inaccuracy + gameReport.counts.b.inaccuracy}
-                          </span>
-                          <span className="text-[#e59454]" title="Ошибки">
-                            ? {gameReport.counts.w.mistake + gameReport.counts.b.mistake}
-                          </span>
-                          <span className="text-[#f08b8b]" title="Зевки">
-                            ?? {gameReport.counts.w.blunder + gameReport.counts.b.blunder}
-                          </span>
-                        </div>
-                      </div>
-
-                      <EvaluationGraph
-                        report={gameReport}
-                        currentPly={session.currentPly}
-                        onSelectPly={(ply) => setSession((prev) => goToAnalysisPly(prev, ply))}
-                      />
-                    </div>
-                  )}
-
-                  {currentMoveAnalysis && (
-                    <MoveReviewCard
-                      analysis={currentMoveAnalysis}
-                      canGoNext={session.currentPly < session.moves.length}
-                      onNextMove={() =>
-                        setSession((prev) =>
-                          goToAnalysisPly(prev, Math.min(prev.moves.length, prev.currentPly + 1))
-                        )
-                      }
-                      onJumpToBest={handlePreviewBestMove}
-                    />
-                  )}
-
-                  {evaluation.topLines.length > 0 && (
-                    <div className="space-y-1">
-                      <div className="text-[11px] text-text-muted">
-                        {isEvaluatingPosition ? 'Ищет варианты:' : 'Лучшие линии:'}
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        {evaluation.topLines.map((line, idx) => (
-                          <button
-                            key={`${line.san}-${idx}`}
-                            type="button"
-                            onClick={() =>
-                              handleBoardMove({
-                                from: line.from,
-                                to: line.to,
-                                promotion: line.promotion as ChessMovePayload['promotion'],
-                              })
-                            }
-                            className="w-full text-left flex items-baseline gap-2 px-2 py-1 rounded-[6px] bg-elevated hover:bg-[#222630] border border-border-subtle text-[11.5px] font-mono text-text-primary cursor-pointer transition-colors focus-ring"
-                          >
-                            <span className="w-[40px] shrink-0 text-text-muted tabular-nums">
-                              {line.evalLabel}
-                            </span>
-                            <span className="min-w-0 flex-1 font-medium leading-snug break-words">
-                              {formatCandidateLineMoves(line.pvSan, activeFen)}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAutoPlaying(false);
+                      setSession((prev) => stepAnalysisPly(prev, 1));
+                    }}
+                    disabled={!canStepForward}
+                    className="h-9 px-2 rounded-[9px] bg-[#191d25] hover:bg-[#242936] disabled:opacity-40 disabled:pointer-events-none border border-border-subtle flex items-center justify-center gap-1.5 text-[12px] font-medium text-text-primary cursor-pointer transition-colors whitespace-nowrap focus-ring"
+                  >
+                    <span className="truncate">Далее</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                  </button>
                 </div>
-              )}
 
-              {/* Segmented Panel Tabs */}
-              <div className="px-3 sm:px-3.5 py-2 sm:py-2.5 border-b border-border-divider shrink-0">
+                {queuePrompt && (
+                  <div
+                    role="status"
+                    className="rounded-[8px] bg-elevated border border-gold/40 px-2.5 py-2 flex flex-col gap-1.5"
+                  >
+                    <span className="text-[11.5px] text-gold font-medium">
+                      Сервер нагружен (в очереди {queuePrompt.queueLength}, ~
+                      {queuePrompt.estimatedWaitSeconds} сек.)
+                    </span>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      fullWidth
+                      onClick={switchToFasterWasm}
+                      leftIcon={<Zap className="w-3.5 h-3.5" strokeWidth={2} />}
+                    >
+                      Запустить WASM Stockfish
+                    </Button>
+                  </div>
+                )}
+
+                {engineError && (
+                  <div className="text-[11.5px] text-[#f08b8b]">{engineError}</div>
+                )}
+              </div>
+
+              {/* Compact Segmented Panel Tabs */}
+              <div className="px-3.5 pb-2 border-b border-border-divider/70 shrink-0">
                 <Tabs
                   items={tabItems}
                   value={activeTab}
@@ -1351,31 +1342,102 @@ export const AnalysisPage: React.FC = () => {
                 />
               </div>
 
-              {/* Tab Body */}
-              <div className="flex-1 overflow-y-auto p-3 sm:p-3.5 min-h-0">
-                {activeTab === 'moves' && (
-                  <AnalysisMovesTab
-                    moves={session.moves}
-                    currentPly={session.currentPly}
-                    variations={session.variations}
-                    activeVariationId={session.activeVariationId}
-                    isCustomFenSource={session.source === 'fen'}
-                    moveAnalyses={gameReport?.byPly}
-                    onSelectPly={(ply) => setSession((prev) => goToAnalysisPly(prev, ply))}
-                    onReturnToMainLine={() =>
-                      setSession((prev) => returnToMainLine(prev))
-                    }
-                    onSelectVariation={(variationId) =>
-                      setSession((prev) => selectAnalysisVariation(prev, variationId))
-                    }
-                    onSelectVariationPly={(variationId, varPly) =>
-                      setSession((prev) => goToVariationPly(prev, variationId, varPly))
-                    }
-                    onRemoveVariation={(variationId) =>
-                      setSession((prev) => removeAnalysisVariation(prev, variationId))
-                    }
-                    onOpenImport={() => setImportModalOpen(true)}
+              {/* Single Unified Scrollable Body */}
+              <div
+                data-analysis-scroll-body="true"
+                className="flex-1 overflow-y-auto px-3.5 py-2.5 min-h-0 space-y-2"
+              >
+                {/* Compact 1-line Eval + Opening strip */}
+                {showEvalBar && (
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`px-1.5 py-0.5 rounded-[5px] text-[11.5px] font-mono font-bold tabular-nums shrink-0 leading-tight ${
+                        evaluation.scorePawns >= 0
+                          ? 'bg-[#f0f2f5] text-[#14161b]'
+                          : 'bg-[#2a2926] text-[#f0f2f5] border border-[#3d3b36]'
+                      }`}
+                    >
+                      {evaluation.evalLabel}
+                    </span>
+                    <span
+                      className="text-[12px] font-medium text-text-secondary truncate min-w-0"
+                      title={activeOpening ? activeOpening.name : undefined}
+                    >
+                      {activeOpening
+                        ? activeOpening.name
+                        : session.moves.length === 0
+                          ? 'Начальная позиция'
+                          : 'Разбор позиции'}
+                    </span>
+                  </div>
+                )}
+
+                {showEvalBar && currentMoveAnalysis && (
+                  <MoveReviewCard
+                    analysis={currentMoveAnalysis}
+                    onJumpToBest={handlePreviewBestMove}
                   />
+                )}
+
+                {activeTab === 'moves' && (
+                  <div className="space-y-2">
+                    {showEvalBar && evaluation.topLines.length > 0 && (
+                      <div className="flex flex-col gap-1">
+                        {evaluation.topLines.map((line, idx) => (
+                          <button
+                            key={`${line.san}-${idx}`}
+                            type="button"
+                            onClick={() => {
+                              setIsAutoPlaying(false);
+                              handleBoardMove({
+                                from: line.from,
+                                to: line.to,
+                                promotion: line.promotion as ChessMovePayload['promotion'],
+                              });
+                            }}
+                            className="w-full text-left flex items-center gap-2 px-2 py-1 rounded-[6px] bg-[#161920] hover:bg-[#222733] border border-border-divider/80 text-[11px] font-mono text-text-primary cursor-pointer transition-colors focus-ring"
+                          >
+                            <span className="w-[36px] shrink-0 text-text-muted tabular-nums">
+                              {line.evalLabel}
+                            </span>
+                            <span className="min-w-0 flex-1 font-medium truncate">
+                              {formatCandidateLineMoves(line.pvSan, activeFen)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <AnalysisMovesTab
+                      moves={session.moves}
+                      currentPly={session.currentPly}
+                      variations={session.variations}
+                      activeVariationId={session.activeVariationId}
+                      isCustomFenSource={session.source === 'fen'}
+                      moveAnalyses={gameReport?.byPly}
+                      disableInternalScroll
+                      onSelectPly={(ply) => {
+                        setIsAutoPlaying(false);
+                        setSession((prev) => goToAnalysisPly(prev, ply));
+                      }}
+                      onReturnToMainLine={() => {
+                        setIsAutoPlaying(false);
+                        setSession((prev) => returnToMainLine(prev));
+                      }}
+                      onSelectVariation={(variationId) => {
+                        setIsAutoPlaying(false);
+                        setSession((prev) => selectAnalysisVariation(prev, variationId));
+                      }}
+                      onSelectVariationPly={(variationId, varPly) => {
+                        setIsAutoPlaying(false);
+                        setSession((prev) => goToVariationPly(prev, variationId, varPly));
+                      }}
+                      onRemoveVariation={(variationId) =>
+                        setSession((prev) => removeAnalysisVariation(prev, variationId))
+                      }
+                      onOpenImport={() => setImportModalOpen(true)}
+                    />
+                  </div>
                 )}
 
                 {activeTab === 'info' && (
@@ -1414,6 +1476,51 @@ export const AnalysisPage: React.FC = () => {
                 )}
               </div>
 
+              {/* Compact Accuracy Summary & Evaluation Graph Dock */}
+              {showEvalBar && gameReport && !gameAnalysisProgress.running && (
+                <div className="px-3.5 pt-2 pb-1.5 border-t border-border-divider/70 bg-sidebar/30 space-y-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowComparisonView(true)}
+                    title="Открыть сравнение игроков"
+                    className="w-full flex items-center justify-between gap-2 text-[11px] tabular-nums hover:bg-elevated/60 rounded-[6px] px-1 py-0.5 -mx-1 cursor-pointer transition-colors focus-ring"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-text-muted">Точность:</span>
+                      <span className="font-mono font-semibold text-text-primary">
+                        Б {gameReport.whiteAccuracy}%
+                      </span>
+                      <span className="text-text-muted">·</span>
+                      <span className="font-mono font-semibold text-text-primary">
+                        Ч {gameReport.blackAccuracy}%
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 font-mono text-[10.5px] shrink-0">
+                      <span className="text-accent-text" title="Лучшие ходы">
+                        ★ {gameReport.counts.w.best + gameReport.counts.b.best}
+                      </span>
+                      <span className="text-gold" title="Неточности">
+                        ?! {gameReport.counts.w.inaccuracy + gameReport.counts.b.inaccuracy}
+                      </span>
+                      <span className="text-[#e59454]" title="Ошибки">
+                        ? {gameReport.counts.w.mistake + gameReport.counts.b.mistake}
+                      </span>
+                      <span className="text-[#f08b8b]" title="Зевки">
+                        ?? {gameReport.counts.w.blunder + gameReport.counts.b.blunder}
+                      </span>
+                    </div>
+                  </button>
+                  <EvaluationGraph
+                    report={gameReport}
+                    currentPly={session.currentPly}
+                    onSelectPly={(ply) => {
+                      setIsAutoPlaying(false);
+                      setSession((prev) => goToAnalysisPly(prev, ply));
+                    }}
+                  />
+                </div>
+              )}
+
               {/* Active Variation Banner (if branched) */}
               {activeVariation && (
                 <div className="px-3.5 py-1.5 border-t border-border-divider bg-elevated/70 text-[11.5px] font-mono text-text-secondary flex items-center justify-between gap-2 shrink-0">
@@ -1428,7 +1535,10 @@ export const AnalysisPage: React.FC = () => {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setSession((prev) => returnToMainLine(prev))}
+                    onClick={() => {
+                      setIsAutoPlaying(false);
+                      setSession((prev) => returnToMainLine(prev));
+                    }}
                     className="font-sans text-accent-text hover:underline cursor-pointer whitespace-nowrap shrink-0 focus-ring rounded-sm touch-target"
                   >
                     Основная ({session.moves.length})
@@ -1436,59 +1546,125 @@ export const AnalysisPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Bottom Playback Controls Bar */}
-              <div className="px-3.5 py-2.5 border-t border-border-divider bg-sidebar/70 flex items-center justify-between gap-2 shrink-0">
-                <div className="flex items-center gap-1">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setSession((prev) => goToActiveLineStart(prev))}
+              {/* 5 Wide Rounded Bottom Playback Controls */}
+              <div className="px-3.5 pt-2 pb-1.5 bg-sidebar/55 shrink-0">
+                <div className="grid grid-cols-5 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAutoPlaying(false);
+                      setSession((prev) => goToActiveLineStart(prev));
+                    }}
                     disabled={!canStepBack}
                     aria-label="В начало партии"
+                    className="h-10 rounded-[10px] bg-[#1e222b] hover:bg-[#2a303d] disabled:opacity-35 disabled:pointer-events-none border border-border-subtle/80 flex items-center justify-center text-text-primary cursor-pointer transition-colors focus-ring"
                   >
-                    <ChevronsLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setSession((prev) => stepAnalysisPly(prev, -1))}
+                    <SkipBack className="w-4 h-4" strokeWidth={2.2} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAutoPlaying(false);
+                      setSession((prev) => stepAnalysisPly(prev, -1));
+                    }}
                     disabled={!canStepBack}
                     aria-label="Предыдущий ход"
+                    className="h-10 rounded-[10px] bg-[#1e222b] hover:bg-[#2a303d] disabled:opacity-35 disabled:pointer-events-none border border-border-subtle/80 flex items-center justify-center text-text-primary cursor-pointer transition-colors focus-ring"
                   >
-                    <ChevronLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setSession((prev) => stepAnalysisPly(prev, 1))}
+                    <ChevronLeft className="w-5 h-5" strokeWidth={2.25} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsAutoPlaying((prev) => !prev)}
+                    disabled={!canStepForward && !isAutoPlaying}
+                    aria-label={isAutoPlaying ? 'Пауза' : 'Автопроигрывание'}
+                    aria-pressed={isAutoPlaying}
+                    className={`h-10 rounded-[10px] border flex items-center justify-center cursor-pointer transition-colors focus-ring disabled:opacity-35 disabled:pointer-events-none ${
+                      isAutoPlaying
+                        ? 'bg-[#20361e] border-[#66B85A]/75 text-[#eef7ed]'
+                        : 'bg-[#1e222b] hover:bg-[#2a303d] border-border-subtle/80 text-text-primary'
+                    }`}
+                  >
+                    {isAutoPlaying ? (
+                      <Pause className="w-4 h-4" fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
+                    ) : (
+                      <Play className="w-4 h-4 ml-0.5" fill="currentColor" strokeWidth={1.5} aria-hidden="true" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAutoPlaying(false);
+                      setSession((prev) => stepAnalysisPly(prev, 1));
+                    }}
                     disabled={!canStepForward}
                     aria-label="Следующий ход"
+                    className="h-10 rounded-[10px] bg-[#1e222b] hover:bg-[#2a303d] disabled:opacity-35 disabled:pointer-events-none border border-border-subtle/80 flex items-center justify-center text-text-primary cursor-pointer transition-colors focus-ring"
                   >
-                    <ChevronRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setSession((prev) => goToActiveLineEnd(prev))}
+                    <ChevronRight className="w-5 h-5" strokeWidth={2.25} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAutoPlaying(false);
+                      setSession((prev) => goToActiveLineEnd(prev));
+                    }}
                     disabled={!canStepForward}
                     aria-label="В конец партии"
+                    className="h-10 rounded-[10px] bg-[#1e222b] hover:bg-[#2a303d] disabled:opacity-35 disabled:pointer-events-none border border-border-subtle/80 flex items-center justify-center text-text-primary cursor-pointer transition-colors focus-ring"
                   >
-                    <ChevronsRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-                  </Button>
+                    <SkipForward className="w-4 h-4" strokeWidth={2.2} aria-hidden="true" />
+                  </button>
                 </div>
+              </div>
 
-                <div className="flex items-center gap-1.5">
-                  {hasContent && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={handleResetWorkspace}
-                      leftIcon={<RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />}
-                    >
-                      Сброс
-                    </Button>
+              {/* Subtle Bottom Footer Strip */}
+              <div className="px-3.5 py-2 bg-sidebar/55 flex items-center justify-center gap-5 text-[11.5px] text-text-muted shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('position')}
+                  title="Настройки движка"
+                  className="inline-flex items-center gap-1.5 hover:text-text-primary cursor-pointer transition-colors focus-ring rounded-sm whitespace-nowrap font-mono tabular-nums"
+                >
+                  <Cpu className="w-3.5 h-3.5 text-accent-text" strokeWidth={1.9} aria-hidden="true" />
+                  <span>
+                    {engineSource === 'server'
+                      ? 'Сервер'
+                      : engineSource === 'wasm'
+                        ? 'SF 19'
+                        : 'Движок'}
+                    {engineDepth !== null && engineDepth > 0 ? ` d${engineDepth}` : ''}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleExportPgn}
+                  className="inline-flex items-center gap-1.5 hover:text-text-primary cursor-pointer transition-colors focus-ring rounded-sm whitespace-nowrap"
+                >
+                  {justExported ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-accent-text" strokeWidth={2.25} aria-hidden="true" />
+                      <span className="text-accent-text">Готово</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-3.5 h-3.5" strokeWidth={1.9} aria-hidden="true" />
+                      <span>Экспорт PGN</span>
+                    </>
                   )}
-                </div>
+                </button>
+
+                {hasContent && (
+                  <button
+                    type="button"
+                    onClick={handleResetWorkspace}
+                    className="inline-flex items-center gap-1.5 hover:text-text-primary cursor-pointer transition-colors focus-ring rounded-sm whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.9} aria-hidden="true" />
+                    <span>Сброс</span>
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -1500,6 +1676,17 @@ export const AnalysisPage: React.FC = () => {
         onClose={() => setImportModalOpen(false)}
         onImport={handleImportPgn}
       />
+
+      {panelView === 'workspace' && gameAnalysisProgress.running && (
+        <GameAnalysisProgressView
+          completed={gameAnalysisProgress.completed}
+          total={gameAnalysisProgress.total}
+          source={gameAnalysisProgress.source}
+          queuePrompt={queuePrompt}
+          onCancel={handleCancelGameAnalysis}
+          onSwitchToFasterWasm={switchToFasterWasm}
+        />
+      )}
     </div>
   );
 };

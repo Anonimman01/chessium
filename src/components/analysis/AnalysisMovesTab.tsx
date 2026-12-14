@@ -3,44 +3,13 @@ import {FileText, GitBranch, Upload, X} from 'lucide-react';
 import {
   AnalysisVariation,
   GameMoveAnalysis,
-  MoveClassification,
   MoveRecord,
   formatVariationMoveLabel,
 } from '../../chess';
 import {Button, EmptyState} from '../ui';
 
 import {MOVE_CLASSIFICATION_META} from './moveClassificationMeta';
-
-const MOVE_BADGE_MAP: Record<
-  MoveClassification,
-  {symbol: string; title: string; className: string}
-> = {
-  best: {
-    symbol: MOVE_CLASSIFICATION_META.best.symbol,
-    title: MOVE_CLASSIFICATION_META.best.label,
-    className: MOVE_CLASSIFICATION_META.best.textClass,
-  },
-  good: {
-    symbol: MOVE_CLASSIFICATION_META.good.symbol,
-    title: MOVE_CLASSIFICATION_META.good.label,
-    className: 'text-success-text/80',
-  },
-  inaccuracy: {
-    symbol: MOVE_CLASSIFICATION_META.inaccuracy.symbol,
-    title: MOVE_CLASSIFICATION_META.inaccuracy.label,
-    className: MOVE_CLASSIFICATION_META.inaccuracy.textClass,
-  },
-  mistake: {
-    symbol: MOVE_CLASSIFICATION_META.mistake.symbol,
-    title: MOVE_CLASSIFICATION_META.mistake.label,
-    className: MOVE_CLASSIFICATION_META.mistake.textClass,
-  },
-  blunder: {
-    symbol: MOVE_CLASSIFICATION_META.blunder.symbol,
-    title: MOVE_CLASSIFICATION_META.blunder.label,
-    className: MOVE_CLASSIFICATION_META.blunder.textClass,
-  },
-};
+import {MoveReviewBadgeIcon} from './MoveReviewCard';
 
 export interface AnalysisMovesTabProps {
   moves: MoveRecord[];
@@ -49,6 +18,7 @@ export interface AnalysisMovesTabProps {
   activeVariationId: string | null;
   isCustomFenSource: boolean;
   moveAnalyses?: Record<number, GameMoveAnalysis>;
+  disableInternalScroll?: boolean;
   onSelectPly: (ply: number) => void;
   onReturnToMainLine: () => void;
   onSelectVariation: (variationId: string) => void;
@@ -71,6 +41,7 @@ export const AnalysisMovesTab: React.FC<AnalysisMovesTabProps> = ({
   activeVariationId,
   isCustomFenSource,
   moveAnalyses,
+  disableInternalScroll = false,
   onSelectPly,
   onReturnToMainLine,
   onSelectVariation,
@@ -117,20 +88,24 @@ export const AnalysisMovesTab: React.FC<AnalysisMovesTabProps> = ({
     return rows;
   }, [moves]);
 
-  // Auto-scroll strictly within the move container whenever the active ply changes
+  // Auto-scroll strictly within the active scroll container whenever the active ply changes
   useEffect(() => {
-    const container = containerRef.current;
     const activeEl = activeButtonRef.current;
-    if (!container || !activeEl) return;
+    if (!activeEl) return;
 
-    const top = activeEl.offsetTop;
-    const bottom = top + activeEl.offsetHeight;
-    if (top < container.scrollTop) {
-      container.scrollTop = top;
-    } else if (bottom > container.scrollTop + container.clientHeight) {
-      container.scrollTop = bottom - container.clientHeight;
+    const scrollParent = disableInternalScroll
+      ? (activeEl.closest('[data-analysis-scroll-body="true"]') as HTMLElement | null)
+      : containerRef.current;
+    if (!scrollParent) return;
+
+    const parentRect = scrollParent.getBoundingClientRect();
+    const elRect = activeEl.getBoundingClientRect();
+    if (elRect.top < parentRect.top) {
+      scrollParent.scrollTop -= parentRect.top - elRect.top + 8;
+    } else if (elRect.bottom > parentRect.bottom) {
+      scrollParent.scrollTop += elRect.bottom - parentRect.bottom + 8;
     }
-  }, [currentPly, hasVariationActive, moves.length]);
+  }, [currentPly, hasVariationActive, moves.length, disableInternalScroll]);
 
   if (moves.length === 0 && variations.length === 0) {
     return (
@@ -170,120 +145,85 @@ export const AnalysisMovesTab: React.FC<AnalysisMovesTabProps> = ({
       : formatVariationMoveLabel(moves[activeVariation.basePly - 1])
     : '';
 
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2 text-[12.5px]">
-        <span className="font-medium text-text-secondary">
-          Основная линия ({moves.length})
-        </span>
-        <span className="text-text-muted tabular-nums">
-          {activeVariation
-            ? `Вариант ${activeVariationIndex + 1} · ход ${activeVariation.currentPly} из ${activeVariation.moves.length}`
-            : currentPly === 0
-              ? 'Начальная позиция'
-              : `Ход ${currentPly} из ${moves.length}`}
-        </span>
-      </div>
+  const renderMoveCell = (move: MoveRecord, isBlackColumn: boolean) => {
+    const analysis = moveAnalyses?.[move.ply];
+    const classification = analysis?.classification;
+    const meta = classification ? MOVE_CLASSIFICATION_META[classification] : null;
+    const isActive = !hasVariationActive && move.ply === currentPly;
+    const isBranchPoint =
+      Boolean(activeVariation) && move.ply === activeVariation?.basePly;
 
+    const sanColorClass = isActive
+      ? 'text-[#f8fafc] font-semibold'
+      : classification === 'blunder'
+        ? 'text-[#f08b8b] font-semibold'
+        : classification === 'mistake'
+          ? 'text-[#e59454] font-semibold'
+          : classification === 'inaccuracy'
+            ? 'text-gold font-medium'
+            : classification === 'best'
+              ? 'text-accent-text font-medium'
+              : classification === 'good'
+                ? 'text-success-text font-medium'
+                : isBlackColumn
+                  ? 'text-text-secondary font-medium'
+                  : 'text-text-primary font-medium';
+
+    return (
+      <button
+        ref={isActive ? activeButtonRef : undefined}
+        type="button"
+        data-analysis-ply={move.ply}
+        aria-current={isActive ? 'step' : undefined}
+        title={meta?.label}
+        onClick={() => onSelectPly(move.ply)}
+        className={`w-full text-left px-2 py-1 rounded-[6px] cursor-pointer transition-colors focus-ring flex items-center gap-1.5 min-w-0 ${
+          isActive
+            ? 'bg-[#2a303c] ring-1 ring-inset ring-accent/55'
+            : isBranchPoint
+              ? 'bg-elevated ring-1 ring-inset ring-border-strong'
+              : 'hover:bg-[#232732]/80'
+        }`}
+      >
+        <span className="w-[18px] h-[18px] inline-flex items-center justify-center shrink-0">
+          {classification ? (
+            <MoveReviewBadgeIcon classification={classification} size="xs" />
+          ) : null}
+        </span>
+        <span className={`truncate ${sanColorClass}`}>{move.san}</span>
+      </button>
+    );
+  };
+
+  return (
+    <div className="space-y-2.5">
       {moves.length > 0 && (
         <div
           ref={containerRef}
           role="region"
           aria-label="Список ходов основной линии"
-          className="relative max-h-[260px] overflow-y-auto rounded-control bg-sidebar border border-border-divider divide-y divide-border-divider text-[13px] font-mono"
+          className={`relative rounded-[10px] bg-[#12141a] border border-border-subtle overflow-hidden text-[13px] font-mono ${
+            disableInternalScroll ? '' : 'max-h-[300px] overflow-y-auto'
+          }`}
         >
-          {movePairs.map((pair) => (
+          {movePairs.map((pair, rowIndex) => (
             <div
               key={pair.rowKey}
-              className="grid grid-cols-[44px_1fr_1fr] items-center px-2 py-1 tabular-nums"
+              className={`grid grid-cols-[38px_1fr_1fr] items-center gap-1 px-2 py-0.5 tabular-nums ${
+                rowIndex % 2 === 1 ? 'bg-[#191d26]/70' : 'bg-transparent'
+              }`}
             >
-              <span className="text-text-muted pl-1 select-none">
+              <span className="text-[12px] text-text-muted/80 pl-1 select-none">
                 {pair.moveNumberLabel}.
               </span>
 
               {pair.white ? (
-                (() => {
-                  const whiteBadge =
-                    moveAnalyses?.[pair.white.ply] &&
-                    MOVE_BADGE_MAP[moveAnalyses[pair.white.ply].classification];
-                  return (
-                    <button
-                      ref={
-                        !hasVariationActive && pair.white.ply === currentPly
-                          ? activeButtonRef
-                          : undefined
-                      }
-                      type="button"
-                      data-analysis-ply={pair.white.ply}
-                      aria-current={
-                        !hasVariationActive && pair.white.ply === currentPly
-                          ? 'step'
-                          : undefined
-                      }
-                      title={whiteBadge?.title}
-                      onClick={() => onSelectPly(pair.white!.ply)}
-                      className={`text-left px-2.5 py-1 rounded-control cursor-pointer transition-colors focus-ring flex items-center justify-between gap-1 ${
-                        !hasVariationActive && pair.white.ply === currentPly
-                          ? 'bg-accent-surface text-accent-text font-semibold'
-                          : activeVariation && pair.white.ply === activeVariation.basePly
-                            ? 'bg-elevated text-text-primary font-medium border border-border-strong'
-                            : 'text-text-primary hover:bg-elevated'
-                      }`}
-                    >
-                      <span>{pair.white.san}</span>
-                      {whiteBadge && (
-                        <span className={`text-[11px] font-bold ${whiteBadge.className}`}>
-                          {whiteBadge.symbol}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })()
+                renderMoveCell(pair.white, false)
               ) : (
-                <span className="px-2.5 py-1 text-text-muted select-none">...</span>
+                <span className="px-2 py-1 text-text-muted select-none">...</span>
               )}
 
-              {pair.black ? (
-                (() => {
-                  const blackBadge =
-                    moveAnalyses?.[pair.black.ply] &&
-                    MOVE_BADGE_MAP[moveAnalyses[pair.black.ply].classification];
-                  return (
-                    <button
-                      ref={
-                        !hasVariationActive && pair.black.ply === currentPly
-                          ? activeButtonRef
-                          : undefined
-                      }
-                      type="button"
-                      data-analysis-ply={pair.black.ply}
-                      aria-current={
-                        !hasVariationActive && pair.black.ply === currentPly
-                          ? 'step'
-                          : undefined
-                      }
-                      title={blackBadge?.title}
-                      onClick={() => onSelectPly(pair.black!.ply)}
-                      className={`text-left px-2.5 py-1 rounded-control cursor-pointer transition-colors focus-ring flex items-center justify-between gap-1 ${
-                        !hasVariationActive && pair.black.ply === currentPly
-                          ? 'bg-accent-surface text-accent-text font-semibold'
-                          : activeVariation && pair.black.ply === activeVariation.basePly
-                            ? 'bg-elevated text-text-primary font-medium border border-border-strong'
-                            : 'text-text-secondary hover:bg-elevated'
-                      }`}
-                    >
-                      <span>{pair.black.san}</span>
-                      {blackBadge && (
-                        <span className={`text-[11px] font-bold ${blackBadge.className}`}>
-                          {blackBadge.symbol}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })()
-              ) : (
-                <span />
-              )}
+              {pair.black ? renderMoveCell(pair.black, true) : <span />}
             </div>
           ))}
         </div>
