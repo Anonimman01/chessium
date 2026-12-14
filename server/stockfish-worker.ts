@@ -218,7 +218,7 @@ class NativeStockfishProcess {
     const movetimeMs = useFixedDepth
       ? null
       : Math.max(40, Math.min(3000, Math.floor(options.movetimeMs!)));
-    const safetyTimeoutMs = movetimeMs !== null ? movetimeMs + 2500 : 12000;
+    const safetyTimeoutMs = movetimeMs !== null ? movetimeMs + 2500 : 15000;
 
     // Apply MultiPV before isready/readyok so the engine synchronizes options cleanly
     if (this.lastMultiPv !== multiPv) {
@@ -478,10 +478,10 @@ app.post('/analyze-game', (req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
 
   const fixedDepth = req.body?.fixedDepth === true;
-  const rawDepth = Number(req.body?.depth ?? 12);
+  const rawDepth = Number(req.body?.depth ?? 14);
   const depth = Math.max(
     6,
-    Math.min(18, Number.isFinite(rawDepth) ? Math.floor(rawDepth) : 12)
+    Math.min(18, Number.isFinite(rawDepth) ? Math.floor(rawDepth) : 14)
   );
   const rawMovetimeMs = Number(req.body?.movetimeMs ?? 400);
   const movetimeMs = Math.max(
@@ -491,7 +491,7 @@ app.post('/analyze-game', (req, res) => {
   const abortController = new AbortController();
   const job: QueuedJob = {
     estimatedSeconds: fixedDepth
-      ? Math.max(3, Math.round(fens.length * 0.45))
+      ? Math.max(4, Math.round(fens.length * 0.9))
       : Math.max(2, Math.round((fens.length * movetimeMs) / 1000)),
     aborted: false,
     run: async () => {

@@ -87,10 +87,10 @@ export const SERVER_BUSY_WAIT_SECONDS_THRESHOLD = 10;
 // and /analyze-game movetimeMs to [50, 400] with hardcoded depth: 14, multiPv: 1.
 export const POSITION_ANALYSIS_DEPTH = 14;
 export const POSITION_SERVER_MOVETIME_MS = 2800;
-export const GAME_ANALYSIS_DEPTH = 12;
+export const GAME_ANALYSIS_DEPTH = 14;
 export const GAME_ANALYSIS_SERVER_MOVETIME_MS = 400;
-export const POSITION_WASM_SAFETY_MS = 12000;
-export const GAME_WASM_SAFETY_MS = 10000;
+export const POSITION_WASM_SAFETY_MS = 15000;
+export const GAME_WASM_SAFETY_MS = 15000;
 
 export function getConfiguredStockfishServerUrl(): string | null {
   const raw =
