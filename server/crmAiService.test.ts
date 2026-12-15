@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import {describe, it} from 'node:test';
+import {
+  mapGeminiError,
+  validateLessonDraft,
+  validateLessonDraftPartial,
+} from './crmAiService';
+
+describe('crmAiService — partial lesson validation and timeout mapping', () => {
+  it('keeps valid steps and pinpoints only failing step indices in partial validation', () => {
+    const partial = validateLessonDraftPartial(
+      {
+        category: 'basics',
+        title: 'Как ходят фигуры и первые задачи',
+        summary: 'Знакомство с ходами фигур и базовой тактикой.',
+        orientation: 'w',
+        steps: [
+          {
+            sequentialFromPreviousStep: false,
+            fen: '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1',
+            instruction: 'Сделайте ход пешкой вперёд.',
+            hintText: 'Пешка может пойти на одно или два поля.',
+            expectedMoves: ['e4'],
+            opponentReplySan: '',
+            successNote: 'Верно!',
+          },
+          {
+            sequentialFromPreviousStep: false,
+            fen: '4k3/8/8/8/8/8/8/4K1N1 w - - 0 1',
+            instruction: 'Сыграйте конём нелегально (тест ошибки).',
+            hintText: 'Тест.',
+            expectedMoves: ['Ng8'],
+            opponentReplySan: '',
+            successNote: 'Нет.',
+          },
+          {
+            sequentialFromPreviousStep: false,
+            fen: '4k3/8/8/8/8/8/8/R3K3 w - - 0 1',
+            instruction: 'Выведите ладью по вертикали.',
+            hintText: 'Ладья ходит по прямой.',
+            expectedMoves: ['Ra8+'],
+            opponentReplySan: 'Kd7',
+            successNote: 'Отлично!',
+          },
+        ],
+      },
+      'basics'
+    );
+
+    assert.equal(partial.stepsByIndex.length, 3);
+    assert.notEqual(partial.stepsByIndex[0], null);
+    assert.equal(partial.stepsByIndex[1], null);
+    assert.notEqual(partial.stepsByIndex[2], null);
+    assert.equal(partial.failedSteps.length, 1);
+    assert.equal(partial.failedSteps[0].index, 1);
+  });
+
+  it('preserves step when optional opponentReplySan is slightly invalid instead of failing whole step', () => {
+    const res = validateLessonDraft(
+      {
+        category: 'openings',
+        title: 'Первый шаг',
+        summary: 'Тест.',
+        orientation: 'w',
+        steps: [
+          {
+            sequentialFromPreviousStep: false,
+            fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+            instruction: 'Откройте игру пешкой.',
+            hintText: 'Сыграйте e4.',
+            expectedMoves: ['e4'],
+            opponentReplySan: 'Qh4',
+            successNote: 'Отлично!',
+          },
+        ],
+      },
+      'openings'
+    );
+
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+    assert.equal(res.lesson.steps[0].expectedMoves[0], 'e4');
+    assert.equal(res.lesson.steps[0].opponentReplySan, undefined);
+    assert.equal(res.warnings.length, 1);
+  });
+
+  it('maps timeout errors cleanly to HTTP 504 instead of 500/502', () => {
+    const mapped = mapGeminiError(new Error('Таймаут запроса (gemini-4-hydrogen, 18с).'));
+    assert.equal(mapped.statusCode, 504);
+    assert.match(mapped.message, /Gemini/i);
+  });
+});

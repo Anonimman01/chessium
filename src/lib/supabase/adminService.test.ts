@@ -3,6 +3,7 @@ import {describe, it} from 'node:test';
 import type {SupabaseClient} from '@supabase/supabase-js';
 import type {CustomPuzzleRecord, LearnCourseRecord} from '../../chess';
 import {
+  fetchPublishedLearnCourses,
   isMissingLearnCoursesTableError,
   saveCustomPuzzleToCloud,
   saveLearnCourseToCloud,
@@ -137,6 +138,14 @@ describe('adminService — custom_puzzles sanitization and DB error translation'
       }),
       /SQL-миграции/
     );
+    assert.match(
+      translateAdminDbError({
+        code: 'PGRST301',
+        status: 401,
+        message: 'JWT expired',
+      }),
+      /Сессия аккаунта истекла/
+    );
   });
 
   it('round-trips alternativeMoves inside hints JSON without extra DB columns', async () => {
@@ -230,5 +239,56 @@ describe('adminService — custom_puzzles sanitization and DB error translation'
     };
     assert.equal(isMissingLearnCoursesTableError(missingErr), true);
     assert.match(translateAdminDbError(missingErr), /202612150001_learn_courses\.sql/);
+  });
+
+  it('refreshes expired JWT or falls back to local signOut for public learn_courses queries on 401', async () => {
+    let attempts = 0;
+    let refreshCalls = 0;
+    let signOutCalls = 0;
+
+    const client = {
+      auth: {
+        async refreshSession() {
+          refreshCalls += 1;
+          return {data: {session: null}, error: {message: 'Invalid Refresh Token'}};
+        },
+        async signOut() {
+          signOutCalls += 1;
+          return {error: null};
+        },
+      },
+      from(table: string) {
+        assert.equal(table, 'learn_courses');
+        return {
+          select() {
+            return {
+              eq() {
+                return {
+                  async order() {
+                    attempts += 1;
+                    if (attempts === 1) {
+                      return {
+                        data: null,
+                        error: {code: 'PGRST301', status: 401, message: 'JWT expired'},
+                      };
+                    }
+                    return {
+                      data: [],
+                      error: null,
+                    };
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as SupabaseClient<Database>;
+
+    const res = await fetchPublishedLearnCourses(client);
+    assert.equal(res.ok, true);
+    assert.equal(attempts, 2);
+    assert.equal(refreshCalls, 1);
+    assert.equal(signOutCalls, 1);
   });
 });

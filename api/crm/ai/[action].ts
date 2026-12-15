@@ -9,6 +9,10 @@ import {
   mapGeminiError,
 } from '../../../server/crmAiService.ts';
 
+export const config = {
+  maxDuration: 60,
+};
+
 interface ServerlessReq extends IncomingMessage {
   query?: Record<string, string | string[] | undefined>;
   body?: unknown;

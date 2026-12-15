@@ -94,7 +94,7 @@ async function postCrmAi<TReq extends object, TRes>(
   const timeoutId = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, 55_000);
+  }, 70_000);
 
   const onExternalAbort = () => controller.abort();
   if (externalSignal) {
@@ -116,7 +116,7 @@ async function postCrmAi<TReq extends object, TRes>(
   } catch (err) {
     if (timedOut) {
       throw new Error(
-        'Превышено время ожидания ответа от Gemini (55 сек). Попробуйте уменьшить количество шагов или повторить запрос.'
+        'Превышено время ожидания ответа от Gemini (70 сек). Попробуйте уменьшить количество шагов или повторить запрос.'
       );
     }
     throw err;

@@ -22,6 +22,7 @@ import {
   sanitizeSourcePgnForStorage,
 } from '../../chess';
 import {translateAuthError} from './authErrors';
+import {executeWithJwtRetry, isJwtOrUnauthorizedError} from './sessionGuard';
 import type {
   CustomPuzzleRow,
   Database,
@@ -55,6 +56,10 @@ export function translateAdminDbError(error: unknown): string {
     const code = (err.code ?? '').toUpperCase();
     const message = (err.message ?? '').toLowerCase();
     const details = (err.details ?? '').toLowerCase();
+
+    if (isJwtOrUnauthorizedError(err)) {
+      return 'Сессия аккаунта истекла или требует обновления. Обновите страницу или войдите заново.';
+    }
 
     if (code === '42501' || message.includes('row-level security') || message.includes('permission denied')) {
       return 'Недостаточно прав для выполнения операции (требуется роль администратора).';
@@ -269,11 +274,16 @@ export async function fetchPublishedCustomPuzzles(
   client: SupabaseClient<Database>
 ): Promise<AdminServiceResult<CustomPuzzleRecord[]>> {
   try {
-    const {data, error} = await client
-      .from('custom_puzzles')
-      .select('*')
-      .eq('is_published', true)
-      .order('created_at', {ascending: false});
+    const {data, error} = await executeWithJwtRetry(
+      client,
+      async () =>
+        await client
+          .from('custom_puzzles')
+          .select('*')
+          .eq('is_published', true)
+          .order('created_at', {ascending: false}),
+      {allowAnonFallback: true}
+    );
 
     if (error) {
       return {ok: false, error: translateAdminDbError(error)};
@@ -292,10 +302,12 @@ export async function fetchAdminCustomPuzzles(
   client: SupabaseClient<Database>
 ): Promise<AdminServiceResult<CustomPuzzleRecord[]>> {
   try {
-    const {data, error} = await client
-      .from('custom_puzzles')
-      .select('*')
-      .order('updated_at', {ascending: false});
+    const {data, error} = await executeWithJwtRetry(client, async () =>
+      await client
+        .from('custom_puzzles')
+        .select('*')
+        .order('updated_at', {ascending: false})
+    );
 
     if (error) {
       return {ok: false, error: translateAdminDbError(error)};
@@ -402,30 +414,32 @@ export async function saveCustomPuzzleToCloud(
   const safeSourcePgn = sanitizeSourcePgnForStorage(record.sourcePgn);
 
   try {
-    const {data, error} = await client
-      .from('custom_puzzles')
-      .upsert(
-        {
-          id,
-          title,
-          description,
-          fen,
-          side_to_move: sideToMove,
-          solution_moves: solutionMoves,
-          rating,
-          category,
-          difficulty,
-          themes,
-          hints: hints as unknown as Json,
-          source_pgn: safeSourcePgn,
-          is_published: Boolean(record.isPublished),
-          created_by: createdByUuid,
-          updated_at: new Date().toISOString(),
-        },
-        {onConflict: 'id'}
-      )
-      .select('*')
-      .single();
+    const {data, error} = await executeWithJwtRetry(client, async () =>
+      await client
+        .from('custom_puzzles')
+        .upsert(
+          {
+            id,
+            title,
+            description,
+            fen,
+            side_to_move: sideToMove,
+            solution_moves: solutionMoves,
+            rating,
+            category,
+            difficulty,
+            themes,
+            hints: hints as unknown as Json,
+            source_pgn: safeSourcePgn,
+            is_published: Boolean(record.isPublished),
+            created_by: createdByUuid,
+            updated_at: new Date().toISOString(),
+          },
+          {onConflict: 'id'}
+        )
+        .select('*')
+        .single()
+    );
 
     if (error) {
       return {ok: false, error: translateAdminDbError(error)};
@@ -446,10 +460,12 @@ export async function deleteCustomPuzzleFromCloud(
   puzzleId: string
 ): Promise<AdminServiceResult<null>> {
   try {
-    const {error} = await client
-      .from('custom_puzzles')
-      .delete()
-      .eq('id', puzzleId);
+    const {error} = await executeWithJwtRetry(client, async () =>
+      await client
+        .from('custom_puzzles')
+        .delete()
+        .eq('id', puzzleId)
+    );
     if (error) {
       return {ok: false, error: translateAdminDbError(error)};
     }
@@ -463,10 +479,15 @@ export async function fetchSharedTournaments(
   client: SupabaseClient<Database>
 ): Promise<AdminServiceResult<Tournament[]>> {
   try {
-    const {data, error} = await client
-      .from('tournaments')
-      .select('*')
-      .order('created_at', {ascending: false});
+    const {data, error} = await executeWithJwtRetry(
+      client,
+      async () =>
+        await client
+          .from('tournaments')
+          .select('*')
+          .order('created_at', {ascending: false}),
+      {allowAnonFallback: true}
+    );
 
     if (error) {
       return {ok: false, error: translateAdminDbError(error)};
@@ -659,11 +680,16 @@ export async function fetchPublishedLearnCourses(
   client: SupabaseClient<Database>
 ): Promise<AdminServiceResult<LearnCourseRecord[]>> {
   try {
-    const {data, error} = await client
-      .from('learn_courses')
-      .select('*')
-      .eq('is_published', true)
-      .order('updated_at', {ascending: false});
+    const {data, error} = await executeWithJwtRetry(
+      client,
+      async () =>
+        await client
+          .from('learn_courses')
+          .select('*')
+          .eq('is_published', true)
+          .order('updated_at', {ascending: false}),
+      {allowAnonFallback: true}
+    );
 
     if (error) {
       return {ok: false, error: translateAdminDbError(error)};
@@ -682,10 +708,12 @@ export async function fetchAdminLearnCourses(
   client: SupabaseClient<Database>
 ): Promise<AdminServiceResult<LearnCourseRecord[]> & {missingTable?: boolean}> {
   try {
-    const {data, error} = await client
-      .from('learn_courses')
-      .select('*')
-      .order('updated_at', {ascending: false});
+    const {data, error} = await executeWithJwtRetry(client, async () =>
+      await client
+        .from('learn_courses')
+        .select('*')
+        .order('updated_at', {ascending: false})
+    );
 
     if (error) {
       return {
@@ -749,24 +777,26 @@ export async function saveLearnCourseToCloud(
       : null;
 
   try {
-    const {data, error} = await client
-      .from('learn_courses')
-      .upsert(
-        {
-          id,
-          title,
-          description,
-          category,
-          level_label: levelLabel,
-          is_published: Boolean(course.isPublished),
-          lessons: lessonsJson,
-          created_by: createdByUuid,
-          updated_at: new Date().toISOString(),
-        },
-        {onConflict: 'id'}
-      )
-      .select('*')
-      .single();
+    const {data, error} = await executeWithJwtRetry(client, async () =>
+      await client
+        .from('learn_courses')
+        .upsert(
+          {
+            id,
+            title,
+            description,
+            category,
+            level_label: levelLabel,
+            is_published: Boolean(course.isPublished),
+            lessons: lessonsJson,
+            created_by: createdByUuid,
+            updated_at: new Date().toISOString(),
+          },
+          {onConflict: 'id'}
+        )
+        .select('*')
+        .single()
+    );
 
     if (error) {
       return {
@@ -791,10 +821,12 @@ export async function deleteLearnCourseFromCloud(
   courseId: string
 ): Promise<AdminServiceResult<null> & {missingTable?: boolean}> {
   try {
-    const {error} = await client
-      .from('learn_courses')
-      .delete()
-      .eq('id', courseId);
+    const {error} = await executeWithJwtRetry(client, async () =>
+      await client
+        .from('learn_courses')
+        .delete()
+        .eq('id', courseId)
+    );
     if (error) {
       return {
         ok: false,

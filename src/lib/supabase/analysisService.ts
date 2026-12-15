@@ -6,6 +6,7 @@ import {
 } from '../../chess';
 import {translateAuthError} from './authErrors';
 import type {Database, Json, SavedAnalysisRow} from './database.types';
+import {executeWithJwtRetry} from './sessionGuard';
 
 export const ANALYSIS_SYNC_QUEUE_KEY = 'chessium.sync_analyses_queue.v1';
 export const CLOUD_ANALYSES_CACHE_KEY = 'chessium.cloud_analyses_cache.v1';
@@ -315,12 +316,14 @@ export async function fetchCloudSavedAnalyses(
   userId: string
 ): Promise<{ok: true; entries: SavedAnalysisEntry[]} | {ok: false; error: string}> {
   try {
-    const {data, error} = await client
-      .from('saved_analyses')
-      .select('*')
-      .eq('user_id', userId)
-      .order('updated_at', {ascending: false})
-      .limit(100);
+    const {data, error} = await executeWithJwtRetry(client, async () =>
+      await client
+        .from('saved_analyses')
+        .select('*')
+        .eq('user_id', userId)
+        .order('updated_at', {ascending: false})
+        .limit(100)
+    );
 
     if (error) {
       return {ok: false, error: translateAuthError(error)};
@@ -347,11 +350,13 @@ export async function upsertCloudSavedAnalysis(
   }
 
   try {
-    const {data, error} = await client
-      .from('saved_analyses')
-      .upsert(serialized.payload, {onConflict: 'user_id,client_sync_id'})
-      .select('*')
-      .single();
+    const {data, error} = await executeWithJwtRetry(client, async () =>
+      await client
+        .from('saved_analyses')
+        .upsert(serialized.payload, {onConflict: 'user_id,client_sync_id'})
+        .select('*')
+        .single()
+    );
 
     if (error) {
       return {ok: false, error: translateAuthError(error)};
@@ -370,11 +375,13 @@ export async function deleteCloudSavedAnalysis(
   clientSyncId: string
 ): Promise<{ok: true} | {ok: false; error: string}> {
   try {
-    const {error} = await client
-      .from('saved_analyses')
-      .delete()
-      .eq('user_id', userId)
-      .eq('client_sync_id', clientSyncId);
+    const {error} = await executeWithJwtRetry(client, async () =>
+      await client
+        .from('saved_analyses')
+        .delete()
+        .eq('user_id', userId)
+        .eq('client_sync_id', clientSyncId)
+    );
 
     if (error) {
       return {ok: false, error: translateAuthError(error)};

@@ -165,6 +165,7 @@ export const AdminCrmPage: React.FC = () => {
   );
   const [isSyncingCourses, setIsSyncingCourses] = useState(false);
   const [coursesCloudMissingTable, setCoursesCloudMissingTable] = useState(false);
+  const [coursesCloudError, setCoursesCloudError] = useState<string | null>(null);
 
   const localScopeKey = useMemo(() => {
     if (authStatus === 'authenticated' && user) return `user:${user.id}`;
@@ -183,13 +184,17 @@ export const AdminCrmPage: React.FC = () => {
           setLearnCourses(localCourses);
           if (cRes.missingTable) {
             setCoursesCloudMissingTable(true);
+            setCoursesCloudError(null);
           } else {
+            setCoursesCloudMissingTable(false);
+            setCoursesCloudError(cRes.error);
             setErrorBanner(cRes.error);
           }
           return;
         }
 
         setCoursesCloudMissingTable(false);
+        setCoursesCloudError(null);
         const cloudCourses = cRes.data;
         const cloudIds = new Set(cloudCourses.map((c) => c.id));
         const syncedIds = loadSyncedLearnCourseIds();
@@ -284,11 +289,14 @@ export const AdminCrmPage: React.FC = () => {
       if (!res.ok) {
         if (res.missingTable) {
           setCoursesCloudMissingTable(true);
+        } else {
+          setCoursesCloudError(res.error);
         }
         setErrorBanner(res.error);
         return false;
       }
       setCoursesCloudMissingTable(false);
+      setCoursesCloudError(null);
       markLearnCoursesSynced([res.data.id]);
       setLearnCourses((prev) => {
         const exists = prev.some((item) => item.id === res.data.id);
@@ -1589,6 +1597,7 @@ export const AdminCrmPage: React.FC = () => {
           isCloudEnabled={isSupabaseConfigured && Boolean(supabase && user)}
           isSyncingCourses={isSyncingCourses}
           coursesCloudMissingTable={coursesCloudMissingTable}
+          coursesCloudError={coursesCloudError}
           onCoursesChange={setLearnCourses}
           onPersistCourseToCloud={handlePersistLearnCourseToCloud}
           onDeleteCourseFromCloud={handleDeleteLearnCourseFromCloud}

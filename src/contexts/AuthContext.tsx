@@ -15,6 +15,7 @@ import {
 } from '../lib/supabase/client';
 import type {ProfileRow} from '../lib/supabase/database.types';
 import {translateAuthError} from '../lib/supabase/authErrors';
+import {executeWithJwtRetry} from '../lib/supabase/sessionGuard';
 import {
   normalizeEmail,
   validateEmail,
@@ -111,7 +112,8 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({
 
   const fetchProfileForUser = useCallback(
     async (userId: string, options: {force?: boolean} = {}): Promise<ProfileRow | null> => {
-      if (!supabase) return null;
+      const client = supabase;
+      if (!client) return null;
 
       if (
         !options.force &&
@@ -129,11 +131,13 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({
       }
 
       const promise = (async () => {
-        const {data, error} = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', userId)
-          .maybeSingle();
+        const {data, error} = await executeWithJwtRetry(client, async () =>
+          await client
+            .from('profiles')
+            .select('*')
+            .eq('id', userId)
+            .maybeSingle()
+        );
 
         if (error) {
           throw error;
@@ -224,8 +228,20 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({
           setAuthError(translateAuthError(error));
           return;
         }
+
+        let activeSession = data.session ?? null;
+        if (
+          activeSession?.expires_at &&
+          activeSession.expires_at * 1000 <= Date.now() + 60_000
+        ) {
+          const {data: refreshed, error: refreshErr} =
+            await client.auth.refreshSession();
+          if (!mountedRef.current) return;
+          activeSession = !refreshErr ? (refreshed.session ?? null) : null;
+        }
+
         initialHandled = true;
-        await applySessionTransition(data.session ?? null);
+        await applySessionTransition(activeSession);
       } catch (err) {
         if (!mountedRef.current) return;
         setSession(null);
@@ -236,6 +252,26 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({
     };
 
     void initializeAuth();
+
+    const refreshOnResume = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      void client.auth.getSession().then(({data}) => {
+        const current = data.session;
+        if (
+          current?.expires_at &&
+          current.expires_at * 1000 <= Date.now() + 60_000
+        ) {
+          void client.auth.refreshSession();
+        }
+      });
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', refreshOnResume);
+      document.addEventListener('visibilitychange', refreshOnResume);
+    }
 
     const {data: subscriptionData} = client.auth.onAuthStateChange(
       (event, nextSession) => {
@@ -262,6 +298,10 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({
 
     return () => {
       mountedRef.current = false;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', refreshOnResume);
+        document.removeEventListener('visibilitychange', refreshOnResume);
+      }
       subscriptionData.subscription.unsubscribe();
     };
   }, [applySessionTransition]);

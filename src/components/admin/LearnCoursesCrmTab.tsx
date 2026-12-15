@@ -69,6 +69,7 @@ interface LearnCoursesCrmTabProps {
   isCloudEnabled?: boolean;
   isSyncingCourses?: boolean;
   coursesCloudMissingTable?: boolean;
+  coursesCloudError?: string | null;
   onCoursesChange: (next: LearnCourseRecord[]) => void;
   onPersistCourseToCloud?: (course: LearnCourseRecord) => Promise<boolean>;
   onDeleteCourseFromCloud?: (courseId: string) => Promise<boolean>;
@@ -84,6 +85,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
   isCloudEnabled = false,
   isSyncingCourses = false,
   coursesCloudMissingTable = false,
+  coursesCloudError = null,
   onCoursesChange,
   onPersistCourseToCloud,
   onDeleteCourseFromCloud,
@@ -776,6 +778,29 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
         onError={onError}
       />
 
+      {!coursesCloudMissingTable && coursesCloudError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-start justify-between gap-3 rounded-subcard bg-danger/10 border border-danger/30 px-3.5 py-2.5 text-[12.5px] text-[#f08b8b]"
+        >
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
+            <span>Ошибка облачной синхронизации курсов: {coursesCloudError}</span>
+          </div>
+          {onSyncLocalCoursesNow && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={isSyncingCourses}
+              onClick={() => void onSyncLocalCoursesNow()}
+            >
+              Повторить
+            </Button>
+          )}
+        </div>
+      )}
+
       {coursesCloudMissingTable && (
         <div
           role="alert"
@@ -905,7 +930,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                 Курсы в обучении ({courses.length})
               </h2>
               <p className="text-[12px] text-text-muted">
-                {isCloudEnabled && !coursesCloudMissingTable
+                {isCloudEnabled && !coursesCloudMissingTable && !coursesCloudError
                   ? 'Синхронизируются через облако и видны на всех устройствах.'
                   : 'Выберите курс, чтобы добавлять и редактировать уроки внутри него.'}
               </p>
