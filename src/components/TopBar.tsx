@@ -19,6 +19,7 @@ import {useAuth} from '../contexts/AuthContext';
 import {usePlayerProfile} from '../hooks';
 import {ChessiumLogoIcon} from './Icons';
 import {resolveTopBarRouteMeta} from './layout';
+import {PWAInstallButton} from './pwa';
 import {Avatar, Button, Input} from './ui';
 
 interface TopBarProps {
@@ -253,8 +254,9 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
           </div>
 
-          {/* Right: Global Player Search + Notifications + Account Menu */}
+          {/* Right: Install + Global Player Search + Notifications + Account Menu */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <PWAInstallButton variant="topbar" />
             <button
               type="button"
               onClick={() => {

@@ -23,3 +23,5 @@ export type {
   OnlineMatchPhase,
   RoomTimeControlRequest,
 } from './useOnlineChessGame';
+export {usePWAInstall} from './usePWAInstall';
+export {useOnlineStatus} from './useOnlineStatus';

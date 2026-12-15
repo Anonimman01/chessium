@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#172219" />
+      <stop offset="55%" stop-color="#0f1215" />
+      <stop offset="100%" stop-color="#0c0d10" />
+    </linearGradient>
+    <linearGradient id="knight" x1="160" y1="90" x2="350" y2="410" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#74ca67" />
+      <stop offset="100%" stop-color="#4e9e45" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)" />
+  <rect x="8" y="8" width="496" height="496" rx="100" stroke="#66B85A" stroke-opacity="0.24" stroke-width="6" />
+  <g transform="translate(58 58) scale(11)">
+    <path
+      d="M25.5 29.5H10.5C9.95 29.5 9.5 29.05 9.5 28.5V26.2C9.5 25.35 10.05 24.6 10.85 24.35L12.6 23.8C13.3 21.1 14.3 18.6 16.5 16.9C15.1 16.9 13.7 17.5 12.6 18.5C12.1 18.95 11.3 18.85 10.95 18.25L9.45 15.7C9.15 15.2 9.25 14.55 9.7 14.15L14.2 10.15L13.5 7.4C13.35 6.8 13.85 6.25 14.45 6.35L17.4 6.85C18.5 5.85 20.1 5.3 21.75 5.45C25.3 5.75 27.6 8.85 27.6 12.7C27.6 15.7 26.25 18.3 24.95 20.6C24.3 21.75 24.25 22.85 24.45 23.85L25.65 24.3C26.15 24.5 26.5 25 26.5 25.55V28.5C26.5 29.05 26.05 29.5 25.5 29.5Z"
+      fill="url(#knight)"
+    />
+    <rect x="8.5" y="30" width="19" height="2.2" rx="1.1" fill="#438e3a" />
+  </g>
+</svg>

@@ -4,6 +4,7 @@ import {NavLink} from 'react-router-dom';
 import {useAuth} from '../contexts/AuthContext';
 import {MOBILE_MORE_NAV_ITEMS, NavIcon} from './layout';
 import {Avatar} from './ui';
+import {PWAInstallButton} from './pwa';
 import {useAdminAccess, useDialogAccessibility, usePlayerProfile} from '../hooks';
 
 interface MobileMoreMenuProps {
@@ -168,8 +169,9 @@ export const MobileMoreMenu: React.FC<MobileMoreMenuProps> = ({
           )}
         </nav>
 
-        {/* Secondary Account Action */}
+        {/* Secondary Account Action & Install */}
         <div className="mt-3 pt-2.5 border-t border-border-divider space-y-1.5">
+          <PWAInstallButton variant="menu" onAction={onClose} />
           {isAuthenticated ? (
             <>
               <NavLink

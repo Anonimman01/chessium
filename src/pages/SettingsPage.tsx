@@ -10,6 +10,7 @@ import {
   MoonStar,
   Pencil,
   Settings,
+  Smartphone,
   UserPlus,
   UserRoundX,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ import {
   saveUiPreferences,
 } from '../chess/uiPreferences';
 import {PageHeader} from '../components/layout';
+import {PWAInstallButton} from '../components/pwa';
 import {Avatar, Badge, Button, Card, Select} from '../components/ui';
 import {useAuth} from '../contexts/AuthContext';
 import {useChessiumSettings, usePlayerProfile} from '../hooks';
@@ -432,6 +434,34 @@ export const SettingsPage: React.FC = () => {
               Не удалось синхронизировать настройки с облаком — изменения сохранены локально.
             </div>
           )}
+        </Card>
+
+        {/* Card 5: Приложение */}
+        <Card
+          as="section"
+          padding="lg"
+          aria-label="Приложение"
+          className="lg:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <span
+              aria-hidden="true"
+              className="w-10 h-10 rounded-subcard bg-accent-surface border border-border-accent flex items-center justify-center text-accent-text shrink-0"
+            >
+              <Smartphone className="w-5 h-5" strokeWidth={1.85} />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-[16px] font-semibold text-text-primary">
+                Приложение Chessium
+              </h2>
+              <p className="text-[12.5px] text-text-muted mt-0.5 leading-relaxed">
+                Установите Chessium на главный экран для быстрого запуска, полноэкранного режима и базовой работы без сети.
+              </p>
+            </div>
+          </div>
+          <div className="shrink-0">
+            <PWAInstallButton variant="card" />
+          </div>
         </Card>
       </div>
     </div>

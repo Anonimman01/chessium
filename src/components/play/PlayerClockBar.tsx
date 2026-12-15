@@ -50,9 +50,9 @@ export const PlayerClockBar: React.FC<PlayerClockBarProps> = ({
   return (
     <div
       data-player-bar={player.color}
-      className={`h-[48px] sm:h-[52px] rounded-[10px] border px-2.5 sm:px-3 flex items-center justify-between gap-2 select-none transition-colors duration-150 ${barClass}`}
+      className={`h-[44px] sm:h-[52px] rounded-[10px] border px-2 sm:px-3 flex items-center justify-between gap-2 select-none transition-colors duration-150 ${barClass}`}
     >
-      <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
         <Avatar
           src={player.avatarUrl}
           name={player.username}
@@ -102,14 +102,14 @@ export const PlayerClockBar: React.FC<PlayerClockBarProps> = ({
 
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         {timeControlLabel && (
-          <span className="hidden xs:inline-flex sm:inline-flex px-2 py-1 rounded-control bg-elevated border border-border-subtle text-[11px] font-medium text-text-secondary whitespace-nowrap">
+          <span className="hidden sm:inline-flex px-2 py-1 rounded-control bg-elevated border border-border-subtle text-[11px] font-medium text-text-secondary whitespace-nowrap">
             {timeControlLabel}
           </span>
         )}
         <div
           data-clock={player.color}
           data-clock-active={isClockRunning && isActiveTurn ? 'true' : 'false'}
-          className={`min-w-[78px] sm:min-w-[98px] h-[32px] sm:h-[36px] rounded-control border px-2.5 sm:px-3 font-mono text-[15px] sm:text-[18px] font-semibold tracking-tight tabular-nums flex items-center justify-center transition-colors duration-150 shrink-0 ${clockClass}`}
+          className={`min-w-[70px] sm:min-w-[98px] h-[30px] sm:h-[36px] rounded-control border px-2 sm:px-3 font-mono text-[14.5px] sm:text-[18px] font-semibold tracking-tight tabular-nums flex items-center justify-center transition-colors duration-150 shrink-0 ${clockClass}`}
         >
           {formatClockMs(remainingMs)}
         </div>

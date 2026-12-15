@@ -5,6 +5,7 @@ import {MobileMoreMenu} from './components/MobileMoreMenu';
 import {Sidebar} from './components/Sidebar';
 import {TopBar} from './components/TopBar';
 import {PageContainer} from './components/layout';
+import {OfflineIndicator} from './components/pwa';
 import {AdminCrmPage} from './pages/AdminCrmPage';
 import {AnalysisPage} from './pages/AnalysisPage';
 import {FriendsPage} from './pages/FriendsPage';
@@ -231,6 +232,8 @@ export default function App() {
         }}
         returnFocusRef={moreButtonRef}
       />
+
+      <OfflineIndicator />
     </div>
   );
 }

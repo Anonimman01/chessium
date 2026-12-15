@@ -332,7 +332,7 @@ export const PlayPage: React.FC = () => {
     : undefined;
 
   return (
-    <div className="w-full space-y-2.5 sm:space-y-3">
+    <div className="w-full space-y-2.5 sm:space-y-3 pb-4 lg:pb-0">
       <h1 className="sr-only">Играть онлайн — Chessium</h1>
 
       <div className="max-w-[1160px] mx-auto flex flex-col lg:flex-row lg:items-stretch lg:justify-center gap-3 sm:gap-4 xl:gap-5">
@@ -343,7 +343,24 @@ export const PlayPage: React.FC = () => {
             showPlayingScreen ? 'flex order-1' : 'hidden lg:flex order-2 lg:order-1'
           } items-stretch justify-center gap-2 lg:gap-2.5 min-w-0 lg:flex-1`}
         >
-          <div className="w-full max-w-[540px] lg:max-w-[min(600px,calc(100vh-204px))] min-w-0 flex flex-col gap-1.5 sm:gap-2">
+          <div className="w-full max-w-[min(540px,calc(100dvh-268px))] sm:max-w-[540px] lg:max-w-[min(600px,calc(100vh-204px))] min-w-0 flex flex-col gap-1.5 sm:gap-2">
+            {/* Mobile-only inline connection notice when playing */}
+            {showPlayingScreen &&
+              (online.connectionStatus !== 'connected' ||
+                (online.matchPhase === 'playing' && !online.opponentConnected)) && (
+                <div
+                  role="status"
+                  className="lg:hidden px-3 py-1.5 rounded-subcard bg-warning/10 border border-warning/35 flex items-center gap-2 text-[12px] font-medium text-gold"
+                >
+                  <WifiOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">
+                    {online.connectionStatus !== 'connected'
+                      ? 'Восстановление соединения с сервером...'
+                      : 'Соперник временно отключился'}
+                  </span>
+                </div>
+              )}
+
             {/* Mobile-only inline alerts when playing (error / draw offer) */}
             {showPlayingScreen && online.errorMessage && (
               <div
@@ -603,31 +620,36 @@ export const PlayPage: React.FC = () => {
                     <Button
                       variant="secondary"
                       size="sm"
+                      aria-label="Перевернуть доску"
+                      className="px-1.5 text-[11.5px]"
                       onClick={() => {
                         online.flipBoard();
                         setMobileBoardMenuOpen(false);
                       }}
-                      leftIcon={<FlipBoardIcon className="w-4 h-4" />}
+                      leftIcon={<FlipBoardIcon className="w-4 h-4 shrink-0" />}
                     >
-                      Перевернуть
+                      Поворот
                     </Button>
                     <Button
                       variant="secondary"
                       size="sm"
+                      aria-label={online.soundEnabled ? 'Выключить звук' : 'Включить звук'}
+                      className="px-1.5 text-[11.5px]"
                       onClick={() => online.setSoundEnabled((prev) => !prev)}
                       leftIcon={
                         online.soundEnabled ? (
-                          <SoundOnIcon className="w-4 h-4" />
+                          <SoundOnIcon className="w-4 h-4 shrink-0" />
                         ) : (
-                          <SoundOffIcon className="w-4 h-4" />
+                          <SoundOffIcon className="w-4 h-4 shrink-0" />
                         )
                       }
                     >
-                      {online.soundEnabled ? 'Звук вкл' : 'Без звука'}
+                      {online.soundEnabled ? 'Звук' : 'Тихо'}
                     </Button>
                     <Button
                       variant="secondary"
                       size="sm"
+                      className="px-1.5 text-[11.5px]"
                       onClick={() => {
                         setMobileBoardMenuOpen(false);
                         document
@@ -637,6 +659,43 @@ export const PlayPage: React.FC = () => {
                     >
                       Ходы ({activeGame.moves.length})
                     </Button>
+                  </div>
+                )}
+
+                {online.matchPhase === 'finished' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={activeGame.moves.length === 0}
+                      onClick={handleAnalyzeGame}
+                      leftIcon={<Microscope className="w-3.5 h-3.5 shrink-0" />}
+                    >
+                      Разобрать партию
+                    </Button>
+                    {online.opponentConnected ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={myRematchSent}
+                        onClick={online.requestRematch}
+                        leftIcon={<RefreshCw className="w-3.5 h-3.5 shrink-0" />}
+                      >
+                        {myRematchSent
+                          ? 'Ждём...'
+                          : opponentRematchSent
+                            ? 'Принять реванш'
+                            : 'Реванш'}
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={handleLeaveToLobby}
+                      >
+                        В лобби
+                      </Button>
+                    )}
                   </div>
                 )}
 
