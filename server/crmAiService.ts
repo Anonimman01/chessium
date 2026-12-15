@@ -210,9 +210,15 @@ function classifyGeminiError(err: unknown): {
 
 function mapGeminiError(err: unknown): {statusCode: number; message: string} {
   if (err && typeof err === 'object' && 'statusCode' in err && typeof err.statusCode === 'number') {
+    const rawCode = err.statusCode;
+    const safeCode =
+      Number.isInteger(rawCode) && rawCode >= 400 && rawCode <= 599 && rawCode !== 500
+        ? rawCode
+        : 502;
+    const rawMsg = err instanceof Error ? err.message.trim() : '';
     return {
-      statusCode: err.statusCode,
-      message: err instanceof Error ? err.message : 'Ошибка ИИ-сервиса.',
+      statusCode: safeCode,
+      message: rawMsg || 'Временная ошибка ИИ-сервиса. Повторите попытку через пару секунд.',
     };
   }
   const classified = classifyGeminiError(err);
@@ -234,12 +240,12 @@ function mapGeminiError(err: unknown): {statusCode: number; message: string} {
   if (classified.kind === 'bad_request') {
     return {
       statusCode: 400,
-      message: `Некорректный запрос к Gemini API: ${classified.message}`,
+      message: `Некорректный запрос к Gemini API: ${classified.message || 'проверьте параметры запроса.'}`,
     };
   }
   return {
     statusCode: 502,
-    message: `Не удалось получить ответ от Gemini: ${classified.message}`,
+    message: `Не удалось получить ответ от Gemini: ${classified.message || 'временная ошибка сервиса.'}`,
   };
 }
 

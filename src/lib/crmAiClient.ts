@@ -94,11 +94,14 @@ async function postCrmAi<TReq extends object, TRes>(
     body: JSON.stringify(payload),
   });
 
+  const rawText = await response.text().catch(() => '');
   let data: Record<string, unknown> | null = null;
-  try {
-    data = (await response.json()) as Record<string, unknown>;
-  } catch {
-    data = null;
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      data = null;
+    }
   }
 
   if (!response.ok) {
@@ -108,13 +111,17 @@ async function postCrmAi<TReq extends object, TRes>(
       );
     }
     const errMsg =
-      data && typeof data.error === 'string'
+      data && typeof data.error === 'string' && data.error.trim()
         ? data.error
-        : `Ошибка сервера (${response.status}).`;
+        : `Ошибка сервера (${response.status})${
+            rawText && !rawText.trimStart().startsWith('<')
+              ? `: ${rawText.trim().slice(0, 180)}`
+              : '.'
+          }`;
     throw new Error(errMsg);
   }
 
-  return data as TRes;
+  return (data ?? {}) as TRes;
 }
 
 export async function generatePuzzlesWithGemini(params: {

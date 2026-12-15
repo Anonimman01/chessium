@@ -167,6 +167,34 @@ async function startServer(): Promise<void> {
     res.status(404).json({error: 'API route not found.'});
   });
 
+  app.use(
+    (
+      err: unknown,
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (!req.path.startsWith('/api/')) {
+        next(err);
+        return;
+      }
+      const status =
+        err &&
+        typeof err === 'object' &&
+        'status' in err &&
+        typeof err.status === 'number' &&
+        err.status >= 400 &&
+        err.status <= 599
+          ? err.status
+          : 500;
+      const message =
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'Внутренняя ошибка API-сервера.';
+      res.status(status).json({error: message});
+    }
+  );
+
   if (!IS_PROD) {
     const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({

@@ -7,7 +7,7 @@ import {
   generatePuzzlesWithAi,
   getGeminiPoolStatus,
   mapGeminiError,
-} from '../../../server/crmAiService';
+} from '../../../server/crmAiService.ts';
 
 interface ServerlessReq extends IncomingMessage {
   query?: Record<string, string | string[] | undefined>;
@@ -15,19 +15,21 @@ interface ServerlessReq extends IncomingMessage {
 }
 
 interface ServerlessRes extends ServerResponse {
-  status?: (code: number) => ServerlessRes;
+  status?: (code: number) => ServerlessRes | void;
   json?: (payload: unknown) => void;
 }
 
 function sendJson(res: ServerlessRes, statusCode: number, payload: unknown): void {
+  const safeCode =
+    Number.isInteger(statusCode) && statusCode >= 200 && statusCode <= 599 ? statusCode : 500;
   if (typeof res.status === 'function' && typeof res.json === 'function') {
-    const target = res.status(statusCode);
-    if (typeof target.json === 'function') {
+    const target = res.status(safeCode);
+    if (target && typeof target.json === 'function') {
       target.json(payload);
       return;
     }
   }
-  res.statusCode = statusCode;
+  res.statusCode = safeCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.end(JSON.stringify(payload));
 }
@@ -73,19 +75,18 @@ export default async function handler(
     return;
   }
 
-  if (action === 'status' && req.method === 'GET') {
-    sendJson(res, 200, getGeminiPoolStatus());
-    return;
-  }
-
-  if (req.method !== 'POST') {
-    sendJson(res, 405, {error: `Метод ${req.method ?? 'UNKNOWN'} не поддерживается.`});
-    return;
-  }
-
-  const body = await readJsonBody(req);
-
   try {
+    if (action === 'status' && req.method === 'GET') {
+      sendJson(res, 200, getGeminiPoolStatus());
+      return;
+    }
+
+    if (req.method !== 'POST') {
+      sendJson(res, 405, {error: `Метод ${req.method ?? 'UNKNOWN'} не поддерживается.`});
+      return;
+    }
+
+    const body = await readJsonBody(req);
     if (action === 'generate-puzzles') {
       const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
       if (prompt.length < 3) {
