@@ -35,22 +35,22 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
       as="section"
       aria-label="Основная информация профиля"
       padding="lg"
-      className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4"
+      className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3.5 sm:gap-4 p-4 sm:p-6"
     >
-      <div className="flex items-start gap-4 min-w-0">
+      <div className="flex items-start gap-3 sm:gap-4 min-w-0">
         <Avatar
           src={profile.avatarUrl}
           name={profile.displayName}
           size="xl"
           isOnline={isAuthenticated}
-          className="w-[64px] h-[64px] sm:w-[72px] sm:h-[72px]"
+          className="w-[56px] h-[56px] sm:w-[72px] sm:h-[72px]"
         />
 
         <div className="min-w-0 space-y-1.5">
           <div className="flex items-center gap-2.5 flex-wrap">
             <h2
               data-testid="profile-display-name"
-              className="text-[20px] sm:text-[22px] font-semibold tracking-tight text-text-primary leading-tight break-words"
+              className="text-[18px] sm:text-[22px] font-semibold tracking-tight text-text-primary leading-tight break-words"
             >
               {profile.displayName}
             </h2>

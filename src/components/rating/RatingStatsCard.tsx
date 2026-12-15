@@ -41,7 +41,7 @@ export const RatingStatsCard: React.FC<RatingStatsCardProps> = ({
       as="section"
       aria-label="Статистика рейтинговых партий"
       padding="lg"
-      className="flex flex-col justify-between gap-4"
+      className="flex flex-col justify-between gap-3.5 sm:gap-4 p-4 sm:p-6"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -53,78 +53,78 @@ export const RatingStatsCard: React.FC<RatingStatsCardProps> = ({
         </span>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-3.5 py-3">
-          <p className="text-[12px] text-text-muted flex items-center gap-1.5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
+        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-2.5 sm:px-3.5 py-2.5 sm:py-3">
+          <p className="text-[11.5px] sm:text-[12px] text-text-muted flex items-center gap-1.5">
             <Crown className="w-3.5 h-3.5 text-accent shrink-0" strokeWidth={1.9} aria-hidden="true" />
             <span>Победы</span>
           </p>
           <p
             data-testid="stats-wins"
-            className="mt-2 text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary"
+            className="mt-1.5 sm:mt-2 text-[19px] sm:text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary"
           >
             {wins}
           </p>
         </div>
 
-        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-3.5 py-3">
-          <p className="text-[12px] text-text-muted flex items-center gap-1.5">
+        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-2.5 sm:px-3.5 py-2.5 sm:py-3">
+          <p className="text-[11.5px] sm:text-[12px] text-text-muted flex items-center gap-1.5">
             <XCircle className="w-3.5 h-3.5 text-danger shrink-0" strokeWidth={1.9} aria-hidden="true" />
             <span>Поражения</span>
           </p>
           <p
             data-testid="stats-losses"
-            className="mt-2 text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary"
+            className="mt-1.5 sm:mt-2 text-[19px] sm:text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary"
           >
             {losses}
           </p>
         </div>
 
-        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-3.5 py-3">
-          <p className="text-[12px] text-text-muted flex items-center gap-1.5">
+        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-2.5 sm:px-3.5 py-2.5 sm:py-3">
+          <p className="text-[11.5px] sm:text-[12px] text-text-muted flex items-center gap-1.5">
             <Scale className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.9} aria-hidden="true" />
             <span>Ничьи</span>
           </p>
           <p
             data-testid="stats-draws"
-            className="mt-2 text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary"
+            className="mt-1.5 sm:mt-2 text-[19px] sm:text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary"
           >
             {draws}
           </p>
         </div>
 
-        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-3.5 py-3">
-          <p className="text-[12px] text-text-muted flex items-center gap-1.5">
+        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-2.5 sm:px-3.5 py-2.5 sm:py-3">
+          <p className="text-[11.5px] sm:text-[12px] text-text-muted flex items-center gap-1.5">
             <TrendingUp className="w-3.5 h-3.5 text-accent shrink-0" strokeWidth={1.9} aria-hidden="true" />
             <span>% побед</span>
           </p>
           <p
             data-testid="stats-winrate"
-            className="mt-2 text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary"
+            className="mt-1.5 sm:mt-2 text-[19px] sm:text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary"
           >
             {hasGames ? `${winRate}%` : '—'}
           </p>
         </div>
 
-        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-3.5 py-3">
-          <p className="text-[12px] text-text-muted flex items-center gap-1.5">
+        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-2.5 sm:px-3.5 py-2.5 sm:py-3">
+          <p className="text-[11.5px] sm:text-[12px] text-text-muted flex items-center gap-1.5">
             <Flame className="w-3.5 h-3.5 text-text-secondary shrink-0" strokeWidth={1.9} aria-hidden="true" />
-            <span>Серия побед</span>
+            <span className="truncate">Серия побед</span>
           </p>
           <p
             title={`Текущая серия: ${currentWinStreak}, лучшая: ${bestWinStreak}`}
-            className="mt-2 text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary"
+            className="mt-1.5 sm:mt-2 text-[19px] sm:text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary"
           >
             {bestWinStreak}
           </p>
         </div>
 
-        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-3.5 py-3">
-          <p className="text-[12px] text-text-muted flex items-center gap-1.5">
+        <div className="rounded-subcard bg-elevated/60 border border-border-subtle px-2.5 sm:px-3.5 py-2.5 sm:py-3">
+          <p className="text-[11.5px] sm:text-[12px] text-text-muted flex items-center gap-1.5">
             <Star className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.9} aria-hidden="true" />
-            <span>Лучший рейтинг</span>
+            <span className="truncate">Лучший рейтинг</span>
           </p>
-          <p className="mt-2 text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary">
+          <p className="mt-1.5 sm:mt-2 text-[19px] sm:text-[22px] font-bold font-mono tabular-nums leading-none text-text-primary">
             {peakRating !== null ? peakRating : '—'}
           </p>
         </div>

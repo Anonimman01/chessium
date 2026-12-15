@@ -415,11 +415,12 @@ export const RatingPage: React.FC = () => {
             onChange={handlePeriodChange}
             ariaLabel="Период статистики"
             variant="segmented"
+            scrollableOnMobile
           />
         }
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
         <Tabs
           items={RATING_POOLS.map(({id, label}) => ({
             id,
@@ -429,6 +430,7 @@ export const RatingPage: React.FC = () => {
           value={selectedPool}
           onChange={handlePoolChange}
           ariaLabel="Категории рейтинга"
+          scrollableOnMobile
         />
 
         {!isConfigured && (

@@ -117,8 +117,8 @@ export const RatingHistoryChart: React.FC<RatingHistoryChartProps> = ({
             />
           </svg>
 
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-            <p className="text-[13px] font-medium text-text-secondary bg-surface/90 px-3 py-1 rounded-control border border-border-subtle">
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3 sm:px-4">
+            <p className="text-[12px] sm:text-[13px] font-medium text-text-secondary bg-surface/90 px-2.5 sm:px-3 py-1 rounded-control border border-border-subtle max-w-[300px]">
               Сыграйте первую рейтинговую партию в категории {poolLabel}
             </p>
             <Link

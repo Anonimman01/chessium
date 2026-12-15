@@ -53,7 +53,7 @@ export const ProfileRatingSection: React.FC<ProfileRatingSectionProps> = ({
         </Link>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         {ratings.map((item) => {
           const deltaVariant =
             item.totalDelta > 0
@@ -74,7 +74,7 @@ export const ProfileRatingSection: React.FC<ProfileRatingSectionProps> = ({
             <Card
               key={item.pool}
               padding="md"
-              className="flex flex-col justify-between gap-3"
+              className="flex flex-col justify-between gap-2.5 sm:gap-3 p-3 sm:p-4"
               data-testid={`profile-rating-${item.pool}`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -97,7 +97,7 @@ export const ProfileRatingSection: React.FC<ProfileRatingSectionProps> = ({
 
               {item.hasRating && item.currentRating !== null ? (
                 <div className="space-y-1">
-                  <p className="text-[26px] leading-none font-bold font-mono tabular-nums text-text-primary">
+                  <p className="text-[22px] sm:text-[26px] leading-none font-bold font-mono tabular-nums text-text-primary">
                     {item.currentRating}
                   </p>
                   <p className="text-[12px] text-text-muted tabular-nums">

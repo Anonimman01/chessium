@@ -29,6 +29,7 @@ export const TournamentHeader: React.FC<TournamentHeaderProps> = ({
             size="md"
             leftIcon={<Plus className="w-4 h-4" strokeWidth={2} aria-hidden="true" />}
             onClick={onCreateClick}
+            className="w-full sm:w-auto"
           >
             Создать турнир
           </Button>

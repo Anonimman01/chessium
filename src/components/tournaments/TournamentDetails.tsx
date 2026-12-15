@@ -105,7 +105,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
         </Button>
       </div>
 
-      <Card padding="lg" className="space-y-4">
+      <Card padding="lg" className="space-y-3.5 sm:space-y-4 p-4 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -226,34 +226,34 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-border-subtle">
-          <div className="rounded-subcard bg-sidebar border border-border-subtle p-3 space-y-1">
-            <span className="inline-flex items-center gap-1.5 text-[11.5px] text-text-muted">
-              <Clock className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 pt-3 border-t border-border-subtle">
+          <div className="rounded-subcard bg-sidebar border border-border-subtle p-2.5 sm:p-3 space-y-1">
+            <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-[11.5px] text-text-muted">
+              <Clock className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               Контроль
             </span>
-            <p className="text-[14px] font-semibold font-mono tabular-nums text-text-primary">
+            <p className="text-[13.5px] sm:text-[14px] font-semibold font-mono tabular-nums text-text-primary">
               {tournament.timeControl.displayTime}{' '}
-              <span className="font-sans font-normal text-[12px] text-text-muted">
+              <span className="font-sans font-normal text-[11.5px] sm:text-[12px] text-text-muted">
                 {tournament.timeControl.label}
               </span>
             </p>
           </div>
 
-          <div className="rounded-subcard bg-sidebar border border-border-subtle p-3 space-y-1">
-            <span className="inline-flex items-center gap-1.5 text-[11.5px] text-text-muted">
-              <Users className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+          <div className="rounded-subcard bg-sidebar border border-border-subtle p-2.5 sm:p-3 space-y-1">
+            <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-[11.5px] text-text-muted">
+              <Users className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               Участники
             </span>
-            <p className="text-[14px] font-semibold font-mono tabular-nums text-text-primary">
+            <p className="text-[13.5px] sm:text-[14px] font-semibold font-mono tabular-nums text-text-primary">
               {tournament.participants.length} / {tournament.maxParticipants}
             </p>
           </div>
 
-          <div className="rounded-subcard bg-sidebar border border-border-subtle p-3 space-y-1">
-            <span className="text-[11.5px] text-text-muted block">Ваше участие</span>
+          <div className="rounded-subcard bg-sidebar border border-border-subtle p-2.5 sm:p-3 space-y-1">
+            <span className="text-[11px] sm:text-[11.5px] text-text-muted block">Ваше участие</span>
             <p
-              className={`text-[13px] font-medium ${
+              className={`text-[12.5px] sm:text-[13px] font-medium ${
                 isRegistered ? 'text-accent-text' : 'text-text-secondary'
               }`}
             >
@@ -265,12 +265,12 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
             </p>
           </div>
 
-          <div className="rounded-subcard bg-sidebar border border-border-subtle p-3 space-y-1">
-            <span className="inline-flex items-center gap-1.5 text-[11.5px] text-text-muted">
-              <Calendar className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+          <div className="rounded-subcard bg-sidebar border border-border-subtle p-2.5 sm:p-3 space-y-1">
+            <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-[11.5px] text-text-muted">
+              <Calendar className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               {tournament.startedAt ? 'Начало' : 'Создан'}
             </span>
-            <p className="text-[12.5px] font-medium text-text-primary tabular-nums">
+            <p className="text-[12px] sm:text-[12.5px] font-medium text-text-primary tabular-nums">
               {formatDateTime(tournament.startedAt ?? tournament.createdAt)}
             </p>
           </div>

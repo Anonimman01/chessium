@@ -60,23 +60,23 @@ export const RatingProfileCard: React.FC<RatingProfileCardProps> = ({
       as="section"
       aria-label={`Рейтинговый профиль ${poolLabel}`}
       padding="lg"
-      className="flex flex-col justify-between gap-5"
+      className="flex flex-col justify-between gap-4 sm:gap-5 p-4 sm:p-6"
     >
-      <div className="flex items-center gap-4 min-w-0">
+      <div className="flex items-center gap-3 sm:gap-4 min-w-0">
         {hasProfile && username ? (
           <Avatar
             src={avatarUrl}
             name={username}
             size="xl"
             isOnline={isOnline}
-            className="w-16 h-16"
+            className="w-12 h-12 sm:w-16 sm:h-16"
           />
         ) : (
           <span
             aria-hidden="true"
-            className="w-16 h-16 rounded-full bg-sidebar border border-border-subtle flex items-center justify-center text-text-muted shrink-0"
+            className="w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-sidebar border border-border-subtle flex items-center justify-center text-text-muted shrink-0"
           >
-            <UserRoundX className="w-7 h-7" strokeWidth={1.65} />
+            <UserRoundX className="w-6 h-6 sm:w-7 sm:h-7" strokeWidth={1.65} />
           </span>
         )}
 
@@ -128,7 +128,7 @@ export const RatingProfileCard: React.FC<RatingProfileCardProps> = ({
         </div>
       </div>
 
-      <dl className="grid grid-cols-3 gap-3 pt-4 border-t border-border-divider">
+      <dl className="grid grid-cols-3 gap-2 sm:gap-3 pt-3 sm:pt-4 border-t border-border-divider">
         <div>
           <dt className="text-[11.5px] text-text-muted">Изменение</dt>
           <dd className="mt-1">

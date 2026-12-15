@@ -14,6 +14,7 @@ export interface TabsProps<T extends string = string> {
   onChange: (value: T) => void;
   ariaLabel: string;
   variant?: 'segmented' | 'surface';
+  scrollableOnMobile?: boolean;
   className?: string;
 }
 
@@ -23,6 +24,7 @@ export function Tabs<T extends string>({
   onChange,
   ariaLabel,
   variant = 'surface',
+  scrollableOnMobile = false,
   className = '',
 }: TabsProps<T>) {
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -58,7 +60,11 @@ export function Tabs<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`flex flex-wrap items-center gap-1.5 sm:gap-2 ${
+      className={`flex items-center gap-1.5 sm:gap-2 ${
+        scrollableOnMobile
+          ? 'flex-nowrap overflow-x-auto max-w-full pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible sm:pb-0'
+          : 'flex-wrap'
+      } ${
         variant === 'segmented'
           ? 'p-1 rounded-subcard bg-sidebar border border-border-subtle inline-flex max-w-full'
           : ''

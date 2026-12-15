@@ -53,6 +53,7 @@ export const ProfileStatsSection: React.FC<ProfileStatsSectionProps> = ({
           onChange={onScopeChange}
           ariaLabel="Категория статистики"
           variant="surface"
+          scrollableOnMobile
         />
       </div>
 
@@ -71,61 +72,61 @@ export const ProfileStatsSection: React.FC<ProfileStatsSectionProps> = ({
         />
       ) : (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
-            <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5">
-              <p className="text-[11.5px] text-text-muted">Всего</p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 sm:gap-2.5">
+            <div className="rounded-subcard bg-sidebar border border-border-subtle px-2.5 sm:px-3 py-2 sm:py-2.5">
+              <p className="text-[11px] sm:text-[11.5px] text-text-muted">Всего</p>
               <p
                 data-testid="profile-stats-total"
-                className="mt-1 text-[19px] font-semibold font-mono tabular-nums text-text-primary"
+                className="mt-1 text-[17px] sm:text-[19px] font-semibold font-mono tabular-nums text-text-primary"
               >
                 {stats.gamesPlayed}
               </p>
             </div>
-            <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5">
-              <p className="text-[11.5px] text-text-muted">Победы</p>
+            <div className="rounded-subcard bg-sidebar border border-border-subtle px-2.5 sm:px-3 py-2 sm:py-2.5">
+              <p className="text-[11px] sm:text-[11.5px] text-text-muted">Победы</p>
               <p
                 data-testid="profile-stats-wins"
-                className="mt-1 text-[19px] font-semibold font-mono tabular-nums text-success-text"
+                className="mt-1 text-[17px] sm:text-[19px] font-semibold font-mono tabular-nums text-success-text"
               >
                 {stats.wins}
               </p>
             </div>
-            <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5">
-              <p className="text-[11.5px] text-text-muted">Поражения</p>
-              <p className="mt-1 text-[19px] font-semibold font-mono tabular-nums text-[#f08b8b]">
+            <div className="rounded-subcard bg-sidebar border border-border-subtle px-2.5 sm:px-3 py-2 sm:py-2.5">
+              <p className="text-[11px] sm:text-[11.5px] text-text-muted">Поражения</p>
+              <p className="mt-1 text-[17px] sm:text-[19px] font-semibold font-mono tabular-nums text-[#f08b8b]">
                 {stats.losses}
               </p>
             </div>
-            <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5">
-              <p className="text-[11.5px] text-text-muted">Ничьи</p>
-              <p className="mt-1 text-[19px] font-semibold font-mono tabular-nums text-text-primary">
+            <div className="rounded-subcard bg-sidebar border border-border-subtle px-2.5 sm:px-3 py-2 sm:py-2.5">
+              <p className="text-[11px] sm:text-[11.5px] text-text-muted">Ничьи</p>
+              <p className="mt-1 text-[17px] sm:text-[19px] font-semibold font-mono tabular-nums text-text-primary">
                 {stats.draws}
               </p>
             </div>
-            <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5">
-              <p className="text-[11.5px] text-text-muted">% побед</p>
+            <div className="rounded-subcard bg-sidebar border border-border-subtle px-2.5 sm:px-3 py-2 sm:py-2.5">
+              <p className="text-[11px] sm:text-[11.5px] text-text-muted">% побед</p>
               <p
                 data-testid="profile-stats-winrate"
-                className="mt-1 text-[19px] font-semibold font-mono tabular-nums text-text-primary"
+                className="mt-1 text-[17px] sm:text-[19px] font-semibold font-mono tabular-nums text-text-primary"
               >
                 {stats.winRate}%
               </p>
             </div>
-            <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5">
-              <p className="text-[11.5px] text-text-muted flex items-center gap-1">
+            <div className="rounded-subcard bg-sidebar border border-border-subtle px-2.5 sm:px-3 py-2 sm:py-2.5">
+              <p className="text-[11px] sm:text-[11.5px] text-text-muted flex items-center gap-1">
                 <Flame className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
                 <span className="truncate">Серия</span>
               </p>
-              <p className="mt-1 text-[19px] font-semibold font-mono tabular-nums text-text-primary">
+              <p className="mt-1 text-[17px] sm:text-[19px] font-semibold font-mono tabular-nums text-text-primary">
                 {stats.currentWinStreak}
               </p>
             </div>
-            <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2.5 col-span-2 sm:col-span-2 lg:col-span-1">
-              <p className="text-[11.5px] text-text-muted flex items-center gap-1">
+            <div className="rounded-subcard bg-sidebar border border-border-subtle px-2.5 sm:px-3 py-2 sm:py-2.5 col-span-2 sm:col-span-2 lg:col-span-1">
+              <p className="text-[11px] sm:text-[11.5px] text-text-muted flex items-center gap-1">
                 <Trophy className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.75} aria-hidden="true" />
                 <span className="truncate">Лучшая</span>
               </p>
-              <p className="mt-1 text-[19px] font-semibold font-mono tabular-nums text-text-primary">
+              <p className="mt-1 text-[17px] sm:text-[19px] font-semibold font-mono tabular-nums text-text-primary">
                 {stats.bestWinStreak}
               </p>
             </div>

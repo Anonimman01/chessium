@@ -290,7 +290,7 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
                 onClick={() => onSelectTarget(row.target)}
                 className="w-full py-2.5 text-left hover:bg-elevated rounded-control px-1.5 -mx-1.5 transition-colors cursor-pointer focus-ring"
               >
-                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] items-center gap-2.5">
+                <div className="hidden sm:grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] items-center gap-2.5">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="text-[13px] font-medium text-text-primary truncate">
                       {row.whiteName}
@@ -308,7 +308,7 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1.5 text-[11.5px] whitespace-nowrap justify-end pl-1">
-                    <span className="hidden sm:inline-flex items-center gap-1 text-text-muted max-w-[132px] truncate">
+                    <span className="inline-flex items-center gap-1 text-text-muted max-w-[132px] truncate">
                       <MetaIcon className="w-3 h-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                       <span className="truncate">{row.metaLabel}</span>
                     </span>
@@ -316,9 +316,25 @@ export const RecentGamesCard: React.FC<RecentGamesCardProps> = ({
                   </div>
                 </div>
 
-                <div className="sm:hidden mt-1 flex items-center text-[11px] text-text-muted leading-tight">
-                  <MetaIcon className="w-3 h-3 mr-1 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                  <span className="truncate">{row.metaLabel}</span>
+                <div className="sm:hidden flex items-center justify-between gap-2.5">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-1.5 text-[13px] text-text-primary min-w-0">
+                      <span className="font-medium truncate">{row.whiteName}</span>
+                      <span className="text-text-muted text-[11.5px] shrink-0">vs</span>
+                      <span className="font-medium truncate">{row.blackName}</span>
+                    </div>
+                    <div className="flex items-center text-[11px] text-text-muted leading-tight">
+                      <MetaIcon className="w-3 h-3 mr-1 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                      <span className="truncate">{row.metaLabel}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span className={`text-[12px] font-semibold tabular-nums whitespace-nowrap ${scoreColor}`}>
+                      {row.score}
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  </div>
                 </div>
               </button>
             );

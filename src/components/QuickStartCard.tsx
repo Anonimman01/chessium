@@ -72,10 +72,10 @@ export const QuickStartCard: React.FC<QuickStartCardProps> = ({
               <div aria-hidden="true" className="mb-1 sm:mb-2 flex items-center justify-center h-5 sm:h-6">
                 {renderModeIcon(mode.id)}
               </div>
-              <div className="text-[15px] sm:text-[18px] font-semibold text-text-primary leading-tight tabular-nums tracking-[-0.02em]">
+              <div className="text-[13.5px] sm:text-[18px] font-semibold text-text-primary leading-tight tabular-nums tracking-[-0.03em] sm:tracking-[-0.02em]">
                 {mode.time}
               </div>
-              <div className="mt-0.5 text-[11px] sm:text-[12px] text-text-muted font-normal truncate max-w-full">
+              <div className="mt-0.5 text-[10.5px] sm:text-[12px] text-text-muted font-normal truncate max-w-full">
                 {mode.label}
               </div>
             </button>

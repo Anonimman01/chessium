@@ -69,7 +69,68 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
         />
       ) : (
         <>
-          <div className="overflow-x-auto">
+          {/* Mobile compact list (no horizontal scroll needed) */}
+          <div className="md:hidden divide-y divide-border-subtle">
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2 bg-sidebar border-b border-border-subtle text-[11px] font-medium text-text-muted uppercase tracking-wider">
+              <span>Игрок</span>
+              <button
+                type="button"
+                onClick={onToggleSort}
+                aria-label={`Сортировать по рейтингу (${sortOrder === 'desc' ? 'по убыванию' : 'по возрастанию'})`}
+                className="inline-flex items-center gap-1 hover:text-text-primary transition-colors cursor-pointer uppercase focus-ring rounded-sm touch-target"
+              >
+                <span>Рейтинг</span>
+                {sortOrder === 'desc' ? (
+                  <ArrowDown className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <ArrowUp className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                )}
+              </button>
+            </div>
+
+            {rows.map((row) => (
+              <div
+                key={row.playerId}
+                data-current-user={row.isCurrentUser ? 'true' : undefined}
+                className={`flex items-center justify-between gap-2.5 px-3.5 py-2.5 ${
+                  row.isCurrentUser ? 'bg-accent-surface/55' : ''
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-7 text-[12px] font-mono tabular-nums text-text-muted shrink-0">
+                    #{row.rank}
+                  </span>
+                  <Avatar
+                    src={row.avatarUrl}
+                    name={row.username}
+                    size="sm"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[13px] font-medium text-text-primary truncate">
+                        {row.username}
+                      </span>
+                      {row.isCurrentUser && (
+                        <Badge variant="success" size="sm">
+                          Вы
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-text-muted font-mono tabular-nums">
+                      {row.gamesPlayed} игр · {row.wins} поб. · {row.winRate}%
+                    </p>
+                  </div>
+                </div>
+
+                <span className="font-mono text-[14px] font-semibold tabular-nums text-text-primary shrink-0">
+                  {row.rating}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop table */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full min-w-[540px] text-left border-collapse">
               <thead>
                 <tr className="border-b border-border-subtle bg-sidebar text-[11.5px] font-medium text-text-muted uppercase tracking-wider">

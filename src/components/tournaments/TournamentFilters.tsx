@@ -39,6 +39,7 @@ export const TournamentFilters: React.FC<TournamentFiltersProps> = ({
           onChange={onStatusFilterChange}
           ariaLabel="Фильтр турниров по статусу"
           variant="surface"
+          scrollableOnMobile
         />
       </div>
 
@@ -52,7 +53,7 @@ export const TournamentFilters: React.FC<TournamentFiltersProps> = ({
         <Select
           id="tournament-format-filter"
           size="sm"
-          containerClassName="w-auto min-w-[168px]"
+          containerClassName="flex-1 sm:flex-none sm:w-auto sm:min-w-[168px]"
           value={formatFilter}
           onChange={(e) => onFormatFilterChange(e.target.value as TournamentFilterFormat)}
         >

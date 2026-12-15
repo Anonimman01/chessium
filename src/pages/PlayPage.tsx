@@ -34,6 +34,7 @@ import {
   TimeControlCategory,
   TimeControlConfig,
   clearSavedLocalGame,
+  computeMaterialBalance,
   createAnalysisFromLocalGame,
   createCustomTimeControl,
   formatGameResultText,
@@ -275,6 +276,11 @@ export const PlayPage: React.FC = () => {
   const topColor = boardOrientation === 'w' ? 'b' : 'w';
   const bottomColor = boardOrientation;
 
+  const materialBalance = useMemo(
+    () => (activeGame ? computeMaterialBalance(online.displayedFen) : null),
+    [activeGame, online.displayedFen]
+  );
+
   const isBoardInteractive = Boolean(
     isAuthenticated &&
       activeGame &&
@@ -424,6 +430,21 @@ export const PlayPage: React.FC = () => {
                     : online.opponentConnected
                 }
                 timeControlLabel={activeTimeControlBadge}
+                capturedPieces={
+                  materialBalance
+                    ? topColor === 'w'
+                      ? materialBalance.capturedByWhite
+                      : materialBalance.capturedByBlack
+                    : undefined
+                }
+                capturedColor={topColor === 'w' ? 'b' : 'w'}
+                materialAdvantage={
+                  materialBalance
+                    ? topColor === 'w'
+                      ? materialBalance.whiteAdvantage
+                      : materialBalance.blackAdvantage
+                    : 0
+                }
               />
             ) : (
               <div className="h-[40px] sm:h-[48px] px-2.5 sm:px-3 rounded-[10px] bg-surface border border-border-subtle flex items-center justify-between gap-2">
@@ -488,6 +509,21 @@ export const PlayPage: React.FC = () => {
                   bottomColor === myColor
                     ? online.connectionStatus === 'connected'
                     : online.opponentConnected
+                }
+                capturedPieces={
+                  materialBalance
+                    ? bottomColor === 'w'
+                      ? materialBalance.capturedByWhite
+                      : materialBalance.capturedByBlack
+                    : undefined
+                }
+                capturedColor={bottomColor === 'w' ? 'b' : 'w'}
+                materialAdvantage={
+                  materialBalance
+                    ? bottomColor === 'w'
+                      ? materialBalance.whiteAdvantage
+                      : materialBalance.blackAdvantage
+                    : 0
                 }
               />
             ) : (

@@ -41,6 +41,7 @@ import {
   applyAnalysisBoardMove,
   buildEngineSlotPlaceholder,
   buildPgnExportFilename,
+  computeMaterialBalance,
   createEmptyAnalysisState,
   deleteSavedAnalysis,
   detectOpeningFromMoves,
@@ -93,6 +94,7 @@ import {
   ChessBoardHintArrow,
   ChessBoardMoveBadge,
   ChessMovePayload,
+  MaterialStrip,
 } from '../components/chess';
 import {ChessiumLogoIcon} from '../components/Icons';
 import {Button, Tabs} from '../components/ui';
@@ -369,6 +371,10 @@ export const AnalysisPage: React.FC = () => {
   const activeFen = useMemo(() => getActiveAnalysisFen(session), [session]);
   const activeLastMove = useMemo(() => getActiveAnalysisLastMove(session), [session]);
   const positionInfo = useMemo(() => parseFenPosition(activeFen), [activeFen]);
+  const materialBalance = useMemo(
+    () => computeMaterialBalance(activeFen),
+    [activeFen]
+  );
   const engineSlot = useMemo(() => buildEngineSlotPlaceholder(session), [session]);
 
   const targetEvalFen = useMemo(
@@ -1068,13 +1074,29 @@ export const AnalysisPage: React.FC = () => {
             <div className="h-[28px] sm:h-[32px] flex items-center justify-between gap-2 px-0.5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <PlayerSilhouetteAvatar color={topColor} />
-                <span className="text-[13.5px] font-semibold text-text-primary truncate">
+                <span className="text-[13.5px] font-semibold text-text-primary truncate shrink-0 max-w-[48%] sm:max-w-[60%]">
                   {topName}
                 </span>
                 {panelView !== 'setup' && positionInfo.turn === topColor && !positionInfo.isGameOver && (
-                  <span className="text-[11.5px] text-text-muted whitespace-nowrap">
+                  <span className="text-[11.5px] text-text-muted whitespace-nowrap shrink-0">
                     · Ход
                   </span>
+                )}
+                {panelView !== 'setup' && (
+                  <MaterialStrip
+                    capturedPieces={
+                      topColor === 'w'
+                        ? materialBalance.capturedByWhite
+                        : materialBalance.capturedByBlack
+                    }
+                    capturedColor={topColor === 'w' ? 'b' : 'w'}
+                    advantage={
+                      topColor === 'w'
+                        ? materialBalance.whiteAdvantage
+                        : materialBalance.blackAdvantage
+                    }
+                    className="ml-0.5"
+                  />
                 )}
               </div>
 
@@ -1141,13 +1163,29 @@ export const AnalysisPage: React.FC = () => {
             <div className="h-[28px] sm:h-[32px] flex items-center justify-between gap-2 px-0.5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <PlayerSilhouetteAvatar color={bottomColor} />
-                <span className="text-[13.5px] font-semibold text-text-primary truncate">
+                <span className="text-[13.5px] font-semibold text-text-primary truncate shrink-0 max-w-[48%] sm:max-w-[60%]">
                   {bottomName}
                 </span>
                 {panelView !== 'setup' && positionInfo.turn === bottomColor && !positionInfo.isGameOver && (
-                  <span className="text-[11.5px] text-text-muted whitespace-nowrap">
+                  <span className="text-[11.5px] text-text-muted whitespace-nowrap shrink-0">
                     · Ход
                   </span>
+                )}
+                {panelView !== 'setup' && (
+                  <MaterialStrip
+                    capturedPieces={
+                      bottomColor === 'w'
+                        ? materialBalance.capturedByWhite
+                        : materialBalance.capturedByBlack
+                    }
+                    capturedColor={bottomColor === 'w' ? 'b' : 'w'}
+                    advantage={
+                      bottomColor === 'w'
+                        ? materialBalance.whiteAdvantage
+                        : materialBalance.blackAdvantage
+                    }
+                    className="ml-0.5"
+                  />
                 )}
                 {boardStatusText && (
                   <span

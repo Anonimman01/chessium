@@ -1,6 +1,7 @@
 import React from 'react';
 import {Pause, Trophy} from 'lucide-react';
-import {ChessPlayerInfo, formatClockMs} from '../../chess';
+import {CapturedPieceType, ChessPlayerInfo, formatClockMs} from '../../chess';
+import {MaterialStrip} from '../chess/MaterialStrip';
 import {Avatar} from '../ui/Avatar';
 
 export interface PlayerClockBarProps {
@@ -13,6 +14,9 @@ export interface PlayerClockBarProps {
   isWinner: boolean;
   isConnected?: boolean;
   timeControlLabel?: string;
+  capturedPieces?: readonly CapturedPieceType[];
+  capturedColor?: 'w' | 'b';
+  materialAdvantage?: number;
 }
 
 export const PlayerClockBar: React.FC<PlayerClockBarProps> = ({
@@ -25,6 +29,9 @@ export const PlayerClockBar: React.FC<PlayerClockBarProps> = ({
   isWinner,
   isConnected = true,
   timeControlLabel,
+  capturedPieces,
+  capturedColor,
+  materialAdvantage = 0,
 }) => {
   const isLowTime = remainingMs > 0 && remainingMs < 20_000;
   const isWhite = player.color === 'w';
@@ -79,11 +86,11 @@ export const PlayerClockBar: React.FC<PlayerClockBarProps> = ({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-text-muted leading-tight mt-0.5 tabular-nums">
+          <div className="flex items-center gap-1.5 text-[11px] text-text-muted leading-tight mt-0.5 tabular-nums min-w-0 overflow-hidden">
             {player.rating !== null ? (
-              <span className="font-mono text-text-secondary">{player.rating}</span>
+              <span className="font-mono text-text-secondary shrink-0">{player.rating}</span>
             ) : (
-              <span>{isWhite ? 'Белые' : 'Чёрные'}</span>
+              <span className="shrink-0">{isWhite ? 'Белые' : 'Чёрные'}</span>
             )}
             <span
               aria-hidden="true"
@@ -94,7 +101,15 @@ export const PlayerClockBar: React.FC<PlayerClockBarProps> = ({
               }`}
             />
             {isActiveTurn && !isPaused && (
-              <span className="text-accent-text font-medium">Ход</span>
+              <span className="text-accent-text font-medium shrink-0">Ход</span>
+            )}
+            {capturedPieces && (capturedPieces.length > 0 || materialAdvantage > 0) && (
+              <MaterialStrip
+                capturedPieces={capturedPieces}
+                capturedColor={capturedColor ?? (isWhite ? 'b' : 'w')}
+                advantage={materialAdvantage}
+                className="ml-0.5"
+              />
             )}
           </div>
         </div>

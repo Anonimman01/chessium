@@ -147,14 +147,14 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => onRecordMatchResult(match.id, 'white_win')}
-                                  className="px-2 py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
+                                  className="min-h-[30px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
                                 >
                                   1–0
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => onRecordMatchResult(match.id, 'black_win')}
-                                  className="px-2 py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
+                                  className="min-h-[30px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
                                 >
                                   0–1
                                 </button>
@@ -310,7 +310,7 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
                       key={match.id}
                       className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
                     >
-                      <span className="min-w-0 truncate text-text-primary">
+                      <span className="flex-1 min-w-0 truncate text-text-primary">
                         {getPlayerName(tournament, match.whiteId)}{' '}
                         <span className="text-text-muted">vs</span>{' '}
                         {match.isBye ? (
@@ -331,21 +331,21 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
                             <button
                               type="button"
                               onClick={() => onRecordMatchResult(match.id, 'white_win')}
-                              className="px-2 py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
+                              className="min-h-[30px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
                             >
                               1–0
                             </button>
                             <button
                               type="button"
                               onClick={() => onRecordMatchResult(match.id, 'draw')}
-                              className="px-2 py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
+                              className="min-h-[30px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
                             >
                               ½–½
                             </button>
                             <button
                               type="button"
                               onClick={() => onRecordMatchResult(match.id, 'black_win')}
-                              className="px-2 py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
+                              className="min-h-[30px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
                             >
                               0–1
                             </button>
