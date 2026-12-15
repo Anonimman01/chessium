@@ -35,6 +35,7 @@ import {
 } from '../components/puzzles';
 import {Button, EmptyState, Select} from '../components/ui';
 import {useChessiumSettings, usePuzzleSession} from '../hooks';
+import type {PuzzleStatusFilter} from '../hooks/usePuzzleSession';
 
 type PuzzleSidebarView = 'task' | 'stats' | 'catalog';
 type MobilePuzzleScreen = 'hub' | 'solve';
@@ -48,6 +49,10 @@ export const PuzzlesPage: React.FC = () => {
     currentIndex,
     category,
     difficulty,
+    statusFilter,
+    unsolvedCount,
+    customCount,
+    hasNextUnsolved,
     session,
     sessionRevision,
     initialElapsedSeconds,
@@ -55,6 +60,7 @@ export const PuzzlesPage: React.FC = () => {
     cloudSyncError,
     onSelectCategory,
     onSelectDifficulty,
+    onSelectStatusFilter,
     onBoardMove,
     onHint,
     onShowSolution,
@@ -64,6 +70,7 @@ export const PuzzlesPage: React.FC = () => {
     onStepBack,
     onStepForward,
     onNextPuzzle,
+    onNextUnsolvedPuzzle,
     onPrevPuzzle,
     onSelectPuzzleById,
     onResetStats,
@@ -98,13 +105,45 @@ export const PuzzlesPage: React.FC = () => {
 
   const categoryItems = useMemo(
     () =>
-      PUZZLE_CATEGORIES.map((cat) => ({
-        id: cat.id,
-        label: cat.label,
-        count: filterPuzzles(allPuzzles, cat.id, difficulty).length,
-      })),
-    [allPuzzles, difficulty]
+      PUZZLE_CATEGORIES.map((cat) => {
+        let base = filterPuzzles(allPuzzles, cat.id, difficulty);
+        if (statusFilter === 'unsolved') {
+          const solvedSet = new Set(stats.solvedIds);
+          base = base.filter((p) => !solvedSet.has(p.id));
+        } else if (statusFilter === 'custom') {
+          base = base.filter((p) => p.id.startsWith('crm-'));
+        }
+        return {
+          id: cat.id,
+          label: cat.label,
+          count: base.length,
+        };
+      }),
+    [allPuzzles, difficulty, statusFilter, stats.solvedIds]
   );
+
+  const statusFilterOptions: Array<{
+    id: PuzzleStatusFilter;
+    label: string;
+    count: number;
+  }> = [
+    {id: 'all', label: 'Все', count: allPuzzles.length},
+    {id: 'unsolved', label: 'Нерешённые', count: unsolvedCount},
+    {id: 'custom', label: 'Свои', count: customCount},
+  ];
+
+  const handleResetFilters = () => {
+    onSelectCategory('all');
+    onSelectDifficulty('all');
+    onSelectStatusFilter('all');
+  };
+
+  const handleJumpNextUnsolved = () => {
+    if (!hasNextUnsolved) return;
+    onNextUnsolvedPuzzle();
+    setElapsedSeconds(0);
+    setPanelView('task');
+  };
 
   const isCurrentSolvedBefore = Boolean(
     session && stats.solvedIds.includes(session.puzzle.id)
@@ -133,8 +172,7 @@ export const PuzzlesPage: React.FC = () => {
 
   const handlePrimaryAction = () => {
     if (!session) {
-      onSelectCategory('all');
-      onSelectDifficulty('all');
+      handleResetFilters();
       setPanelView('task');
       return;
     }
@@ -149,8 +187,7 @@ export const PuzzlesPage: React.FC = () => {
 
   const handleOpenMobileSolve = () => {
     if (!session) {
-      onSelectCategory('all');
-      onSelectDifficulty('all');
+      handleResetFilters();
     }
     setMobileHubSection('overview');
     setMobileScreen('solve');
@@ -171,7 +208,7 @@ export const PuzzlesPage: React.FC = () => {
 
       {/* MOBILE SCREEN 1: Overview Hub without solving board */}
       {mobileScreen === 'hub' && (
-        <div className="lg:hidden max-w-[480px] mx-auto space-y-3.5 pb-2">
+        <div className="lg:hidden max-w-[480px] mx-auto space-y-3.5 pb-6">
           {/* Header */}
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -340,51 +377,60 @@ export const PuzzlesPage: React.FC = () => {
 
               {/* Active Puzzle Preview Card */}
               {session ? (
-                <button
-                  type="button"
-                  onClick={handleOpenMobileSolve}
-                  className="w-full rounded-card bg-surface border border-border-subtle hover:border-border-strong p-3 flex items-center gap-3 text-left transition-colors cursor-pointer focus-ring"
-                >
-                  <div className="w-[92px] h-[92px] rounded-[7px] overflow-hidden shrink-0 pointer-events-none border border-border-subtle">
-                    <ChessBoard
-                      fen={session.puzzle.fen}
-                      orientation={session.orientation}
-                      mode="puzzle"
-                      disabled
-                      boardTheme={settings.boardTheme}
-                      showLegalMoves={false}
-                      showCoordinates={false}
-                      ariaLabel="Превью позиции задачи"
+                <div className="relative w-full rounded-card bg-surface border border-border-subtle hover:border-border-strong p-3 transition-colors">
+                  <button
+                    type="button"
+                    onClick={handleOpenMobileSolve}
+                    aria-label={`Решить задачу: ${getPuzzleCategoryLabel(session.puzzle.category)}, рейтинг ${session.puzzle.rating}`}
+                    className="absolute inset-0 z-10 rounded-card cursor-pointer focus-ring"
+                  />
+
+                  <div className="flex items-center gap-3 text-left pointer-events-none">
+                    <div
+                      aria-hidden="true"
+                      className="w-[92px] h-[92px] rounded-[7px] overflow-hidden shrink-0 border border-border-subtle"
+                    >
+                      <ChessBoard
+                        fen={session.puzzle.fen}
+                        orientation={session.orientation}
+                        mode="puzzle"
+                        disabled
+                        boardTheme={settings.boardTheme}
+                        showLegalMoves={false}
+                        showCoordinates={false}
+                        ariaLabel="Превью позиции задачи"
+                      />
+                    </div>
+
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="w-2 h-2 rounded-full bg-accent shrink-0" />
+                        <span className="text-[13.5px] font-semibold text-text-primary truncate">
+                          {getPuzzleCategoryLabel(session.puzzle.category)}
+                        </span>
+                      </div>
+
+                      <p className="text-[12px] text-text-secondary line-clamp-2 leading-snug">
+                        {session.puzzle.description}
+                      </p>
+
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-control bg-accent-surface border border-border-accent text-[11px] font-medium text-accent-text">
+                          {getPuzzleDifficultyLabel(session.puzzle.difficulty)}
+                        </span>
+                        <span className="font-mono text-[11.5px] text-gold tabular-nums">
+                          {session.puzzle.rating}
+                        </span>
+                      </div>
+                    </div>
+
+                    <ChevronRight
+                      className="w-4 h-4 text-text-muted shrink-0"
+                      strokeWidth={2}
+                      aria-hidden="true"
                     />
                   </div>
-
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="w-2 h-2 rounded-full bg-accent shrink-0" />
-                      <span className="text-[13.5px] font-semibold text-text-primary truncate">
-                        {getPuzzleCategoryLabel(session.puzzle.category)}
-                      </span>
-                    </div>
-
-                    <p className="text-[12px] text-text-secondary line-clamp-2 leading-snug">
-                      {session.puzzle.description}
-                    </p>
-
-                    <div className="flex items-center gap-2 pt-0.5">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-control bg-accent-surface border border-border-accent text-[11px] font-medium text-accent-text">
-                        {getPuzzleDifficultyLabel(session.puzzle.difficulty)}
-                      </span>
-                      <span className="font-mono text-[11.5px] text-gold tabular-nums">
-                        {session.puzzle.rating}
-                      </span>
-                    </div>
-                  </div>
-
-                  <ChevronRight
-                    className="w-4 h-4 text-text-muted shrink-0"
-                    strokeWidth={2}
-                  />
-                </button>
+                </div>
               ) : (
                 <div className="rounded-card bg-surface border border-border-subtle p-4 text-center space-y-2.5">
                   <p className="text-[13px] text-text-secondary">
@@ -393,10 +439,7 @@ export const PuzzlesPage: React.FC = () => {
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => {
-                      onSelectCategory('all');
-                      onSelectDifficulty('all');
-                    }}
+                    onClick={handleResetFilters}
                   >
                     Сбросить фильтры
                   </Button>
@@ -446,6 +489,38 @@ export const PuzzlesPage: React.FC = () => {
           {mobileHubSection === 'catalog' && (
             <div className="rounded-card bg-surface border border-border-subtle p-3.5 space-y-3">
               <div className="space-y-1.5">
+                <div className="text-[12px] font-medium text-text-secondary">
+                  Подборка
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {statusFilterOptions.map((opt) => {
+                    const active = statusFilter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          onSelectStatusFilter(opt.id);
+                          setElapsedSeconds(0);
+                        }}
+                        className={`h-[34px] px-2 rounded-control border text-[11.5px] font-medium flex items-center justify-center gap-1 cursor-pointer transition-colors focus-ring whitespace-nowrap ${
+                          active
+                            ? 'bg-accent-surface border-border-accent text-accent-text'
+                            : 'bg-sidebar border-border-subtle text-text-secondary hover:text-text-primary'
+                        }`}
+                      >
+                        <span className="truncate">{opt.label}</span>
+                        <span className="font-mono text-[10.5px] tabular-nums opacity-80">
+                          {opt.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
                 <label
                   htmlFor="mobile-puzzle-difficulty-select"
                   className="text-[12px] font-medium text-text-secondary"
@@ -469,6 +544,22 @@ export const PuzzlesPage: React.FC = () => {
                   ))}
                 </Select>
               </div>
+
+              {hasNextUnsolved && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  fullWidth
+                  onClick={() => {
+                    handleJumpNextUnsolved();
+                    setMobileHubSection('overview');
+                    setMobileScreen('solve');
+                  }}
+                  rightIcon={<ArrowRight className="w-3.5 h-3.5" strokeWidth={1.9} />}
+                >
+                  К следующей нерешённой
+                </Button>
+              )}
 
               <div className="space-y-1.5 max-h-[420px] overflow-y-auto">
                 {filteredPuzzles.map((item) => {
@@ -510,7 +601,7 @@ export const PuzzlesPage: React.FC = () => {
 
       {/* MOBILE SCREEN 2: Focused Board Solving Screen */}
       {mobileScreen === 'solve' && (
-        <div className="lg:hidden max-w-[540px] mx-auto space-y-2.5 pb-2">
+        <div className="lg:hidden max-w-[540px] mx-auto space-y-2 pb-6">
           {/* Top Solve Bar */}
           <div className="flex items-center justify-between gap-2">
             <button
@@ -584,7 +675,7 @@ export const PuzzlesPage: React.FC = () => {
                   disabled={!canUseHint}
                   title={`Подсказка (${session.hintLevel}/3)`}
                   aria-label={`Подсказка (${session.hintLevel}/3)`}
-                  className="h-[44px] rounded-[10px] bg-surface hover:bg-elevated border border-border-subtle text-gold disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center gap-1 transition-colors cursor-pointer focus-ring"
+                  className="h-[40px] sm:h-[44px] rounded-[10px] bg-surface hover:bg-elevated border border-border-subtle text-gold disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center gap-1 transition-colors cursor-pointer focus-ring"
                 >
                   <Lightbulb className="w-[18px] h-[18px]" strokeWidth={1.9} />
                   {session.hintLevel > 0 && (
@@ -600,7 +691,7 @@ export const PuzzlesPage: React.FC = () => {
                   disabled={!canStepBack}
                   title="Назад"
                   aria-label="Назад"
-                  className="h-[44px] rounded-[10px] bg-surface hover:bg-elevated border border-border-subtle text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer focus-ring"
+                  className="h-[40px] sm:h-[44px] rounded-[10px] bg-surface hover:bg-elevated border border-border-subtle text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer focus-ring"
                 >
                   <ArrowLeft className="w-[18px] h-[18px]" strokeWidth={1.9} />
                 </button>
@@ -611,7 +702,7 @@ export const PuzzlesPage: React.FC = () => {
                   disabled={!canStepForward}
                   title="Вперёд по решению"
                   aria-label="Вперёд по решению"
-                  className="h-[44px] rounded-[10px] bg-surface hover:bg-elevated border border-border-subtle text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer focus-ring"
+                  className="h-[40px] sm:h-[44px] rounded-[10px] bg-surface hover:bg-elevated border border-border-subtle text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer focus-ring"
                 >
                   <ArrowRight className="w-[18px] h-[18px]" strokeWidth={1.9} />
                 </button>
@@ -621,7 +712,7 @@ export const PuzzlesPage: React.FC = () => {
                   onClick={onRetry}
                   title="Повторить задачу"
                   aria-label="Повторить задачу"
-                  className="h-[44px] rounded-[10px] bg-surface hover:bg-elevated border border-border-subtle text-text-secondary hover:text-text-primary flex items-center justify-center transition-colors cursor-pointer focus-ring"
+                  className="h-[40px] sm:h-[44px] rounded-[10px] bg-surface hover:bg-elevated border border-border-subtle text-text-secondary hover:text-text-primary flex items-center justify-center transition-colors cursor-pointer focus-ring"
                 >
                   <RotateCcw className="w-[18px] h-[18px]" strokeWidth={1.9} />
                 </button>
@@ -645,42 +736,46 @@ export const PuzzlesPage: React.FC = () => {
               )}
 
               {/* Primary Bottom CTA */}
-              {session.status === 'incorrect' ? (
-                <Button
-                  variant="primary"
-                  size="lg"
-                  fullWidth
-                  onClick={onRetry}
-                  leftIcon={<RotateCcw className="w-4 h-4" strokeWidth={1.85} />}
-                >
-                  Повторить
-                </Button>
-              ) : isFinished ? (
-                <Button
-                  variant="primary"
-                  size="lg"
-                  fullWidth
-                  disabled={filteredPuzzles.length <= 1}
-                  onClick={handlePrimaryAction}
-                  rightIcon={<ArrowRight className="w-4 h-4" strokeWidth={1.85} />}
-                >
-                  Следующая задача
-                </Button>
+              {session.status === 'incorrect' ? null : isFinished ? (
+                <div className="space-y-2">
+                  {hasNextUnsolved ? (
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      fullWidth
+                      onClick={handleJumpNextUnsolved}
+                      rightIcon={<ArrowRight className="w-4 h-4" strokeWidth={1.85} />}
+                    >
+                      К следующей нерешённой
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      fullWidth
+                      disabled={filteredPuzzles.length <= 1}
+                      onClick={handlePrimaryAction}
+                      rightIcon={<ArrowRight className="w-4 h-4" strokeWidth={1.85} />}
+                    >
+                      Следующая задача
+                    </Button>
+                  )}
+                </div>
               ) : (
                 <div className="flex items-center gap-2">
                   <Button
                     variant="secondary"
-                    size="lg"
+                    size="md"
                     fullWidth
                     disabled={!canGiveUpOrReveal}
                     onClick={onShowSolution}
                     leftIcon={<Flag className="w-4 h-4" strokeWidth={1.75} />}
                   >
-                    Проверить решение
+                    Показать решение
                   </Button>
                   <Button
                     variant="ghost"
-                    size="lg"
+                    size="md"
                     disabled={!canGiveUpOrReveal}
                     onClick={onGiveUp}
                     className="shrink-0 text-text-muted hover:text-[#f08b8b]"
@@ -700,10 +795,7 @@ export const PuzzlesPage: React.FC = () => {
                   <Button
                     variant="primary"
                     size="sm"
-                    onClick={() => {
-                      onSelectCategory('all');
-                      onSelectDifficulty('all');
-                    }}
+                    onClick={handleResetFilters}
                   >
                     Сбросить фильтры
                   </Button>
@@ -737,10 +829,7 @@ export const PuzzlesPage: React.FC = () => {
                   <Button
                     variant="primary"
                     size="sm"
-                    onClick={() => {
-                      onSelectCategory('all');
-                      onSelectDifficulty('all');
-                    }}
+                    onClick={handleResetFilters}
                     leftIcon={<RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />}
                   >
                     Сбросить фильтры
@@ -867,6 +956,42 @@ export const PuzzlesPage: React.FC = () => {
 
             {panelView === 'catalog' && (
               <div className="space-y-4">
+                <div className="space-y-2">
+                  <div className="text-[12px] font-medium text-text-secondary">
+                    Подборка
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {statusFilterOptions.map((opt) => {
+                      const active = statusFilter === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            onSelectStatusFilter(opt.id);
+                            setElapsedSeconds(0);
+                          }}
+                          className={`h-[34px] px-2 rounded-control border text-[11.5px] font-medium flex items-center justify-center gap-1 cursor-pointer transition-colors focus-ring whitespace-nowrap ${
+                            active
+                              ? 'bg-accent-surface border-border-accent text-accent-text'
+                              : 'bg-elevated border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-strong'
+                          }`}
+                        >
+                          <span className="truncate">{opt.label}</span>
+                          <span
+                            className={`font-mono text-[10.5px] tabular-nums ${
+                              active ? 'text-accent-text' : 'text-text-muted'
+                            }`}
+                          >
+                            {opt.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <label
@@ -1057,6 +1182,21 @@ export const PuzzlesPage: React.FC = () => {
                   ? 'Повторить'
                   : 'Следующая'}
             </Button>
+
+            {hasNextUnsolved && (
+              <Button
+                variant="secondary"
+                size="sm"
+                fullWidth
+                onClick={handleJumpNextUnsolved}
+                rightIcon={
+                  <ArrowRight className="w-3.5 h-3.5 text-accent-text" strokeWidth={1.9} aria-hidden="true" />
+                }
+                className="min-w-0 px-3 text-[12.5px]"
+              >
+                К следующей нерешённой
+              </Button>
+            )}
 
             <Button
               variant="secondary"

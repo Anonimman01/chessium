@@ -17,6 +17,18 @@ export const MOVE_CLASSIFICATION_META: Record<
   MoveClassification,
   MoveClassificationMeta
 > = {
+  great: {
+    key: 'great',
+    label: 'Отличный ход',
+    shortLabel: 'Отличный',
+    symbol: '!',
+    badgeBg: '#4d9ae6',
+    badgeText: '#0C0D10',
+    textClass: 'text-[#70b8ff]',
+    cardBorderClass: 'border-[#4d9ae6]/40',
+    cardBgClass: 'bg-[#121e2b]/90',
+    dotColor: '#4d9ae6',
+  },
   best: {
     key: 'best',
     label: 'Лучший ход',
@@ -64,6 +76,18 @@ export const MOVE_CLASSIFICATION_META: Record<
     cardBorderClass: 'border-[#e59454]/35',
     cardBgClass: 'bg-[#261a12]/90',
     dotColor: '#e59454',
+  },
+  miss: {
+    key: 'miss',
+    label: 'Упущенный шанс',
+    shortLabel: 'Упущ. шанс',
+    symbol: '×',
+    badgeBg: '#e06c75',
+    badgeText: '#0C0D10',
+    textClass: 'text-[#ef8e96]',
+    cardBorderClass: 'border-[#e06c75]/40',
+    cardBgClass: 'bg-[#261618]/90',
+    dotColor: '#e06c75',
   },
   blunder: {
     key: 'blunder',

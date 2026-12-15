@@ -53,20 +53,28 @@ export const PuzzleBoardPanel: React.FC<PuzzleBoardPanelProps> = ({
   const topLabel = topColor === 'w' ? 'Белые' : 'Чёрные';
   const bottomLabel = bottomColor === 'w' ? 'Белые' : 'Чёрные';
 
+  const activeHintStep =
+    session.hintLevel >= 3 && !isBoardLocked
+      ? session.solutionSteps[session.currentPly] ?? null
+      : null;
+  const hintArrow = activeHintStep
+    ? {from: activeHintStep.from, to: activeHintStep.to, color: '#d8b454'}
+    : null;
+
   return (
     <section
       aria-label="Доска для решения задачи"
-      className="w-full max-w-[540px] lg:max-w-[min(600px,calc(100vh-196px))] min-w-0 mx-auto lg:mx-0 flex flex-col gap-1.5 sm:gap-2"
+      className="w-full max-w-[min(540px,calc(100dvh-300px))] sm:max-w-[540px] lg:max-w-[min(600px,calc(100vh-196px))] min-w-0 mx-auto lg:mx-0 flex flex-col gap-1 sm:gap-2"
     >
       {/* Top Side Bar matching Analysis & Play */}
-      <div className="h-[28px] sm:h-[32px] flex items-center justify-between gap-2 px-0.5">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="h-[26px] sm:h-[32px] flex items-center justify-between gap-2 px-0.5">
+        <div className="flex items-center gap-2 min-w-0">
           <SideAvatar color={topColor} />
-          <span className="text-[13.5px] font-semibold text-text-primary truncate">
+          <span className="text-[13px] sm:text-[13.5px] font-semibold text-text-primary truncate">
             {topLabel}
           </span>
           {session.puzzle.sideToMove === topColor && !isFinished && (
-            <span className="text-[11.5px] text-accent-text whitespace-nowrap">
+            <span className="text-[11px] sm:text-[11.5px] text-accent-text whitespace-nowrap">
               · Ваш ход
             </span>
           )}
@@ -82,9 +90,9 @@ export const PuzzleBoardPanel: React.FC<PuzzleBoardPanelProps> = ({
               onClick={onFlipOrientation}
               title="Перевернуть доску"
               aria-label="Перевернуть доску"
-              className="w-8 h-8 rounded-control bg-surface hover:bg-elevated border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors cursor-pointer focus-ring touch-target"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-control bg-surface hover:bg-elevated border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors cursor-pointer focus-ring touch-target"
             >
-              <ArrowUpDown className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+              <ArrowUpDown className="w-3.5 h-3.5 sm:w-4 sm:h-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -99,6 +107,7 @@ export const PuzzleBoardPanel: React.FC<PuzzleBoardPanelProps> = ({
           disabled={isBoardLocked}
           allowedColor={session.puzzle.sideToMove}
           lastMove={session.lastMove}
+          hintArrow={hintArrow}
           boardTheme={boardTheme}
           showLegalMoves={showLegalMoves}
           onMove={onMove}
@@ -123,30 +132,34 @@ export const PuzzleBoardPanel: React.FC<PuzzleBoardPanelProps> = ({
       </div>
 
       {/* Bottom Side Bar */}
-      <div className="h-[28px] sm:h-[32px] flex items-center justify-between gap-2 px-0.5">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="h-[26px] sm:h-[32px] flex items-center justify-between gap-2 px-0.5">
+        <div className="flex items-center gap-2 min-w-0">
           <SideAvatar color={bottomColor} />
-          <span className="text-[13.5px] font-semibold text-text-primary truncate">
+          <span className="text-[13px] sm:text-[13.5px] font-semibold text-text-primary truncate">
             {bottomLabel}
           </span>
           {session.puzzle.sideToMove === bottomColor && !isFinished && (
-            <span className="text-[11.5px] text-accent-text whitespace-nowrap">
+            <span className="text-[11px] sm:text-[11.5px] text-accent-text whitespace-nowrap">
               · Ваш ход
             </span>
           )}
         </div>
 
-        <span className="text-[12px] text-text-muted truncate">
+        <span className="text-[11.5px] sm:text-[12px] text-text-muted truncate">
           {session.puzzle.title}
         </span>
       </div>
 
       {/* Feedback strip directly beneath the board when feedback exists */}
-      {session.feedback && (
+      {session.feedback &&
+        !(
+          session.feedback.tone === 'info' &&
+          session.feedback.title.startsWith('Подсказка')
+        ) && (
         <div
           role={session.feedback.tone === 'error' ? 'alert' : 'status'}
           data-puzzle-feedback={session.feedback.tone}
-          className={`rounded-subcard border px-3.5 py-2.5 text-[12.5px] flex flex-wrap items-center justify-between gap-2 ${
+          className={`rounded-subcard border px-3 py-2 text-[12px] sm:text-[12.5px] flex items-center justify-between gap-2.5 ${
             session.feedback.tone === 'success'
               ? 'bg-success-surface border-border-success text-success-text'
               : session.feedback.tone === 'error'
@@ -156,13 +169,13 @@ export const PuzzleBoardPanel: React.FC<PuzzleBoardPanelProps> = ({
                   : 'bg-info/10 border-info/35 text-[#bdd6f7]'
           }`}
         >
-          <div className="min-w-0 leading-snug">
+          <div className="min-w-0 flex-1 leading-snug">
             <strong className="font-semibold mr-1.5">{session.feedback.title}.</strong>
             <span className="opacity-90">{session.feedback.message}</span>
           </div>
 
           {session.status === 'incorrect' && (
-            <Button variant="secondary" size="sm" onClick={onRetry}>
+            <Button variant="secondary" size="sm" onClick={onRetry} className="shrink-0">
               Повторить
             </Button>
           )}

@@ -34,6 +34,7 @@ import {
   BoardOrientation,
   BoardPiece,
   DatabaseGameEntry,
+  MoveClassification,
   PieceColor,
   STANDARD_INITIAL_FEN,
   SavedAnalysisEntry,
@@ -402,6 +403,13 @@ export const AnalysisPage: React.FC = () => {
   } = useHybridStockfishAnalysis(targetEvalFen, gameIdentityKey);
 
   const [showComparisonView, setShowComparisonView] = useState(false);
+  const [retryChallenge, setRetryChallenge] = useState<{
+    ply: number;
+    fenBefore: string;
+    playedSan: string;
+    bestMoveSan: string;
+    feedback: {tone: 'success' | 'error' | 'info'; text: string} | null;
+  } | null>(null);
   const wasAnalyzingRef = useRef(false);
   const canceledAnalysisRef = useRef(false);
 
@@ -409,6 +417,7 @@ export const AnalysisPage: React.FC = () => {
     if (session.moves.length === 0) return;
     setIsAutoPlaying(false);
     setShowComparisonView(false);
+    setRetryChallenge(null);
     canceledAnalysisRef.current = false;
     void runFullGameAnalysis(session.initialFen, session.moves);
   }, [session.initialFen, session.moves, runFullGameAnalysis]);
@@ -431,7 +440,65 @@ export const AnalysisPage: React.FC = () => {
 
   useEffect(() => {
     setShowComparisonView(false);
+    setRetryChallenge(null);
   }, [gameIdentityKey]);
+
+  useEffect(() => {
+    if (
+      retryChallenge &&
+      (Boolean(activeVariation) || session.currentPly !== retryChallenge.ply - 1)
+    ) {
+      setRetryChallenge(null);
+    }
+  }, [retryChallenge, activeVariation, session.currentPly]);
+
+  const issuePlies = useMemo(() => {
+    if (!gameReport) return [] as number[];
+    const list: number[] = [];
+    for (let ply = 1; ply <= gameReport.totalPlies; ply += 1) {
+      const entry = gameReport.byPly[ply];
+      if (!entry) continue;
+      if (
+        entry.classification === 'inaccuracy' ||
+        entry.classification === 'mistake' ||
+        entry.classification === 'miss' ||
+        entry.classification === 'blunder'
+      ) {
+        list.push(ply);
+      }
+    }
+    return list;
+  }, [gameReport]);
+
+  const handleJumpToNextIssue = useCallback(
+    (filter?: MoveClassification) => {
+      if (!gameReport) return;
+      const targetPlies: number[] = [];
+      for (let ply = 1; ply <= gameReport.totalPlies; ply += 1) {
+        const entry = gameReport.byPly[ply];
+        if (!entry) continue;
+        if (filter) {
+          if (entry.classification === filter) targetPlies.push(ply);
+        } else if (
+          entry.classification === 'inaccuracy' ||
+          entry.classification === 'mistake' ||
+          entry.classification === 'miss' ||
+          entry.classification === 'blunder'
+        ) {
+          targetPlies.push(ply);
+        }
+      }
+      if (targetPlies.length === 0) return;
+      const nextPly =
+        targetPlies.find((p) => p > session.currentPly) ?? targetPlies[0];
+      setIsAutoPlaying(false);
+      setRetryChallenge(null);
+      setShowComparisonView(false);
+      setActiveTab('moves');
+      setSession((prev) => goToAnalysisPly(prev, nextPly));
+    },
+    [gameReport, session.currentPly]
+  );
 
   const currentMoveAnalysis =
     !activeVariation && session.currentPly > 0 && gameReport
@@ -464,6 +531,9 @@ export const AnalysisPage: React.FC = () => {
 
   const boardHintArrow = useMemo<ChessBoardHintArrow | null>(() => {
     if (panelView !== 'workspace' || !showEvalBar) return null;
+    if (retryChallenge && retryChallenge.feedback?.tone !== 'success') {
+      return null;
+    }
     if (previewBestArrow && previewBestArrow.fen === activeFen) {
       return {
         from: previewBestArrow.from,
@@ -478,7 +548,7 @@ export const AnalysisPage: React.FC = () => {
       to: topLine.to,
       color: '#66B85A',
     };
-  }, [panelView, showEvalBar, previewBestArrow, activeFen, evaluation.topLines]);
+  }, [panelView, showEvalBar, retryChallenge, previewBestArrow, activeFen, evaluation.topLines]);
 
   const handlePreviewBestMove = useCallback(() => {
     if (!currentMoveAnalysis?.bestMoveSan || session.currentPly <= 0) return;
@@ -503,11 +573,31 @@ export const AnalysisPage: React.FC = () => {
     }
   }, [currentMoveAnalysis, session.currentPly, session.initialFen, session.moves]);
 
+  const handleStartRetryMove = useCallback(() => {
+    if (!currentMoveAnalysis?.bestMoveSan || session.currentPly <= 0) return;
+    const prevPly = session.currentPly - 1;
+    const prevFen =
+      prevPly === 0
+        ? session.initialFen
+        : session.moves[prevPly - 1]?.fenAfter ?? session.initialFen;
+    setIsAutoPlaying(false);
+    setPreviewBestArrow(null);
+    setSession((prev) => goToAnalysisPly(prev, prevPly));
+    setRetryChallenge({
+      ply: session.currentPly,
+      fenBefore: prevFen,
+      playedSan: currentMoveAnalysis.san,
+      bestMoveSan: currentMoveAnalysis.bestMoveSan,
+      feedback: null,
+    });
+  }, [currentMoveAnalysis, session.currentPly, session.initialFen, session.moves]);
+
   const handleBestAction = useCallback(() => {
     setIsAutoPlaying(false);
     const hasBetter =
       Boolean(currentMoveAnalysis) &&
       currentMoveAnalysis!.classification !== 'best' &&
+      currentMoveAnalysis!.classification !== 'great' &&
       Boolean(currentMoveAnalysis!.bestMoveSan) &&
       currentMoveAnalysis!.bestMoveSan !== currentMoveAnalysis!.san;
     if (hasBetter) {
@@ -575,6 +665,72 @@ export const AnalysisPage: React.FC = () => {
 
   const handleBoardMove = useCallback(
     (move: ChessMovePayload) => {
+      if (retryChallenge && retryChallenge.feedback?.tone !== 'success') {
+        try {
+          const probe = new Chess(retryChallenge.fenBefore);
+          const executed = probe.move({
+            from: move.from,
+            to: move.to,
+            promotion: move.promotion ?? 'q',
+          });
+          if (!executed) return;
+
+          const normalize = (san: string) => san.replace(/[+#!?]+$/g, '').trim();
+          const tried = normalize(executed.san);
+          if (tried === normalize(retryChallenge.bestMoveSan)) {
+            setPreviewBestArrow({
+              fen: retryChallenge.fenBefore,
+              from: executed.from,
+              to: executed.to,
+            });
+            setRetryChallenge((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    feedback: {
+                      tone: 'success',
+                      text: `Верно! ${executed.san} — лучший ход движка.`,
+                    },
+                  }
+                : null
+            );
+            return;
+          }
+          if (tried === normalize(retryChallenge.playedSan)) {
+            setRetryChallenge((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    feedback: {
+                      tone: 'error',
+                      text: `Это снова ход ${executed.san}. Попробуйте найти сильнейшее продолжение.`,
+                    },
+                  }
+                : null
+            );
+            return;
+          }
+          setRetryChallenge((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  feedback: {
+                    tone: 'info',
+                    text: `Вы сыграли ${executed.san}. Попробуйте ещё раз или посмотрите лучший ход (${prev.bestMoveSan}).`,
+                  },
+                }
+              : null
+          );
+          return;
+        } catch {
+          return;
+        }
+      }
+
+      if (retryChallenge) {
+        setRetryChallenge(null);
+      }
+
       setSession((prev) => {
         const next = applyAnalysisBoardMove(prev, move);
         return next ?? prev;
@@ -584,7 +740,7 @@ export const AnalysisPage: React.FC = () => {
         setActiveTab('moves');
       }
     },
-    [panelView]
+    [panelView, retryChallenge]
   );
 
   const handleOpenSetup = useCallback(() => {
@@ -782,6 +938,7 @@ export const AnalysisPage: React.FC = () => {
   const handleResetWorkspace = useCallback(() => {
     setIsAutoPlaying(false);
     setShowComparisonView(false);
+    setRetryChallenge(null);
     setSession(createEmptyAnalysisState());
     setActiveSavedId(null);
     setOrientation('w');
@@ -861,8 +1018,11 @@ export const AnalysisPage: React.FC = () => {
               ? 'Шах'
               : null;
 
+  const hideBoardOnMobile =
+    panelView === 'menu' || panelView === 'database' || panelView === 'saved';
+
   return (
-    <div className="w-full">
+    <div className={`w-full ${hideBoardOnMobile ? 'pb-4 lg:pb-0' : ''}`}>
       <h1 className="sr-only">Анализ партий — Chessium</h1>
 
       {analysisSyncError && (
@@ -889,10 +1049,12 @@ export const AnalysisPage: React.FC = () => {
         {/* Left Zone: Vertical Eval Bar + Player Bars + Chessboard */}
         <section
           aria-label="Доска анализа"
-          className="flex items-stretch justify-center gap-1.5 sm:gap-2.5 min-w-0 lg:flex-1"
+          className={`${
+            hideBoardOnMobile ? 'hidden lg:flex' : 'flex'
+          } items-stretch justify-center gap-1.5 sm:gap-2.5 min-w-0 lg:flex-1`}
         >
           {/* Vertical Evaluation Bar aligned precisely with the chessboard height */}
-          <div className="flex flex-col py-[32px] sm:py-[40px] shrink-0">
+          <div className="flex flex-col py-[34px] sm:py-[40px] shrink-0">
             <EvaluationBar
               evaluation={evaluation}
               orientation={orientation}
@@ -1099,7 +1261,9 @@ export const AnalysisPage: React.FC = () => {
         {/* Right Zone: Chess.com-style Unified Analysis Panel */}
         <aside
           aria-label="Панель анализа"
-          className="w-full lg:w-[390px] xl:w-[420px] lg:h-[min(680px,calc(100vh-100px))] shrink-0 rounded-card bg-surface border border-border-subtle flex flex-col overflow-hidden"
+          className={`w-full ${
+            hideBoardOnMobile ? 'max-w-[540px] mx-auto lg:max-w-none lg:mx-0' : ''
+          } lg:w-[390px] xl:w-[420px] lg:h-[min(680px,calc(100vh-100px))] shrink-0 rounded-card bg-surface border border-border-subtle flex flex-col overflow-hidden`}
         >
           {panelView === 'menu' && (
             <AnalysisHubMenu
@@ -1219,6 +1383,7 @@ export const AnalysisPage: React.FC = () => {
                     setSession((prev) => goToAnalysisPly(prev, 1));
                   }
                 }}
+                onReviewMistakes={(filter) => handleJumpToNextIssue(filter)}
                 onBack={() => setShowComparisonView(false)}
                 onRerun={handleStartGameAnalysis}
               />
@@ -1229,8 +1394,8 @@ export const AnalysisPage: React.FC = () => {
             !(showComparisonView && gameReport) && (
             <div className="flex-1 flex flex-col min-h-0">
               {/* Clean Centered Header: ← Bookmark | ★ Анализ партии | Import PGN */}
-              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0 bg-sidebar/50 border-b border-border-divider/70">
-                <div className="flex items-center gap-1.5 shrink-0">
+              <div className="px-2.5 sm:px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0 bg-sidebar/50 border-b border-border-divider/70">
+                <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => {
@@ -1259,8 +1424,8 @@ export const AnalysisPage: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-1.5 min-w-0 justify-center">
-                  <ChessiumLogoIcon className="w-[22px] h-[22px] shrink-0" />
-                  <h2 className="text-[15px] font-bold text-text-primary truncate whitespace-nowrap">
+                  <ChessiumLogoIcon className="w-[20px] h-[20px] sm:w-[22px] sm:h-[22px] shrink-0" />
+                  <h2 className="text-[14px] sm:text-[15px] font-bold text-text-primary truncate whitespace-nowrap">
                     Анализ партии
                   </h2>
                 </div>
@@ -1279,13 +1444,13 @@ export const AnalysisPage: React.FC = () => {
               </div>
 
               {/* 3-Button Action Row */}
-              <div className="px-3.5 pt-2.5 pb-2 shrink-0 space-y-2">
-                <div className="grid grid-cols-3 gap-2">
+              <div className="px-2.5 sm:px-3.5 pt-2.5 pb-2 shrink-0 space-y-2">
+                <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                   <button
                     type="button"
                     onClick={handleBestAction}
                     disabled={!canShowBestAction}
-                    className="h-9 px-2 rounded-[9px] bg-[#191d25] hover:bg-[#242936] disabled:opacity-40 disabled:pointer-events-none border border-border-subtle flex items-center justify-center gap-1.5 text-[12px] font-medium text-text-primary cursor-pointer transition-colors whitespace-nowrap focus-ring"
+                    className="h-9 px-1.5 sm:px-2 rounded-[9px] bg-[#191d25] hover:bg-[#242936] disabled:opacity-40 disabled:pointer-events-none border border-border-subtle flex items-center justify-center gap-1 sm:gap-1.5 text-[11.5px] sm:text-[12px] font-medium text-text-primary cursor-pointer transition-colors whitespace-nowrap focus-ring"
                   >
                     <Star className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={2} aria-hidden="true" />
                     <span className="truncate">Лучший</span>
@@ -1295,7 +1460,7 @@ export const AnalysisPage: React.FC = () => {
                     type="button"
                     onClick={handleStartGameAnalysis}
                     disabled={session.moves.length === 0}
-                    className="h-9 px-2 rounded-[9px] bg-[#20361e] hover:bg-[#284425] disabled:opacity-40 disabled:pointer-events-none border border-[#66B85A]/75 flex items-center justify-center gap-1.5 text-[12px] font-semibold text-[#eef7ed] cursor-pointer transition-colors whitespace-nowrap focus-ring"
+                    className="h-9 px-1.5 sm:px-2 rounded-[9px] bg-[#20361e] hover:bg-[#284425] disabled:opacity-40 disabled:pointer-events-none border border-[#66B85A]/75 flex items-center justify-center gap-1 sm:gap-1.5 text-[11.5px] sm:text-[12px] font-semibold text-[#eef7ed] cursor-pointer transition-colors whitespace-nowrap focus-ring"
                   >
                     <BarChart2 className="w-3.5 h-3.5 text-accent-text shrink-0" strokeWidth={2} aria-hidden="true" />
                     <span className="truncate">{gameReport ? 'Повторить' : 'Разбор'}</span>
@@ -1305,10 +1470,11 @@ export const AnalysisPage: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setIsAutoPlaying(false);
+                      setRetryChallenge(null);
                       setSession((prev) => stepAnalysisPly(prev, 1));
                     }}
                     disabled={!canStepForward}
-                    className="h-9 px-2 rounded-[9px] bg-[#191d25] hover:bg-[#242936] disabled:opacity-40 disabled:pointer-events-none border border-border-subtle flex items-center justify-center gap-1.5 text-[12px] font-medium text-text-primary cursor-pointer transition-colors whitespace-nowrap focus-ring"
+                    className="h-9 px-1.5 sm:px-2 rounded-[9px] bg-[#191d25] hover:bg-[#242936] disabled:opacity-40 disabled:pointer-events-none border border-border-subtle flex items-center justify-center gap-1 sm:gap-1.5 text-[11.5px] sm:text-[12px] font-medium text-text-primary cursor-pointer transition-colors whitespace-nowrap focus-ring"
                   >
                     <span className="truncate">Далее</span>
                     <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
@@ -1355,7 +1521,7 @@ export const AnalysisPage: React.FC = () => {
               {/* Single Unified Scrollable Body */}
               <div
                 data-analysis-scroll-body="true"
-                className="flex-1 overflow-y-auto px-3.5 py-2.5 min-h-0 space-y-2"
+                className="flex-1 overflow-y-auto px-2.5 sm:px-3.5 py-2.5 min-h-0 max-h-[320px] lg:max-h-none space-y-2"
               >
                 {/* Compact 1-line Eval + Opening strip */}
                 {showEvalBar && (
@@ -1382,10 +1548,90 @@ export const AnalysisPage: React.FC = () => {
                   </div>
                 )}
 
-                {showEvalBar && currentMoveAnalysis && (
+                {retryChallenge && (
+                  <div
+                    role="status"
+                    className={`rounded-[8px] border px-2.5 py-2 text-[12px] space-y-1.5 ${
+                      retryChallenge.feedback?.tone === 'success'
+                        ? 'bg-success-surface border-border-success text-success-text'
+                        : retryChallenge.feedback?.tone === 'error'
+                          ? 'bg-danger/10 border-danger/35 text-[#f2b3b3]'
+                          : 'bg-gold/10 border-gold/35 text-[#f0dca0]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="leading-snug">
+                        {retryChallenge.feedback
+                          ? retryChallenge.feedback.text
+                          : `Найдите лучший ход вместо ${retryChallenge.playedSan} прямо на доске.`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setRetryChallenge(null)}
+                        aria-label="Закрыть режим повтора"
+                        className="shrink-0 opacity-75 hover:opacity-100 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" strokeWidth={2} />
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {retryChallenge.feedback?.tone !== 'success' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            try {
+                              const chess = new Chess(retryChallenge.fenBefore);
+                              const mv = chess.move(retryChallenge.bestMoveSan);
+                              if (mv) {
+                                setPreviewBestArrow({
+                                  fen: retryChallenge.fenBefore,
+                                  from: mv.from,
+                                  to: mv.to,
+                                });
+                              }
+                            } catch {
+                              // ignore invalid SAN
+                            }
+                            setRetryChallenge((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    feedback: {
+                                      tone: 'info',
+                                      text: `Лучший ход по движку: ${prev.bestMoveSan}.`,
+                                    },
+                                  }
+                                : null
+                            );
+                          }}
+                          className="text-[11px] font-semibold underline cursor-pointer"
+                        >
+                          Показать ответ
+                        </button>
+                      )}
+                      {issuePlies.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleJumpToNextIssue()}
+                          className="text-[11px] font-semibold underline cursor-pointer ml-auto"
+                        >
+                          Следующая ошибка →
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {showEvalBar && currentMoveAnalysis && !retryChallenge && (
                   <MoveReviewCard
                     analysis={currentMoveAnalysis}
                     onJumpToBest={handlePreviewBestMove}
+                    onRetryMove={handleStartRetryMove}
+                    onNextIssue={
+                      issuePlies.length > 1
+                        ? () => handleJumpToNextIssue()
+                        : undefined
+                    }
                   />
                 )}
 
@@ -1428,6 +1674,7 @@ export const AnalysisPage: React.FC = () => {
                       disableInternalScroll
                       onSelectPly={(ply) => {
                         setIsAutoPlaying(false);
+                        setRetryChallenge(null);
                         setSession((prev) => goToAnalysisPly(prev, ply));
                       }}
                       onReturnToMainLine={() => {
@@ -1488,15 +1735,15 @@ export const AnalysisPage: React.FC = () => {
 
               {/* Compact Accuracy Summary & Evaluation Graph Dock */}
               {showEvalBar && gameReport && !gameAnalysisProgress.running && (
-                <div className="px-3.5 pt-2 pb-1.5 border-t border-border-divider/70 bg-sidebar/30 space-y-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setShowComparisonView(true)}
-                    title="Открыть сравнение игроков"
-                    className="w-full flex items-center justify-between gap-2 text-[11px] tabular-nums hover:bg-elevated/60 rounded-[6px] px-1 py-0.5 -mx-1 cursor-pointer transition-colors focus-ring"
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-text-muted">Точность:</span>
+                <div className="px-2.5 sm:px-3.5 pt-2 pb-1.5 border-t border-border-divider/70 bg-sidebar/30 space-y-1.5 shrink-0">
+                  <div className="w-full flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                    <button
+                      type="button"
+                      onClick={() => setShowComparisonView(true)}
+                      title="Открыть сравнение игроков"
+                      className="flex items-center gap-1.5 min-w-0 hover:bg-elevated/60 rounded-[6px] px-1 py-0.5 -mx-1 cursor-pointer transition-colors focus-ring"
+                    >
+                      <span className="text-text-muted hidden sm:inline">Точность:</span>
                       <span className="font-mono font-semibold text-text-primary">
                         Б {gameReport.whiteAccuracy}%
                       </span>
@@ -1504,27 +1751,79 @@ export const AnalysisPage: React.FC = () => {
                       <span className="font-mono font-semibold text-text-primary">
                         Ч {gameReport.blackAccuracy}%
                       </span>
-                    </div>
-                    <div className="flex items-center gap-2 font-mono text-[10.5px] shrink-0">
-                      <span className="text-accent-text" title="Лучшие ходы">
+                    </button>
+                    <div className="flex items-center gap-1.5 sm:gap-2 font-mono text-[10.5px] shrink-0">
+                      {gameReport.counts.w.great + gameReport.counts.b.great > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleJumpToNextIssue('great')}
+                          title="Перейти к отличному ходу"
+                          className="text-[#70b8ff] hover:underline cursor-pointer px-0.5 rounded-sm focus-ring"
+                        >
+                          ! {gameReport.counts.w.great + gameReport.counts.b.great}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setShowComparisonView(true)}
+                        title="Лучшие ходы"
+                        className="text-accent-text hover:underline cursor-pointer px-0.5 rounded-sm focus-ring"
+                      >
                         ★ {gameReport.counts.w.best + gameReport.counts.b.best}
-                      </span>
-                      <span className="text-gold" title="Неточности">
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          gameReport.counts.w.inaccuracy +
+                            gameReport.counts.b.inaccuracy ===
+                          0
+                        }
+                        onClick={() => handleJumpToNextIssue('inaccuracy')}
+                        title="Перейти к следующей неточности"
+                        className="text-gold hover:underline disabled:opacity-45 disabled:pointer-events-none cursor-pointer px-0.5 rounded-sm focus-ring"
+                      >
                         ?! {gameReport.counts.w.inaccuracy + gameReport.counts.b.inaccuracy}
-                      </span>
-                      <span className="text-[#e59454]" title="Ошибки">
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          gameReport.counts.w.mistake + gameReport.counts.b.mistake === 0
+                        }
+                        onClick={() => handleJumpToNextIssue('mistake')}
+                        title="Перейти к следующей ошибке"
+                        className="text-[#e59454] hover:underline disabled:opacity-45 disabled:pointer-events-none cursor-pointer px-0.5 rounded-sm focus-ring"
+                      >
                         ? {gameReport.counts.w.mistake + gameReport.counts.b.mistake}
-                      </span>
-                      <span className="text-[#f08b8b]" title="Зевки">
+                      </button>
+                      {gameReport.counts.w.miss + gameReport.counts.b.miss > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleJumpToNextIssue('miss')}
+                          title="Перейти к упущенному шансу"
+                          className="text-[#ef8e96] hover:underline cursor-pointer px-0.5 rounded-sm focus-ring"
+                        >
+                          × {gameReport.counts.w.miss + gameReport.counts.b.miss}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={
+                          gameReport.counts.w.blunder + gameReport.counts.b.blunder === 0
+                        }
+                        onClick={() => handleJumpToNextIssue('blunder')}
+                        title="Перейти к следующему зевку"
+                        className="text-[#f08b8b] hover:underline disabled:opacity-45 disabled:pointer-events-none cursor-pointer px-0.5 rounded-sm focus-ring"
+                      >
                         ?? {gameReport.counts.w.blunder + gameReport.counts.b.blunder}
-                      </span>
+                      </button>
                     </div>
-                  </button>
+                  </div>
                   <EvaluationGraph
                     report={gameReport}
                     currentPly={session.currentPly}
                     onSelectPly={(ply) => {
                       setIsAutoPlaying(false);
+                      setRetryChallenge(null);
                       setSession((prev) => goToAnalysisPly(prev, ply));
                     }}
                   />
@@ -1629,7 +1928,7 @@ export const AnalysisPage: React.FC = () => {
               </div>
 
               {/* Subtle Bottom Footer Strip */}
-              <div className="px-3.5 py-2 bg-sidebar/55 flex items-center justify-center gap-5 text-[11.5px] text-text-muted shrink-0">
+              <div className="px-2.5 sm:px-3.5 py-2 bg-sidebar/55 flex flex-wrap items-center justify-center gap-x-3.5 sm:gap-x-5 gap-y-1.5 text-[11.5px] text-text-muted shrink-0">
                 <button
                   type="button"
                   onClick={() => setActiveTab('position')}

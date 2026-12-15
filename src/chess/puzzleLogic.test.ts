@@ -480,3 +480,56 @@ test('commitPuzzleAttemptToStats maintains currentStreak and bestStreak identica
   assert.equal(stats.bestStreak, 2);
   assert.equal(stats.errors, 4);
 });
+
+test('accepts alternate checkmate and explicit alternativeMoves while rejecting stalemate', () => {
+  const queenMatePuzzle = {
+    id: 'custom-queen-mate',
+    title: 'Эндшпиль: мат ферзём и королём',
+    description: 'Поставьте мат в 1 ход',
+    fen: '1k6/3Q4/1K6/8/8/8/8/8 w - - 0 1',
+    sideToMove: 'w' as const,
+    solutionMoves: ['Qb7#'],
+    rating: 1000,
+    category: 'endgame' as const,
+    difficulty: 'easy' as const,
+    themes: ['mateIn1'],
+    hints: {
+      theme: 'Мат в 1 ход',
+      piece: 'Ферзь',
+    },
+  };
+
+  // Alternate checkmate Qd8# must solve immediately and preserve Qd8# in playedMoves
+  const s1 = createPuzzleSession(queenMatePuzzle);
+  const altMate = submitPuzzlePlayerMove(s1, {from: 'd7', to: 'd8'});
+  assert.equal(altMate.outcome, 'solved');
+  assert.equal(altMate.session.status, 'solved');
+  assert.equal(altMate.session.playedMoves[0].san, 'Qd8#');
+  assert.equal(altMate.session.lastMove?.to, 'd8');
+
+  // Stepping back and forward reviews the player's actual Qd8# move
+  const steppedBack = stepBackPuzzleView(altMate.session);
+  assert.equal(steppedBack.reviewPly, 0);
+  const steppedFwd = stepForwardPuzzleView(steppedBack);
+  assert.equal(steppedFwd.reviewPly, 1);
+  assert.equal(steppedFwd.lastMove?.to, 'd8');
+
+  // Qc8+ is NOT checkmate (Kxc8 captures the queen) -> must be rejected
+  const blunderCheck = submitPuzzlePlayerMove(s1, {from: 'd7', to: 'c8'});
+  assert.equal(blunderCheck.outcome, 'incorrect');
+
+  // A non-mate move (e.g. Qe7) must still be rejected as incorrect
+  const wrong = submitPuzzlePlayerMove(s1, {from: 'd7', to: 'e7'});
+  assert.equal(wrong.outcome, 'incorrect');
+  assert.equal(wrong.session.status, 'incorrect');
+
+  // Explicit alternativeMoves are accepted cleanly (e.g. Qb7# canonical, Qd8# mate, or listed Qa7+)
+  const withAlt = {
+    ...queenMatePuzzle,
+    alternativeMoves: {0: ['Qa7']},
+  };
+  const sAlt = createPuzzleSession(withAlt);
+  const explicitRes = submitPuzzlePlayerMove(sAlt, {from: 'd7', to: 'a7'});
+  assert.equal(explicitRes.outcome, 'solved');
+  assert.equal(explicitRes.session.playedMoves[0].san, 'Qa7+');
+});

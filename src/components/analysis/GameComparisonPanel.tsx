@@ -1,5 +1,5 @@
 import React from 'react';
-import {ArrowLeft, ArrowRight, BarChart2} from 'lucide-react';
+import {AlertTriangle, ArrowLeft, ArrowRight, BarChart2} from 'lucide-react';
 import {FullGameAnalysisReport, MoveClassification} from '../../chess';
 import {EvaluationGraph} from './EvaluationGraph';
 import {MOVE_CLASSIFICATION_META} from './moveClassificationMeta';
@@ -12,15 +12,18 @@ export interface GameComparisonPanelProps {
   blackName: string;
   onSelectPly: (ply: number) => void;
   onViewReport: () => void;
+  onReviewMistakes?: (filter?: MoveClassification) => void;
   onBack: () => void;
   onRerun?: () => void;
 }
 
 const BREAKDOWN_ORDER: MoveClassification[] = [
+  'great',
   'best',
   'good',
   'inaccuracy',
   'mistake',
+  'miss',
   'blunder',
 ];
 
@@ -32,7 +35,7 @@ const KingTileIcon: React.FC<{side: 'w' | 'b'; highlighted: boolean}> = ({
   return (
     <div
       aria-hidden="true"
-      className={`w-[54px] h-[54px] rounded-[12px] flex items-center justify-center shrink-0 border transition-colors ${
+      className={`w-[42px] h-[42px] sm:w-[54px] sm:h-[54px] rounded-[10px] sm:rounded-[12px] flex items-center justify-center shrink-0 border transition-colors ${
         highlighted
           ? 'border-[#66B85A] bg-[#162618] shadow-[0_0_16px_rgba(102,184,90,0.3)]'
           : isWhite
@@ -40,7 +43,7 @@ const KingTileIcon: React.FC<{side: 'w' | 'b'; highlighted: boolean}> = ({
             : 'border-border-subtle bg-[#15181f]'
       }`}
     >
-      <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none">
+      <svg viewBox="0 0 40 40" className="w-7 h-7 sm:w-9 sm:h-9" fill="none">
         {/* Cross */}
         <path
           d="M20 5v6M17 8h6"
@@ -79,6 +82,7 @@ export const GameComparisonPanel: React.FC<GameComparisonPanelProps> = ({
   blackName,
   onSelectPly,
   onViewReport,
+  onReviewMistakes,
   onBack,
   onRerun,
 }) => {
@@ -90,10 +94,20 @@ export const GameComparisonPanel: React.FC<GameComparisonPanelProps> = ({
   const blackLabel =
     blackName && blackName.toLowerCase() !== 'черные' ? blackName : 'Чёрные';
 
+  const totalIssues =
+    report.counts.w.inaccuracy +
+    report.counts.b.inaccuracy +
+    report.counts.w.mistake +
+    report.counts.b.mistake +
+    report.counts.w.miss +
+    report.counts.b.miss +
+    report.counts.w.blunder +
+    report.counts.b.blunder;
+
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[#14161b]">
       {/* Header matching the comparison mockup */}
-      <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-border-divider/70 bg-sidebar/50">
+      <div className="px-3 sm:px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-border-divider/70 bg-sidebar/50">
         <button
           type="button"
           onClick={onBack}
@@ -104,7 +118,7 @@ export const GameComparisonPanel: React.FC<GameComparisonPanelProps> = ({
           <ArrowLeft className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
         </button>
 
-        <h2 className="text-[15.5px] font-bold text-text-primary truncate whitespace-nowrap">
+        <h2 className="text-[14.5px] sm:text-[15.5px] font-bold text-text-primary truncate whitespace-nowrap">
           Сравнение игроков
         </h2>
 
@@ -124,7 +138,7 @@ export const GameComparisonPanel: React.FC<GameComparisonPanelProps> = ({
       </div>
 
       {/* Scrollable comparison content */}
-      <div className="flex-1 overflow-y-auto px-3.5 py-3 min-h-0 space-y-3">
+      <div className="flex-1 overflow-y-auto px-3 sm:px-3.5 py-3 min-h-0 space-y-3">
         {/* Evaluation Graph */}
         <EvaluationGraph
           report={report}
@@ -133,32 +147,32 @@ export const GameComparisonPanel: React.FC<GameComparisonPanelProps> = ({
         />
 
         {/* Side-by-side Accuracy Cards */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="rounded-[12px] bg-[#191d25] border border-border-subtle p-2.5 flex items-center gap-2.5 min-w-0">
+        <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
+          <div className="rounded-[12px] bg-[#191d25] border border-border-subtle p-2 sm:p-2.5 flex items-center gap-2 sm:gap-2.5 min-w-0">
             <KingTileIcon side="w" highlighted={whiteLeads} />
             <div className="min-w-0 flex-1 space-y-1">
               <div
-                className="text-[12px] font-medium text-text-secondary truncate"
+                className="text-[11.5px] sm:text-[12px] font-medium text-text-secondary truncate"
                 title={whiteLabel}
               >
                 {whiteLabel}
               </div>
-              <div className="inline-flex items-center justify-center px-2 py-0.5 rounded-[7px] bg-[#111318] border border-border-divider font-mono text-[15px] font-bold text-text-primary tabular-nums">
+              <div className="inline-flex items-center justify-center px-1.5 sm:px-2 py-0.5 rounded-[7px] bg-[#111318] border border-border-divider font-mono text-[13.5px] sm:text-[15px] font-bold text-text-primary tabular-nums">
                 {report.whiteAccuracy}%
               </div>
             </div>
           </div>
 
-          <div className="rounded-[12px] bg-[#191d25] border border-border-subtle p-2.5 flex items-center gap-2.5 min-w-0">
+          <div className="rounded-[12px] bg-[#191d25] border border-border-subtle p-2 sm:p-2.5 flex items-center gap-2 sm:gap-2.5 min-w-0">
             <KingTileIcon side="b" highlighted={blackLeads} />
             <div className="min-w-0 flex-1 space-y-1">
               <div
-                className="text-[12px] font-medium text-text-secondary truncate"
+                className="text-[11.5px] sm:text-[12px] font-medium text-text-secondary truncate"
                 title={blackLabel}
               >
                 {blackLabel}
               </div>
-              <div className="inline-flex items-center justify-center px-2 py-0.5 rounded-[7px] bg-[#111318] border border-border-divider font-mono text-[15px] font-bold text-text-primary tabular-nums">
+              <div className="inline-flex items-center justify-center px-1.5 sm:px-2 py-0.5 rounded-[7px] bg-[#111318] border border-border-divider font-mono text-[13.5px] sm:text-[15px] font-bold text-text-primary tabular-nums">
                 {report.blackAccuracy}%
               </div>
             </div>
@@ -171,14 +185,12 @@ export const GameComparisonPanel: React.FC<GameComparisonPanelProps> = ({
             const meta = MOVE_CLASSIFICATION_META[key];
             const whiteCount = report.counts.w[key];
             const blackCount = report.counts.b[key];
-            return (
-              <div
-                key={key}
-                className={`grid grid-cols-[1fr_52px_40px_52px] items-center px-3.5 py-2.5 text-[13.5px] ${
-                  idx % 2 === 1 ? 'bg-[#181c24]/80' : 'bg-transparent'
-                } ${idx > 0 ? 'border-t border-border-divider/40' : ''}`}
-              >
-                <span className="font-medium text-text-primary truncate">
+            const rowTotal = whiteCount + blackCount;
+            const isClickable = Boolean(onReviewMistakes) && rowTotal > 0;
+
+            const rowContent = (
+              <>
+                <span className="font-medium text-text-primary truncate text-left">
                   {meta.shortLabel}
                 </span>
                 <span
@@ -198,19 +210,49 @@ export const GameComparisonPanel: React.FC<GameComparisonPanelProps> = ({
                 >
                   {blackCount}
                 </span>
+              </>
+            );
+
+            const rowClass = `w-full grid grid-cols-[1fr_40px_34px_40px] sm:grid-cols-[1fr_52px_40px_52px] items-center px-2.5 sm:px-3.5 py-2.5 text-[12.5px] sm:text-[13.5px] ${
+              idx % 2 === 1 ? 'bg-[#181c24]/80' : 'bg-transparent'
+            } ${idx > 0 ? 'border-t border-border-divider/40' : ''}`;
+
+            return isClickable ? (
+              <button
+                key={key}
+                type="button"
+                onClick={() => onReviewMistakes?.(key)}
+                title={`Перейти к ходу: ${meta.label}`}
+                className={`${rowClass} hover:bg-[#232834] transition-colors cursor-pointer focus-ring`}
+              >
+                {rowContent}
+              </button>
+            ) : (
+              <div key={key} className={rowClass}>
+                {rowContent}
               </div>
             );
           })}
         </div>
 
-        <p className="text-[11.5px] text-text-muted text-center px-2">
+        <p className="text-[11px] sm:text-[11.5px] text-text-muted text-center px-2">
           Проанализировано полуходов: {report.completedPlies} ·{' '}
           {report.source === 'server' ? 'Сервер Stockfish' : 'Stockfish WASM'}
         </p>
       </div>
 
-      {/* Bottom CTA: Смотреть отчёт */}
-      <div className="px-3.5 py-3 border-t border-border-divider/70 bg-sidebar/55 shrink-0">
+      {/* Bottom CTAs: Разобрать ошибки + Смотреть отчёт */}
+      <div className="px-3 sm:px-3.5 py-3 border-t border-border-divider/70 bg-sidebar/55 shrink-0 space-y-2">
+        {onReviewMistakes && totalIssues > 0 && (
+          <button
+            type="button"
+            onClick={() => onReviewMistakes()}
+            className="w-full h-10 rounded-[10px] bg-[#1e222b] hover:bg-[#282e3b] border border-border-subtle text-text-primary text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors focus-ring"
+          >
+            <AlertTriangle className="w-4 h-4 text-[#e59454] shrink-0" strokeWidth={2} aria-hidden="true" />
+            <span>Разобрать ошибки ({totalIssues})</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={onViewReport}

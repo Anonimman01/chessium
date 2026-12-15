@@ -57,6 +57,23 @@ import {
 
 const OPPONENT_REPLY_DELAY_MS = 420;
 
+export type PuzzleStatusFilter = 'all' | 'unsolved' | 'custom';
+
+function applyPuzzleStatusFilter(
+  puzzles: PuzzleDefinition[],
+  statusFilter: PuzzleStatusFilter,
+  solvedIds: string[]
+): PuzzleDefinition[] {
+  if (statusFilter === 'unsolved') {
+    const solvedSet = new Set(solvedIds);
+    return puzzles.filter((p) => !solvedSet.has(p.id));
+  }
+  if (statusFilter === 'custom') {
+    return puzzles.filter((p) => p.id.startsWith('crm-'));
+  }
+  return puzzles;
+}
+
 export interface UsePuzzleSessionOptions {
   client?: SupabaseClient<Database> | null;
 }
@@ -126,11 +143,7 @@ export function usePuzzleSession(options?: UsePuzzleSessionOptions) {
 
   const [category, setCategory] = useState<PuzzleCategory>('all');
   const [difficulty, setDifficulty] = useState<PuzzleDifficulty | 'all'>('all');
-
-  const filteredPuzzles = useMemo(
-    () => filterPuzzles(validPuzzles, category, difficulty),
-    [validPuzzles, category, difficulty]
-  );
+  const [statusFilter, setStatusFilter] = useState<PuzzleStatusFilter>('all');
 
   const initialScoped = useMemo(
     () => loadInitialScopedPuzzleState(scopeKey),
@@ -319,6 +332,7 @@ export function usePuzzleSession(options?: UsePuzzleSessionOptions) {
             Date.now() - scoped.draft.elapsedSeconds * 1000;
           setCategory('all');
           setDifficulty('all');
+          setStatusFilter('all');
           setSession(restored);
           setInitialElapsedSeconds(scoped.draft.elapsedSeconds);
           setSessionRevision((r) => r + 1);
@@ -335,6 +349,7 @@ export function usePuzzleSession(options?: UsePuzzleSessionOptions) {
             puzzleStartedAtRef.current = Date.now();
             setCategory('all');
             setDifficulty('all');
+            setStatusFilter('all');
             setSession(
               validPuzzles.length > 0 ? createPuzzleSession(validPuzzles[0]) : null
             );
@@ -430,6 +445,7 @@ export function usePuzzleSession(options?: UsePuzzleSessionOptions) {
                 Date.now() - nextDraft.elapsedSeconds * 1000;
               setCategory('all');
               setDifficulty('all');
+              setStatusFilter('all');
               setSession(restored);
               setInitialElapsedSeconds(nextDraft.elapsedSeconds);
               setSessionRevision((r) => r + 1);
@@ -560,13 +576,55 @@ export function usePuzzleSession(options?: UsePuzzleSessionOptions) {
     [cancelPendingReply, validPuzzles, draftState.draft, syncDraftToCloud]
   );
 
-  const handleSelectCategory = useCallback(
-    (nextCategory: PuzzleCategory) => {
+  const filteredPuzzles = useMemo(() => {
+    const byCategoryAndDiff = filterPuzzles(validPuzzles, category, difficulty);
+    const byStatus = applyPuzzleStatusFilter(
+      byCategoryAndDiff,
+      statusFilter,
+      stats.solvedIds
+    );
+    // Keep the just-solved puzzle in view until the user navigates next
+    if (
+      statusFilter === 'unsolved' &&
+      session &&
+      !byStatus.some((p) => p.id === session.puzzle.id) &&
+      byCategoryAndDiff.some((p) => p.id === session.puzzle.id)
+    ) {
+      return byCategoryAndDiff.filter(
+        (p) => p.id === session.puzzle.id || !stats.solvedIds.includes(p.id)
+      );
+    }
+    return byStatus;
+  }, [validPuzzles, category, difficulty, statusFilter, stats.solvedIds, session]);
+
+  const unsolvedCount = useMemo(() => {
+    const solvedSet = new Set(stats.solvedIds);
+    return validPuzzles.filter((p) => !solvedSet.has(p.id)).length;
+  }, [validPuzzles, stats.solvedIds]);
+
+  const customCount = useMemo(
+    () => validPuzzles.filter((p) => p.id.startsWith('crm-')).length,
+    [validPuzzles]
+  );
+
+  const applyFilterChange = useCallback(
+    (
+      nextCategory: PuzzleCategory,
+      nextDifficulty: PuzzleDifficulty | 'all',
+      nextStatus: PuzzleStatusFilter
+    ) => {
       if (activeScopeKeyRef.current === 'loading') {
         userInteractedDuringLoadingRef.current = true;
       }
       setCategory(nextCategory);
-      const nextPool = filterPuzzles(validPuzzles, nextCategory, difficulty);
+      setDifficulty(nextDifficulty);
+      setStatusFilter(nextStatus);
+
+      const nextPool = applyPuzzleStatusFilter(
+        filterPuzzles(validPuzzles, nextCategory, nextDifficulty),
+        nextStatus,
+        stats.solvedIds
+      );
       if (nextPool.length === 0) {
         cancelPendingReply();
         sessionTokenRef.current += 1;
@@ -588,7 +646,7 @@ export function usePuzzleSession(options?: UsePuzzleSessionOptions) {
     },
     [
       validPuzzles,
-      difficulty,
+      stats.solvedIds,
       session,
       cancelPendingReply,
       loadPuzzleById,
@@ -597,41 +655,25 @@ export function usePuzzleSession(options?: UsePuzzleSessionOptions) {
     ]
   );
 
+  const handleSelectCategory = useCallback(
+    (nextCategory: PuzzleCategory) => {
+      applyFilterChange(nextCategory, difficulty, statusFilter);
+    },
+    [applyFilterChange, difficulty, statusFilter]
+  );
+
   const handleSelectDifficulty = useCallback(
     (nextDifficulty: PuzzleDifficulty | 'all') => {
-      if (activeScopeKeyRef.current === 'loading') {
-        userInteractedDuringLoadingRef.current = true;
-      }
-      setDifficulty(nextDifficulty);
-      const nextPool = filterPuzzles(validPuzzles, category, nextDifficulty);
-      if (nextPool.length === 0) {
-        cancelPendingReply();
-        sessionTokenRef.current += 1;
-        outcomeRecordedRef.current = false;
-        restoredDraftPuzzleIdRef.current = null;
-        const currentScope = activeScopeKeyRef.current;
-        const hadDraft = draftState.draft !== null;
-        setDraftState({scopeKey: currentScope, draft: null});
-        persistScopedPuzzleDraft(currentScope, currentScope, null);
-        if (hadDraft) {
-          syncDraftToCloud(null);
-        }
-        setSession(null);
-        return;
-      }
-      if (!session || !nextPool.some((p) => p.id === session.puzzle.id)) {
-        loadPuzzleById(nextPool[0].id, nextPool);
-      }
+      applyFilterChange(category, nextDifficulty, statusFilter);
     },
-    [
-      validPuzzles,
-      category,
-      session,
-      cancelPendingReply,
-      loadPuzzleById,
-      draftState.draft,
-      syncDraftToCloud,
-    ]
+    [applyFilterChange, category, statusFilter]
+  );
+
+  const handleSelectStatusFilter = useCallback(
+    (nextStatus: PuzzleStatusFilter) => {
+      applyFilterChange(category, difficulty, nextStatus);
+    },
+    [applyFilterChange, category, difficulty]
   );
 
   const handleBoardMove = useCallback(
@@ -956,6 +998,39 @@ export function usePuzzleSession(options?: UsePuzzleSessionOptions) {
     }
   }, [isAuthenticated, user, activeClient, cancelPendingReply]);
 
+  const nextUnsolvedTarget = useMemo(() => {
+    const solvedSet = new Set(stats.solvedIds);
+    const currentId = session?.puzzle.id ?? null;
+
+    const findInPool = (pool: PuzzleDefinition[]) => {
+      if (pool.length === 0) return null;
+      const startIdx = currentId
+        ? Math.max(0, pool.findIndex((p) => p.id === currentId) + 1)
+        : 0;
+      for (let offset = 0; offset < pool.length; offset += 1) {
+        const candidate = pool[(startIdx + offset) % pool.length];
+        if (!solvedSet.has(candidate.id) && candidate.id !== currentId) {
+          return {puzzle: candidate, inFiltered: pool === filteredPuzzles};
+        }
+      }
+      return null;
+    };
+
+    return findInPool(filteredPuzzles) ?? findInPool(validPuzzles);
+  }, [stats.solvedIds, session, filteredPuzzles, validPuzzles]);
+
+  const handleNextUnsolvedPuzzle = useCallback(() => {
+    if (!nextUnsolvedTarget) return;
+    if (!nextUnsolvedTarget.inFiltered) {
+      setCategory('all');
+      setDifficulty('all');
+      setStatusFilter('unsolved');
+      loadPuzzleById(nextUnsolvedTarget.puzzle.id, validPuzzles);
+      return;
+    }
+    loadPuzzleById(nextUnsolvedTarget.puzzle.id, filteredPuzzles);
+  }, [nextUnsolvedTarget, loadPuzzleById, validPuzzles, filteredPuzzles]);
+
   const currentIndex = useMemo(() => {
     if (!session) return -1;
     return filteredPuzzles.findIndex((p) => p.id === session.puzzle.id);
@@ -967,6 +1042,10 @@ export function usePuzzleSession(options?: UsePuzzleSessionOptions) {
     currentIndex,
     category,
     difficulty,
+    statusFilter,
+    unsolvedCount,
+    customCount,
+    hasNextUnsolved: Boolean(nextUnsolvedTarget),
     session,
     sessionRevision,
     initialElapsedSeconds,
@@ -974,6 +1053,7 @@ export function usePuzzleSession(options?: UsePuzzleSessionOptions) {
     cloudSyncError,
     onSelectCategory: handleSelectCategory,
     onSelectDifficulty: handleSelectDifficulty,
+    onSelectStatusFilter: handleSelectStatusFilter,
     onBoardMove: handleBoardMove,
     onHint: handleHint,
     onShowSolution: handleShowSolution,
@@ -983,6 +1063,7 @@ export function usePuzzleSession(options?: UsePuzzleSessionOptions) {
     onStepBack: handleStepBack,
     onStepForward: handleStepForward,
     onNextPuzzle: handleNextPuzzle,
+    onNextUnsolvedPuzzle: handleNextUnsolvedPuzzle,
     onPrevPuzzle: handlePrevPuzzle,
     onSelectPuzzleById: (id: string) => loadPuzzleById(id, filteredPuzzles),
     onResetStats: handleResetStats,

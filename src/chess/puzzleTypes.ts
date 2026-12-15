@@ -51,6 +51,8 @@ export interface PuzzleDefinition {
   sideToMove: PieceColor;
   /** Exact SAN solution sequence starting with the player's move (indices 0, 2, 4... are player; 1, 3... are opponent replies) */
   solutionMoves: string[];
+  /** Optional alternative winning SAN moves indexed by ply (0-based) */
+  alternativeMoves?: Record<number, string[]>;
   rating: number;
   category: PuzzleTopicCategory;
   difficulty: PuzzleDifficulty;

@@ -236,6 +236,82 @@ export interface SubmitPuzzleMoveResult {
   attemptedSan?: string;
 }
 
+function findForcedMateInOneOpponentReply(
+  fenAfterPlayerMove: string,
+  nextPlyNumber: number
+): PuzzleStepMove | null {
+  try {
+    const oppChess = new Chess(fenAfterPlayerMove);
+    const oppMoves = oppChess.moves({verbose: true});
+    // Stalemate or draw is NOT a forced mate
+    if (oppMoves.length === 0) return null;
+
+    let selectedReply: PuzzleStepMove | null = null;
+    for (const oppMove of oppMoves) {
+      const afterOpp = new Chess(fenAfterPlayerMove);
+      const executed = afterOpp.move(oppMove);
+      if (!executed) return null;
+      const fenAfterOpp = afterOpp.fen();
+
+      // Check whether the player has an immediate checkmate against this reply
+      const playerReplies = afterOpp.moves({verbose: true});
+      let hasMateInOne = false;
+      for (const pReply of playerReplies) {
+        const testMate = new Chess(fenAfterOpp);
+        testMate.move(pReply);
+        if (testMate.isCheckmate()) {
+          hasMateInOne = true;
+          break;
+        }
+      }
+      if (!hasMateInOne) {
+        return null;
+      }
+
+      if (!selectedReply) {
+        const moveNumber = Number(fenAfterPlayerMove.split(/\s+/)[5]) || 1;
+        selectedReply = {
+          ply: nextPlyNumber,
+          moveNumber,
+          color: executed.color,
+          san: executed.san,
+          from: executed.from,
+          to: executed.to,
+          promotion: executed.promotion as PromotionPieceType | undefined,
+          fenBefore: fenAfterPlayerMove,
+          fenAfter: fenAfterOpp,
+          isCheck: afterOpp.inCheck(),
+          isCheckmate: afterOpp.isCheckmate(),
+        };
+      }
+    }
+
+    return selectedReply;
+  } catch {
+    return null;
+  }
+}
+
+function buildPlayedStepMove(
+  session: PuzzleSessionState,
+  applied: Extract<ReturnType<typeof applyFenMove>, {ok: true}>
+): PuzzleStepMove {
+  const moveNumber = Number(session.fen.split(/\s+/)[5]) || 1;
+  return {
+    ply: session.currentPly + 1,
+    moveNumber,
+    color: session.puzzle.sideToMove,
+    san: applied.san,
+    from: applied.from,
+    to: applied.to,
+    promotion: applied.promotion as PromotionPieceType | undefined,
+    fenBefore: session.fen,
+    fenAfter: applied.fenAfter,
+    isCheck: applied.isCheck,
+    isCheckmate: applied.isCheckmate,
+  };
+}
+
 export function submitPuzzlePlayerMove(
   session: PuzzleSessionState,
   input: MoveInput
@@ -265,9 +341,65 @@ export function submitPuzzlePlayerMove(
     (applied.promotion ?? undefined) === (expectedStep.promotion ?? undefined) &&
     applied.fenAfter === expectedStep.fenAfter;
 
+  const altSanList = session.puzzle.alternativeMoves?.[session.currentPly] ?? [];
+  const normalizeSan = (san: string) => san.replace(/[+#!?]+$/g, '').trim();
+  const matchesExplicitAlternative =
+    !matchesSequence &&
+    altSanList.some((alt) => normalizeSan(alt) === normalizeSan(applied.san));
+
   const nextAttempts = session.attempts + 1;
 
-  if (!matchesSequence) {
+  // Any legal checkmate ALWAYS solves the puzzle (even if alternate mate square)
+  if (applied.isCheckmate) {
+    const actualStep = matchesSequence
+      ? expectedStep
+      : buildPlayedStepMove(session, applied);
+    const nextPly = session.currentPly + 1;
+    const nextPlayedMoves = [...session.playedMoves, stepToMoveRecord(actualStep)];
+    const points = calculatePuzzleSessionPoints(
+      session.puzzle.rating,
+      session.wrongMoves,
+      session.hintsUsed
+    );
+    return {
+      outcome: 'solved',
+      attemptedSan: actualStep.san,
+      session: {
+        ...session,
+        fen: actualStep.fenAfter,
+        currentPly: nextPly,
+        reviewPly: nextPly,
+        status: 'solved',
+        attempts: nextAttempts,
+        lastMove: {from: actualStep.from, to: actualStep.to},
+        pendingOpponentMove: null,
+        playedMoves: nextPlayedMoves,
+        pointsAwarded: points,
+        feedback: {
+          tone: 'success',
+          title: 'Задача решена',
+          message: matchesSequence
+            ? `Точный ход ${actualStep.san} завершает комбинацию.`
+            : `Отличный мат! Ход ${actualStep.san} тоже решает задачу.`,
+          attemptedSan: actualStep.san,
+        },
+      },
+    };
+  }
+
+  // If player deviates from the single canonical line in a mate-in-2 puzzle,
+  // accept any alternative that forces checkmate in 1 on every legal reply.
+  const remainingPlies = session.solutionSteps.length - session.currentPly;
+  const lastStep = session.solutionSteps[session.solutionSteps.length - 1];
+  const altForcedMateReply =
+    !matchesSequence && remainingPlies === 3 && lastStep?.isCheckmate
+      ? findForcedMateInOneOpponentReply(
+          applied.fenAfter,
+          session.currentPly + 2
+        )
+      : null;
+
+  if (!matchesSequence && !matchesExplicitAlternative && !altForcedMateReply) {
     const nextWrong = session.wrongMoves + 1;
     return {
       outcome: 'incorrect',
@@ -288,9 +420,12 @@ export function submitPuzzlePlayerMove(
     };
   }
 
+  const actualStep = matchesSequence
+    ? expectedStep
+    : buildPlayedStepMove(session, applied);
   const nextPly = session.currentPly + 1;
-  const nextPlayedMoves = [...session.playedMoves, stepToMoveRecord(expectedStep)];
-  const nextLastMove = {from: expectedStep.from, to: expectedStep.to};
+  const nextPlayedMoves = [...session.playedMoves, stepToMoveRecord(actualStep)];
+  const nextLastMove = {from: actualStep.from, to: actualStep.to};
 
   // All plies complete -> Puzzle solved!
   if (nextPly >= session.solutionSteps.length) {
@@ -324,13 +459,13 @@ export function submitPuzzlePlayerMove(
   }
 
   // Opponent reply exists -> stage pendingOpponentMove for controlled auto-play
-  const opponentStep = session.solutionSteps[nextPly];
+  const opponentStep = altForcedMateReply ?? session.solutionSteps[nextPly];
   return {
     outcome: 'correct_continue',
-    attemptedSan: expectedStep.san,
+    attemptedSan: actualStep.san,
     session: {
       ...session,
-      fen: expectedStep.fenAfter,
+      fen: actualStep.fenAfter,
       currentPly: nextPly,
       status: 'waiting_opponent',
       attempts: nextAttempts,
@@ -340,8 +475,10 @@ export function submitPuzzlePlayerMove(
       feedback: {
         tone: 'success',
         title: 'Верный ход',
-        message: `${expectedStep.san} — точно! Ожидайте ответ соперника…`,
-        attemptedSan: expectedStep.san,
+        message: altForcedMateReply
+          ? `${actualStep.san} — альтернативный форсированный мат! Ожидайте ответ соперника…`
+          : `${actualStep.san} — точно! Ожидайте ответ соперника…`,
+        attemptedSan: actualStep.san,
       },
     },
   };
@@ -392,18 +529,6 @@ export function advancePuzzleHint(session: PuzzleSessionState): {
 
   const nextLevel = (session.hintLevel + 1) as PuzzleHintLevel;
   const nextHintsUsed = Math.max(session.hintsUsed + 1, nextLevel);
-  const currentStep = session.solutionSteps[session.currentPly];
-
-  const hintMessage =
-    nextLevel === 1
-      ? session.puzzle.hints.theme
-      : nextLevel === 2
-        ? session.puzzle.hints.piece
-        : currentStep
-          ? session.puzzle.hints.moveNote ??
-            `Попробуйте ход с поля ${currentStep.from} на ${currentStep.to} (${currentStep.san}).`
-          : session.puzzle.hints.piece;
-
   return {
     hintAdded: true,
     session: {
@@ -411,11 +536,7 @@ export function advancePuzzleHint(session: PuzzleSessionState): {
       hintLevel: nextLevel,
       hintsUsed: nextHintsUsed,
       status: session.status === 'incorrect' ? 'solving' : session.status,
-      feedback: {
-        tone: 'info',
-        title: `Подсказка ${nextLevel} из 3`,
-        message: hintMessage,
-      },
+      feedback: null,
     },
   };
 }
@@ -535,7 +656,11 @@ export function stepBackPuzzleView(
     session.status === 'revealed' ||
     session.status === 'failed'
   ) {
-    const activePly = session.reviewPly ?? session.solutionSteps.length;
+    const reviewLine =
+      session.status === 'solved' && session.playedMoves.length > 0
+        ? session.playedMoves
+        : session.solutionSteps;
+    const activePly = session.reviewPly ?? reviewLine.length;
     if (activePly <= 0) return session;
     const prevPly = activePly - 1;
     if (prevPly === 0) {
@@ -546,7 +671,7 @@ export function stepBackPuzzleView(
         lastMove: null,
       };
     }
-    const step = session.solutionSteps[prevPly - 1];
+    const step = reviewLine[prevPly - 1];
     return {
       ...session,
       reviewPly: prevPly,
@@ -569,10 +694,14 @@ export function stepForwardPuzzleView(
     return session;
   }
 
-  const activePly = session.reviewPly ?? session.solutionSteps.length;
-  if (activePly >= session.solutionSteps.length) return session;
+  const reviewLine =
+    session.status === 'solved' && session.playedMoves.length > 0
+      ? session.playedMoves
+      : session.solutionSteps;
+  const activePly = session.reviewPly ?? reviewLine.length;
+  if (activePly >= reviewLine.length) return session;
   const nextPly = activePly + 1;
-  const step = session.solutionSteps[nextPly - 1];
+  const step = reviewLine[nextPly - 1];
   return {
     ...session,
     reviewPly: nextPly,

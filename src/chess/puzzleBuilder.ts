@@ -68,6 +68,7 @@ export interface CustomPuzzleBuildInput {
   description: string;
   fen: string;
   solutionMoves: string[];
+  alternativeMoves?: Record<number, string[]>;
   category: PuzzleTopicCategory;
   difficulty: PuzzleDifficulty;
   rating: number;
@@ -75,6 +76,17 @@ export interface CustomPuzzleBuildInput {
   hintTheme: string;
   hintPiece: string;
   hintMoveNote?: string;
+}
+
+export function parseAlternativeMovesInput(raw: string): string[] {
+  return Array.from(
+    new Set(
+      raw
+        .split(/[,;\n]+/)
+        .map((m) => m.trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 10);
 }
 
 function getDefaultStorage(): StorageLike | null {
@@ -365,6 +377,48 @@ export function buildCustomPuzzleDefinition(
     };
   }
 
+  let normalizedAlternativeMoves: Record<number, string[]> | undefined;
+  if (input.alternativeMoves && typeof input.alternativeMoves === 'object') {
+    const cleaned: Record<number, string[]> = {};
+    for (const [rawPly, rawList] of Object.entries(input.alternativeMoves)) {
+      const ply = Number(rawPly);
+      if (!Number.isInteger(ply) || ply < 0 || ply >= solutionMoves.length) continue;
+      if (!Array.isArray(rawList)) continue;
+      const list = Array.from(
+        new Set(rawList.map((m) => String(m).trim()).filter(Boolean))
+      ).slice(0, 10);
+      if (list.length === 0) continue;
+
+      try {
+        const probeBase = new Chess(fen);
+        for (let i = 0; i < ply; i += 1) {
+          probeBase.move(solutionMoves[i]);
+        }
+        const baseFen = probeBase.fen();
+        for (const altSan of list) {
+          const probe = new Chess(baseFen);
+          const applied = probe.move(altSan);
+          if (!applied) {
+            return {
+              ok: false,
+              error: `Недопустимый альтернативный ход «${altSan}» на полуходе #${ply + 1}.`,
+            };
+          }
+        }
+      } catch {
+        return {
+          ok: false,
+          error: `Не удалось проверить альтернативные ходы на полуходе #${ply + 1}.`,
+        };
+      }
+
+      cleaned[ply] = list;
+    }
+    if (Object.keys(cleaned).length > 0) {
+      normalizedAlternativeMoves = cleaned;
+    }
+  }
+
   const puzzle: PuzzleDefinition = {
     id,
     title,
@@ -373,6 +427,7 @@ export function buildCustomPuzzleDefinition(
     fen,
     sideToMove: fenCheck.turn,
     solutionMoves,
+    ...(normalizedAlternativeMoves ? {alternativeMoves: normalizedAlternativeMoves} : {}),
     rating,
     category: input.category,
     difficulty: input.difficulty,

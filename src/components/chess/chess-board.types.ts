@@ -22,7 +22,14 @@ export interface LastMoveHighlight {
 
 export interface ChessBoardMoveBadge {
   square: string;
-  classification: 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder';
+  classification:
+    | 'great'
+    | 'best'
+    | 'good'
+    | 'inaccuracy'
+    | 'mistake'
+    | 'miss'
+    | 'blunder';
   title?: string;
 }
 

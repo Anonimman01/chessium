@@ -28,10 +28,10 @@ export const GameAnalysisProgressView: React.FC<GameAnalysisProgressViewProps> =
       role="status"
       aria-label="Анализ партии"
       aria-live="polite"
-      className="w-full max-w-[1160px] mx-auto min-h-[min(680px,calc(100vh-140px))] rounded-card bg-[#181a1e] border border-border-subtle flex flex-col text-text-primary overflow-hidden"
+      className="w-full max-w-[1160px] mx-auto min-h-[min(680px,calc(100dvh-160px))] rounded-card bg-[#181a1e] border border-border-subtle flex flex-col text-text-primary overflow-hidden"
     >
       {/* Top header */}
-      <div className="w-full px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 shrink-0 border-b border-border-divider/60">
+      <div className="w-full px-3.5 sm:px-6 py-3 sm:py-3.5 flex items-center justify-between gap-3 shrink-0 border-b border-border-divider/60">
         <button
           type="button"
           onClick={onCancel}
@@ -43,8 +43,8 @@ export const GameAnalysisProgressView: React.FC<GameAnalysisProgressViewProps> =
         </button>
 
         <div className="flex items-center gap-2 min-w-0 justify-center">
-          <ChessiumLogoIcon className="w-[24px] h-[24px] shrink-0" />
-          <h2 className="text-[16px] sm:text-[17px] font-bold text-text-primary truncate whitespace-nowrap">
+          <ChessiumLogoIcon className="w-[22px] h-[22px] sm:w-[24px] sm:h-[24px] shrink-0" />
+          <h2 className="text-[15px] sm:text-[17px] font-bold text-text-primary truncate whitespace-nowrap">
             Анализ партии
           </h2>
         </div>
@@ -53,8 +53,8 @@ export const GameAnalysisProgressView: React.FC<GameAnalysisProgressViewProps> =
       </div>
 
       {/* Centered Knight Jump GIF + Caption + Progress */}
-      <div className="flex-1 flex flex-col items-center justify-center px-6 py-8 text-center">
-        <div className="relative w-[240px] sm:w-[290px] flex items-center justify-center mb-2">
+      <div className="flex-1 flex flex-col items-center justify-center px-5 sm:px-6 py-5 sm:py-8 text-center">
+        <div className="relative w-[195px] sm:w-[290px] flex items-center justify-center mb-2">
           <img
             src="/assets/aistudio/knight_jump_f60f73b8.gif"
             alt="Анализ партии..."
@@ -63,7 +63,7 @@ export const GameAnalysisProgressView: React.FC<GameAnalysisProgressViewProps> =
           />
         </div>
 
-        <p className="text-[19px] sm:text-[21px] font-semibold text-text-primary tracking-tight">
+        <p className="text-[17px] sm:text-[21px] font-semibold text-text-primary tracking-tight">
           Подождите ещё немного...
         </p>
 

@@ -42,6 +42,7 @@ import {
   getTournamentsStorageKey,
   loadLocalCustomPuzzles,
   loadTournaments,
+  parseAlternativeMovesInput,
   parsePgnTimeline,
   sanitizeSourcePgnForStorage,
   saveTournaments,
@@ -128,6 +129,8 @@ export const AdminCrmPage: React.FC = () => {
   const [themesText, setThemesText] = useState('Атака на короля, Тактика');
   const [hintTheme, setHintTheme] = useState('');
   const [hintPiece, setHintPiece] = useState('');
+  const [altFirstMovesText, setAltFirstMovesText] = useState('');
+  const [preservedAltMoves, setPreservedAltMoves] = useState<Record<number, string[]>>({});
   const [isPublished, setIsPublished] = useState(true);
   const [isSavingPuzzle, setIsSavingPuzzle] = useState(false);
   const [togglingPuzzleId, setTogglingPuzzleId] = useState<string | null>(null);
@@ -344,6 +347,8 @@ export const AdminCrmPage: React.FC = () => {
     setThemesText('Атака на короля, Тактика');
     setHintTheme('');
     setHintPiece('');
+    setAltFirstMovesText('');
+    setPreservedAltMoves({});
     setIsPublished(true);
     setSolutionMoves([]);
     setStage('browse');
@@ -359,12 +364,23 @@ export const AdminCrmPage: React.FC = () => {
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const parsedAltFirst = parseAlternativeMovesInput(altFirstMovesText);
+    const mergedAlternativeMoves: Record<number, string[]> = {...preservedAltMoves};
+    if (parsedAltFirst.length > 0) {
+      mergedAlternativeMoves[0] = parsedAltFirst;
+    } else {
+      delete mergedAlternativeMoves[0];
+    }
+
     const built = buildCustomPuzzleDefinition({
       id: editingPuzzleId ?? undefined,
       title,
       description,
       fen: puzzleFen,
       solutionMoves,
+      ...(Object.keys(mergedAlternativeMoves).length > 0
+        ? {alternativeMoves: mergedAlternativeMoves}
+        : {}),
       category,
       difficulty,
       rating: Number(rating),
@@ -434,6 +450,17 @@ export const AdminCrmPage: React.FC = () => {
     setThemesText(record.themes.join(', '));
     setHintTheme(record.hints.theme);
     setHintPiece(record.hints.piece);
+    setAltFirstMovesText((record.alternativeMoves?.[0] ?? []).join(', '));
+    const otherAlts: Record<number, string[]> = {};
+    if (record.alternativeMoves) {
+      for (const [k, v] of Object.entries(record.alternativeMoves)) {
+        const ply = Number(k);
+        if (ply !== 0 && Array.isArray(v) && v.length > 0) {
+          otherAlts[ply] = v;
+        }
+      }
+    }
+    setPreservedAltMoves(otherAlts);
     setIsPublished(record.isPublished);
     setStage('record');
     if (record.sourcePgn) {
@@ -1122,6 +1149,19 @@ export const AdminCrmPage: React.FC = () => {
                     onChange={(e) => setHintPiece(e.target.value)}
                     placeholder="Обратите внимание на коня и ферзя."
                   />
+                </div>
+
+                <div>
+                  <Input
+                    id="crm-puzzle-alt-moves"
+                    label="Альтернативные первые ходы (опционально, через запятую)"
+                    value={altFirstMovesText}
+                    onChange={(e) => setAltFirstMovesText(e.target.value)}
+                    placeholder="Например: Qd8#, Qa7+"
+                  />
+                  <p className="mt-1 text-[11px] text-text-muted">
+                    Любой мат в 1 ход и форсированный мат в 2 хода засчитываются автоматически. Указывайте здесь дополнительные верные ходы (SAN).
+                  </p>
                 </div>
 
                 <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2 text-[11.5px] font-mono text-text-muted break-all">

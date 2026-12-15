@@ -155,9 +155,32 @@ function normalizeHints(raw: Json): {
   };
 }
 
+function extractAlternativeMovesFromHints(
+  raw: Json
+): Record<number, string[]> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const rawAlts = (raw as Record<string, unknown>).alternativeMoves;
+  if (!rawAlts || typeof rawAlts !== 'object' || Array.isArray(rawAlts)) {
+    return undefined;
+  }
+  const result: Record<number, string[]> = {};
+  for (const [key, value] of Object.entries(rawAlts as Record<string, unknown>)) {
+    const ply = Number(key);
+    if (!Number.isInteger(ply) || ply < 0 || !Array.isArray(value)) continue;
+    const moves = Array.from(
+      new Set(value.map((m) => String(m).trim()).filter(Boolean))
+    ).slice(0, 10);
+    if (moves.length > 0) {
+      result[ply] = moves;
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
 export function mapCustomPuzzleRowToRecord(
   row: CustomPuzzleRow
 ): CustomPuzzleRecord | null {
+  const alternativeMoves = extractAlternativeMovesFromHints(row.hints);
   const candidate: CustomPuzzleRecord = {
     id: row.id,
     title: row.title,
@@ -165,6 +188,7 @@ export function mapCustomPuzzleRowToRecord(
     fen: row.fen,
     sideToMove: row.side_to_move,
     solutionMoves: Array.isArray(row.solution_moves) ? row.solution_moves : [],
+    ...(alternativeMoves ? {alternativeMoves} : {}),
     rating: row.rating,
     category: row.category as PuzzleTopicCategory,
     difficulty: row.difficulty as PuzzleDifficulty,
@@ -334,7 +358,16 @@ export async function saveCustomPuzzleToCloud(
       ).slice(0, 10)
     : [];
 
-  const hints = normalizeHints(record.hints as unknown as Json);
+  const normalizedHints = normalizeHints(record.hints as unknown as Json);
+  const normalizedAlts = extractAlternativeMovesFromHints({
+    alternativeMoves: record.alternativeMoves ?? null,
+  } as unknown as Json);
+  const hints: Json = normalizedAlts
+    ? ({
+        ...normalizedHints,
+        alternativeMoves: normalizedAlts,
+      } as unknown as Json)
+    : (normalizedHints as unknown as Json);
   const hintsJson = JSON.stringify(hints);
   const hintsBytes =
     typeof TextEncoder !== 'undefined'

@@ -102,4 +102,43 @@ describe('adminService — custom_puzzles sanitization and DB error translation'
       /SQL-миграции/
     );
   });
+
+  it('round-trips alternativeMoves inside hints JSON without extra DB columns', async () => {
+    const capturedPayloads: Record<string, unknown>[] = [];
+    const client = createCustomPuzzleClientStub({
+      onUpsert: (payload) => {
+        capturedPayloads.push(payload);
+      },
+    });
+
+    const record: CustomPuzzleRecord = {
+      id: 'crm-alt-1',
+      title: 'Мат с альтернативами',
+      description: 'Найдите мат.',
+      fen: '1k6/3Q4/1K6/8/8/8/8/8 w - - 0 1',
+      sideToMove: 'w',
+      solutionMoves: ['Qb7#'],
+      alternativeMoves: {0: ['Qd8#']},
+      rating: 1000,
+      category: 'mate1',
+      difficulty: 'easy',
+      themes: ['Мат'],
+      hints: {theme: 'Ограничьте короля', piece: 'Ферзь'},
+      sourcePgn: null,
+      isPublished: true,
+      createdBy: validUserId,
+      createdAt: '2026-12-15T00:00:00.000Z',
+      updatedAt: '2026-12-15T00:00:00.000Z',
+    };
+
+    const res = await saveCustomPuzzleToCloud(client, record, validUserId);
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+    assert.equal('alternative_moves' in capturedPayloads[0], false);
+    assert.deepEqual(
+      (capturedPayloads[0].hints as Record<string, unknown>).alternativeMoves,
+      {'0': ['Qd8#']}
+    );
+    assert.deepEqual(res.data.alternativeMoves, {0: ['Qd8#']});
+  });
 });

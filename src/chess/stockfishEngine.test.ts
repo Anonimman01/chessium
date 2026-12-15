@@ -214,3 +214,92 @@ test('buildFullGameReportFromEvaluations skips missing evaluations and uses Win%
   assert.equal(report.byPly[1]?.classification, 'good');
   assert.equal(report.byPly[2], undefined);
 });
+
+test('buildFullGameReportFromEvaluations classifies great and miss moves with Russian reasons', () => {
+  const makeEval = (
+    cp: number,
+    mateIn: number | null,
+    topLines: Array<{san: string; scorePawns: number; evalLabel: string}>
+  ) => ({
+    valid: true,
+    turn: 'w' as const,
+    scorePawns: mateIn !== null ? (mateIn > 0 ? 100 : -100) : cp / 100,
+    evalLabel: mateIn !== null ? (mateIn > 0 ? `M${mateIn}` : `-M${Math.abs(mateIn)}`) : `${cp / 100}`,
+    whiteAdvantagePct: centipawnsToWhiteAdvantagePct(cp, mateIn),
+    mateIn,
+    isGameOver: false,
+    topLines: topLines.map((l) => ({
+      san: l.san,
+      from: 'e2',
+      to: 'e4',
+      evalLabel: l.evalLabel,
+      scorePawns: l.scorePawns,
+      pvSan: [l.san],
+    })),
+  });
+
+  const report = buildFullGameReportFromEvaluations(
+    [
+      {
+        ply: 1,
+        fenBefore: STANDARD_INITIAL_FEN,
+        fenAfter: 'fen1',
+        san: 'Qh5+',
+        color: 'w',
+        evalBefore: makeEval(0, 3, [
+          {san: 'Qh5+', scorePawns: 100, evalLabel: 'M3'},
+          {san: 'Nf3', scorePawns: 0.4, evalLabel: '+0.4'},
+        ]),
+        evalAfter: makeEval(0, 2, []),
+        depthAfter: 14,
+      },
+      {
+        ply: 2,
+        fenBefore: 'fen1',
+        fenAfter: 'fen2',
+        san: 'Qd1',
+        color: 'w',
+        evalBefore: makeEval(0, 2, [{san: 'Qh7#', scorePawns: 100, evalLabel: 'M1'}]),
+        evalAfter: makeEval(150, null, []),
+        depthAfter: 14,
+      },
+      {
+        ply: 3,
+        fenBefore: 'fen2',
+        fenAfter: 'fen3',
+        san: 'a3',
+        color: 'w',
+        evalBefore: makeEval(420, null, [{san: 'Qxd7', scorePawns: 4.2, evalLabel: '+4.2'}]),
+        evalAfter: makeEval(40, null, []),
+        depthAfter: 14,
+      },
+      {
+        ply: 4,
+        fenBefore: 'fen3',
+        fenAfter: 'fen4',
+        san: 'Kf1',
+        color: 'w',
+        evalBefore: makeEval(0, null, [{san: 'O-O', scorePawns: 0, evalLabel: '0.0'}]),
+        evalAfter: makeEval(0, -2, []),
+        depthAfter: 14,
+      },
+    ],
+    4,
+    'wasm'
+  );
+
+  assert.equal(report.byPly[1]?.classification, 'great');
+  assert.equal(report.byPly[1]?.reason, 'Единственный матующий ход');
+  assert.equal(report.counts.w.great, 1);
+
+  assert.equal(report.byPly[2]?.classification, 'miss');
+  assert.equal(report.byPly[2]?.reason, 'Упущен мат в 2');
+
+  assert.equal(report.byPly[3]?.classification, 'miss');
+  assert.equal(report.byPly[3]?.reason, 'Упущено решающее преимущество');
+  assert.equal(report.counts.w.miss, 2);
+
+  assert.equal(report.byPly[4]?.classification, 'blunder');
+  assert.equal(report.byPly[4]?.reason, 'Допущен мат в 2');
+});
+

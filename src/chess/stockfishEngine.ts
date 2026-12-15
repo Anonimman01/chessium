@@ -24,10 +24,12 @@ export function isAbortError(err: unknown): boolean {
 }
 
 export type MoveClassification =
+  | 'great'
   | 'best'
   | 'good'
   | 'inaccuracy'
   | 'mistake'
+  | 'miss'
   | 'blunder';
 
 export interface ParsedUciLine {
@@ -64,6 +66,7 @@ export interface GameMoveAnalysis {
   bestMoveSan?: string;
   cpLoss: number;
   classification: MoveClassification;
+  reason?: string;
 }
 
 export interface FullGameAnalysisReport {
@@ -444,12 +447,146 @@ export function computeAccuracyFromCpLosses(losses: number[]): number {
 
 export function createEmptyClassificationCounts(): Record<MoveClassification, number> {
   return {
+    great: 0,
     best: 0,
     good: 0,
     inaccuracy: 0,
     mistake: 0,
+    miss: 0,
     blunder: 0,
   };
+}
+
+function parseMateFromEvalLabel(evalLabel?: string): number | null {
+  if (!evalLabel) return null;
+  const trimmed = evalLabel.trim();
+  const match = /^([+-]?)M(\d+)$/i.exec(trimmed);
+  if (!match) return null;
+  const absVal = Number.parseInt(match[2], 10);
+  if (!Number.isFinite(absVal) || absVal <= 0) return null;
+  return match[1] === '-' ? -absVal : absVal;
+}
+
+function candidateLineToWhiteWinPct(
+  line: EngineCandidateLine
+): {winPct: number; cpWhite: number; mateWhite: number | null} {
+  const mateWhite = parseMateFromEvalLabel(line.evalLabel);
+  if (mateWhite !== null) {
+    const absMate = Math.max(1, Math.abs(mateWhite));
+    return {
+      winPct: mateWhite > 0 ? 100 : 0,
+      cpWhite: (mateWhite > 0 ? 1 : -1) * (10000 - Math.min(99, absMate) * 10),
+      mateWhite,
+    };
+  }
+  const cpWhite = Math.round(line.scorePawns * 100);
+  return {
+    winPct: cpToWinPct(cpWhite),
+    cpWhite,
+    mateWhite: null,
+  };
+}
+
+function formatPawnLossRussian(cpLoss: number): string {
+  const pawns = Math.max(0.1, Math.round(cpLoss / 10) / 10);
+  return pawns.toFixed(1);
+}
+
+function buildMoveAnalysisReason(params: {
+  classification: MoveClassification;
+  color: PieceColor;
+  evalBefore: PositionEvaluation;
+  evalAfter: PositionEvaluation;
+  beforeWinPctForMover: number;
+  afterWinPctForMover: number;
+  cpLoss: number;
+  isOnlyMateLine: boolean;
+}): string | undefined {
+  const {
+    classification,
+    color,
+    evalBefore,
+    evalAfter,
+    beforeWinPctForMover,
+    afterWinPctForMover,
+    cpLoss,
+    isOnlyMateLine,
+  } = params;
+
+  const beforeMateForMover =
+    evalBefore.mateIn !== null &&
+    (color === 'w' ? evalBefore.mateIn > 0 : evalBefore.mateIn < 0)
+      ? Math.abs(evalBefore.mateIn)
+      : null;
+  const afterMateForMover =
+    evalAfter.mateIn !== null &&
+    (color === 'w' ? evalAfter.mateIn > 0 : evalAfter.mateIn < 0)
+      ? Math.abs(evalAfter.mateIn)
+      : null;
+  const beforeMateForOpponent =
+    evalBefore.mateIn !== null &&
+    (color === 'w' ? evalBefore.mateIn < 0 : evalBefore.mateIn > 0)
+      ? Math.abs(evalBefore.mateIn)
+      : null;
+  const afterMateForOpponent =
+    evalAfter.mateIn !== null &&
+    (color === 'w' ? evalAfter.mateIn < 0 : evalAfter.mateIn > 0)
+      ? Math.abs(evalAfter.mateIn)
+      : null;
+
+  if (classification === 'great') {
+    if (isOnlyMateLine) return 'Единственный матующий ход';
+    return 'Единственный сильный ход';
+  }
+
+  if (classification === 'best' || classification === 'good') {
+    if (afterMateForMover !== null && beforeMateForMover === null) {
+      return `Найден мат в ${afterMateForMover}`;
+    }
+    return undefined;
+  }
+
+  if (classification === 'miss') {
+    if (beforeMateForMover !== null && afterMateForMover === null) {
+      return `Упущен мат в ${beforeMateForMover}`;
+    }
+    if (beforeWinPctForMover >= 75 && afterWinPctForMover <= 68) {
+      return 'Упущено решающее преимущество';
+    }
+    return 'Упущен сильный тактический шанс';
+  }
+
+  if (classification === 'blunder') {
+    if (afterMateForOpponent !== null && beforeMateForOpponent === null) {
+      return `Допущен мат в ${afterMateForOpponent}`;
+    }
+    if (beforeWinPctForMover >= 72 && afterWinPctForMover < 40) {
+      return 'Переход из выигранной в проигранную';
+    }
+    if (cpLoss >= 100) {
+      return `Потеря ~${formatPawnLossRussian(cpLoss)} п.`;
+    }
+    return 'Грубая ошибка';
+  }
+
+  if (classification === 'mistake') {
+    if (afterMateForOpponent !== null && beforeMateForOpponent === null) {
+      return `Допущен мат в ${afterMateForOpponent}`;
+    }
+    if (cpLoss >= 80) {
+      return `Потеря ~${formatPawnLossRussian(cpLoss)} п.`;
+    }
+    return 'Заметное ухудшение позиции';
+  }
+
+  if (classification === 'inaccuracy') {
+    if (cpLoss >= 40) {
+      return `Потеря ~${formatPawnLossRussian(cpLoss)} п.`;
+    }
+    return 'Небольшое ухудшение позиции';
+  }
+
+  return undefined;
 }
 
 export function buildFullGameReportFromEvaluations(
@@ -489,16 +626,97 @@ export function buildFullGameReportFromEvaluations(
 
     const beforeWinPct = evalToWhiteWinPct(item.evalBefore);
     const afterWinPct = evalToWhiteWinPct(item.evalAfter);
+    const beforeWinPctForMover =
+      item.color === 'w' ? beforeWinPct : 100 - beforeWinPct;
+    const afterWinPctForMover =
+      item.color === 'w' ? afterWinPct : 100 - afterWinPct;
     const rawWinLoss =
       item.color === 'w'
         ? beforeWinPct - afterWinPct
         : afterWinPct - beforeWinPct;
 
-    const bestMoveSan = item.evalBefore.topLines[0]?.san;
+    const topLines = item.evalBefore.topLines;
+    const bestMoveSan = topLines[0]?.san;
     const isBestPlayed = Boolean(bestMoveSan && bestMoveSan === item.san);
     const cpLoss = isBestPlayed ? 0 : Math.max(0, rawCpLoss);
     const winPctLoss = isBestPlayed ? 0 : Math.max(0, rawWinLoss);
-    const classification = isBestPlayed ? 'best' : classifyWinPctLoss(winPctLoss);
+
+    let isOnlyMateLine = false;
+    let isGreatMove = false;
+    if (isBestPlayed && topLines.length >= 2) {
+      const firstLine = candidateLineToWhiteWinPct(topLines[0]);
+      const secondLine = candidateLineToWhiteWinPct(topLines[1]);
+      const firstWinForMover =
+        item.color === 'w' ? firstLine.winPct : 100 - firstLine.winPct;
+      const secondWinForMover =
+        item.color === 'w' ? secondLine.winPct : 100 - secondLine.winPct;
+      const winGap = firstWinForMover - secondWinForMover;
+      const cpGap =
+        item.color === 'w'
+          ? firstLine.cpWhite - secondLine.cpWhite
+          : secondLine.cpWhite - firstLine.cpWhite;
+      const firstIsMoverMate =
+        firstLine.mateWhite !== null &&
+        (item.color === 'w' ? firstLine.mateWhite > 0 : firstLine.mateWhite < 0);
+      const secondIsMoverMate =
+        secondLine.mateWhite !== null &&
+        (item.color === 'w' ? secondLine.mateWhite > 0 : secondLine.mateWhite < 0);
+
+      isOnlyMateLine = firstIsMoverMate && !secondIsMoverMate;
+      isGreatMove = isOnlyMateLine || winGap >= 18 || cpGap >= 220;
+    }
+
+    const beforeMateForMover =
+      item.evalBefore.mateIn !== null &&
+      (item.color === 'w'
+        ? item.evalBefore.mateIn > 0
+        : item.evalBefore.mateIn < 0);
+    const afterMateForMover =
+      item.evalAfter.mateIn !== null &&
+      (item.color === 'w'
+        ? item.evalAfter.mateIn > 0
+        : item.evalAfter.mateIn < 0);
+    const afterMateForOpponent =
+      item.evalAfter.mateIn !== null &&
+      (item.color === 'w'
+        ? item.evalAfter.mateIn < 0
+        : item.evalAfter.mateIn > 0);
+
+    const missedForcedMate =
+      !isBestPlayed &&
+      beforeMateForMover &&
+      !afterMateForMover &&
+      !afterMateForOpponent &&
+      winPctLoss >= 10.5 &&
+      afterWinPctForMover >= 45;
+
+    const missedWinningChance =
+      !isBestPlayed &&
+      !afterMateForOpponent &&
+      beforeWinPctForMover >= 75 &&
+      winPctLoss >= 14 &&
+      afterWinPctForMover >= 40 &&
+      afterWinPctForMover <= 68;
+
+    let classification: MoveClassification;
+    if (isBestPlayed) {
+      classification = isGreatMove ? 'great' : 'best';
+    } else if (missedForcedMate || missedWinningChance) {
+      classification = 'miss';
+    } else {
+      classification = classifyWinPctLoss(winPctLoss);
+    }
+
+    const reason = buildMoveAnalysisReason({
+      classification,
+      color: item.color,
+      evalBefore: item.evalBefore,
+      evalAfter: item.evalAfter,
+      beforeWinPctForMover,
+      afterWinPctForMover,
+      cpLoss,
+      isOnlyMateLine,
+    });
 
     counts[item.color][classification] += 1;
     winLosses[item.color].push(winPctLoss);
@@ -513,6 +731,7 @@ export function buildFullGameReportFromEvaluations(
       bestMoveSan,
       cpLoss,
       classification,
+      ...(reason ? {reason} : {}),
     };
   }
 

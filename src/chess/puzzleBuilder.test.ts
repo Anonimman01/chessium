@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 import {
   buildCustomPuzzleDefinition,
+  parseAlternativeMovesInput,
   parsePgnTimeline,
   sanitizeSourcePgnForStorage,
   splitPgnGames,
@@ -145,5 +146,42 @@ describe('puzzleBuilder — building and validating custom puzzles', () => {
 
     const hugeUnstrippable = '1. e4 '.repeat(7000);
     assert.equal(sanitizeSourcePgnForStorage(hugeUnstrippable), null);
+  });
+
+  it('parses and validates optional alternativeMoves in custom puzzles', () => {
+    assert.deepEqual(parseAlternativeMovesInput('Qd8#, Qa7+, Qd8#; '), ['Qd8#', 'Qa7+']);
+
+    const valid = buildCustomPuzzleDefinition({
+      title: 'Эндшпиль с вариантами',
+      description: 'Найдите мат.',
+      fen: '1k6/3Q4/1K6/8/8/8/8/8 w - - 0 1',
+      solutionMoves: ['Qb7#'],
+      alternativeMoves: {0: ['Qd8#', 'Qa7']},
+      category: 'mate1',
+      difficulty: 'easy',
+      rating: 1000,
+      themes: ['Мат ферзём'],
+      hintTheme: '',
+      hintPiece: '',
+    });
+    assert.equal(valid.ok, true);
+    if (valid.ok) {
+      assert.deepEqual(valid.puzzle.alternativeMoves, {0: ['Qd8#', 'Qa7']});
+    }
+
+    const invalid = buildCustomPuzzleDefinition({
+      title: 'Неверный альтернативный ход',
+      description: 'Тест',
+      fen: '1k6/3Q4/1K6/8/8/8/8/8 w - - 0 1',
+      solutionMoves: ['Qb7#'],
+      alternativeMoves: {0: ['Qh9#']},
+      category: 'mate1',
+      difficulty: 'easy',
+      rating: 1000,
+      themes: [],
+      hintTheme: '',
+      hintPiece: '',
+    });
+    assert.equal(invalid.ok, false);
   });
 });

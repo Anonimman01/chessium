@@ -44,8 +44,10 @@ export const EvaluationGraph: React.FC<EvaluationGraphProps> = ({
       const x = (ply / total) * SVG_WIDTH;
       const y = SVG_HEIGHT - (pct / 100) * SVG_HEIGHT;
       const isNotable =
+        analysis.classification === 'great' ||
         analysis.classification === 'inaccuracy' ||
         analysis.classification === 'mistake' ||
+        analysis.classification === 'miss' ||
         analysis.classification === 'blunder';
       entries.push({
         ply,
@@ -96,11 +98,11 @@ export const EvaluationGraph: React.FC<EvaluationGraphProps> = ({
   };
 
   return (
-    <div className="rounded-[10px] bg-[#161920] border border-border-subtle overflow-hidden flex items-stretch h-[64px]">
+    <div className="rounded-[10px] bg-[#161920] border border-border-subtle overflow-hidden flex items-stretch h-[58px] sm:h-[64px]">
       {/* Y-axis scale labels */}
       <div
         aria-hidden="true"
-        className="w-[28px] shrink-0 flex flex-col justify-between items-end pr-1.5 py-1.5 text-[9.5px] font-mono leading-none text-text-muted/85 select-none tabular-nums bg-[#12141a] border-r border-border-divider/70"
+        className="w-[24px] sm:w-[28px] shrink-0 flex flex-col justify-between items-end pr-1 sm:pr-1.5 py-1.5 text-[9px] sm:text-[9.5px] font-mono leading-none text-text-muted/85 select-none tabular-nums bg-[#12141a] border-r border-border-divider/70"
       >
         <span>+10</span>
         <span>0</span>
@@ -114,7 +116,7 @@ export const EvaluationGraph: React.FC<EvaluationGraphProps> = ({
           role="img"
           aria-label="График оценки партии"
           onClick={handleClick}
-          className="w-full h-full block cursor-pointer select-none"
+          className="w-full h-full block cursor-pointer select-none touch-manipulation"
         >
           <defs>
             <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">

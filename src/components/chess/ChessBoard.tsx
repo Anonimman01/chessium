@@ -53,13 +53,15 @@ function resolveSquareFromPoint(
 }
 
 const MOVE_BADGE_STYLES: Record<
-  'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder',
+  'great' | 'best' | 'good' | 'inaccuracy' | 'mistake' | 'miss' | 'blunder',
   {bg: string; fg: string; text?: string}
 > = {
+  great: {bg: '#4d9ae6', fg: '#0C0D10', text: '!'},
   best: {bg: '#66B85A', fg: '#0C0D10'},
   good: {bg: '#4aa876', fg: '#0C0D10'},
   inaccuracy: {bg: '#d8b454', fg: '#0C0D10', text: '?!'},
   mistake: {bg: '#e59454', fg: '#0C0D10', text: '?'},
+  miss: {bg: '#e06c75', fg: '#0C0D10', text: '×'},
   blunder: {bg: '#d45757', fg: '#ffffff', text: '??'},
 };
 

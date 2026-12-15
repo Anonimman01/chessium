@@ -157,17 +157,21 @@ export const AnalysisMovesTab: React.FC<AnalysisMovesTabProps> = ({
       ? 'text-[#f8fafc] font-semibold'
       : classification === 'blunder'
         ? 'text-[#f08b8b] font-semibold'
-        : classification === 'mistake'
-          ? 'text-[#e59454] font-semibold'
-          : classification === 'inaccuracy'
-            ? 'text-gold font-medium'
-            : classification === 'best'
-              ? 'text-accent-text font-medium'
-              : classification === 'good'
-                ? 'text-success-text font-medium'
-                : isBlackColumn
-                  ? 'text-text-secondary font-medium'
-                  : 'text-text-primary font-medium';
+        : classification === 'miss'
+          ? 'text-[#ef8e96] font-semibold'
+          : classification === 'mistake'
+            ? 'text-[#e59454] font-semibold'
+            : classification === 'inaccuracy'
+              ? 'text-gold font-medium'
+              : classification === 'great'
+                ? 'text-[#70b8ff] font-semibold'
+                : classification === 'best'
+                  ? 'text-accent-text font-medium'
+                  : classification === 'good'
+                    ? 'text-success-text font-medium'
+                    : isBlackColumn
+                      ? 'text-text-secondary font-medium'
+                      : 'text-text-primary font-medium';
 
     return (
       <button
@@ -177,7 +181,7 @@ export const AnalysisMovesTab: React.FC<AnalysisMovesTabProps> = ({
         aria-current={isActive ? 'step' : undefined}
         title={meta?.label}
         onClick={() => onSelectPly(move.ply)}
-        className={`w-full text-left px-2 py-1 rounded-[6px] cursor-pointer transition-colors focus-ring flex items-center gap-1.5 min-w-0 ${
+        className={`w-full text-left px-1.5 sm:px-2 py-1 rounded-[6px] cursor-pointer transition-colors focus-ring flex items-center gap-1 sm:gap-1.5 min-w-0 ${
           isActive
             ? 'bg-[#2a303c] ring-1 ring-inset ring-accent/55'
             : isBranchPoint
@@ -209,11 +213,11 @@ export const AnalysisMovesTab: React.FC<AnalysisMovesTabProps> = ({
           {movePairs.map((pair, rowIndex) => (
             <div
               key={pair.rowKey}
-              className={`grid grid-cols-[38px_1fr_1fr] items-center gap-1 px-2 py-0.5 tabular-nums ${
+              className={`grid grid-cols-[30px_1fr_1fr] sm:grid-cols-[38px_1fr_1fr] items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-0.5 tabular-nums ${
                 rowIndex % 2 === 1 ? 'bg-[#191d26]/70' : 'bg-transparent'
               }`}
             >
-              <span className="text-[12px] text-text-muted/80 pl-1 select-none">
+              <span className="text-[11px] sm:text-[12px] text-text-muted/80 pl-0.5 sm:pl-1 select-none">
                 {pair.moveNumberLabel}.
               </span>
 
