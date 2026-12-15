@@ -25,3 +25,7 @@ export type {
 } from './useOnlineChessGame';
 export {usePWAInstall} from './usePWAInstall';
 export {useOnlineStatus} from './useOnlineStatus';
+export {useUiPreferences} from './useUiPreferences';
+export {useBotChessGame} from './useBotChessGame';
+export type {BotMatchPhase, StartBotMatchOptions} from './useBotChessGame';
+

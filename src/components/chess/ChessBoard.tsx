@@ -11,11 +11,32 @@ import {
 import {ChessSquare} from './ChessSquare';
 import {PromotionDialog} from './PromotionDialog';
 import {
+  ChessBoardHintArrow,
   ChessBoardProps,
+  ChessBoardSquareHighlight,
+  ChessBoardUserArrow,
   PendingMoveConfirmState,
   PendingPromotionState,
 } from './chess-board.types';
 import {StauntonPieceSvg} from './pieces/StauntonPieces';
+
+interface AnnotationDragState {
+  from: string;
+  currentSquare: string | null;
+  color: string;
+}
+
+function resolveAnnotationColor(e: {
+  shiftKey: boolean;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+}): string {
+  if (e.shiftKey) return '#d45757';
+  if (e.altKey) return '#4d9ae6';
+  if (e.ctrlKey || e.metaKey) return '#66B85A';
+  return '#f59e0b';
+}
 
 interface DragSession {
   from: string;
@@ -78,6 +99,106 @@ function squareToGridPosition(
   return {col: 7 - fileIdx, row: rankIdx};
 }
 
+function renderBoardArrowSvg(
+  from: string,
+  to: string,
+  orientation: 'w' | 'b',
+  color: string,
+  opacity: number,
+  key: string
+) {
+  const fromPos = squareToGridPosition(from, orientation);
+  const toPos = squareToGridPosition(to, orientation);
+  if (!fromPos || !toPos || (fromPos.col === toPos.col && fromPos.row === toPos.row)) {
+    return null;
+  }
+  const x1 = fromPos.col * 100 + 50;
+  const y1 = fromPos.row * 100 + 50;
+  const x2 = toPos.col * 100 + 50;
+  const y2 = toPos.row * 100 + 50;
+  const dCol = toPos.col - fromPos.col;
+  const dRow = toPos.row - fromPos.row;
+  const absCol = Math.abs(dCol);
+  const absRow = Math.abs(dRow);
+  const isKnightMove = (absCol === 1 && absRow === 2) || (absCol === 2 && absRow === 1);
+
+  const headLen = 28;
+  const headHalf = 19;
+
+  if (isKnightMove) {
+    // Go along the longer axis first, then turn 90 degrees to destination
+    const cornerX = absCol === 2 ? x2 : x1;
+    const cornerY = absCol === 2 ? y1 : y2;
+    const dx1 = cornerX - x1;
+    const dy1 = cornerY - y1;
+    const len1 = Math.hypot(dx1, dy1) || 1;
+    const startX = x1 + (dx1 / len1) * 16;
+    const startY = y1 + (dy1 / len1) * 16;
+
+    const dx2 = x2 - cornerX;
+    const dy2 = y2 - cornerY;
+    const len2 = Math.hypot(dx2, dy2) || 1;
+    const ux2 = dx2 / len2;
+    const uy2 = dy2 / len2;
+    const endX = x2 - ux2 * (headLen - 4);
+    const endY = y2 - uy2 * (headLen - 4);
+    const tipX = x2 - ux2 * 6;
+    const tipY = y2 - uy2 * 6;
+    const px = -uy2;
+    const py = ux2;
+
+    return (
+      <g key={key} opacity={opacity}>
+        <polyline
+          points={`${startX},${startY} ${cornerX},${cornerY} ${endX},${endY}`}
+          fill="none"
+          stroke={color}
+          strokeWidth={16}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <polygon
+          points={`${tipX},${tipY} ${endX + px * headHalf},${endY + py * headHalf} ${endX - px * headHalf},${endY - py * headHalf}`}
+          fill={color}
+        />
+      </g>
+    );
+  }
+
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 1) return null;
+  const ux = dx / len;
+  const uy = dy / len;
+  const startX = x1 + ux * 16;
+  const startY = y1 + uy * 16;
+  const endX = x2 - ux * (headLen - 4);
+  const endY = y2 - uy * (headLen - 4);
+  const tipX = x2 - ux * 6;
+  const tipY = y2 - uy * 6;
+  const px = -uy;
+  const py = ux;
+
+  return (
+    <g key={key} opacity={opacity}>
+      <line
+        x1={startX}
+        y1={startY}
+        x2={endX}
+        y2={endY}
+        stroke={color}
+        strokeWidth={16}
+        strokeLinecap="round"
+      />
+      <polygon
+        points={`${tipX},${tipY} ${endX + px * headHalf},${endY + py * headHalf} ${endX - px * headHalf},${endY - py * headHalf}`}
+        fill={color}
+      />
+    </g>
+  );
+}
+
 export const ChessBoard: React.FC<ChessBoardProps> = ({
   fen,
   piecesOverride,
@@ -87,6 +208,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   lastMove = null,
   moveBadge = null,
   hintArrow = null,
+  hintArrows = null,
+  allowAnnotations = false,
+  annotationsClearTrigger = 0,
+  onAnnotationsCountChange,
   allowedColor = null,
   boardTheme = 'emerald-classic',
   showLegalMoves = true,
@@ -107,6 +232,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     useState<PendingMoveConfirmState | null>(null);
   const [dragSession, setDragSession] = useState<DragSession | null>(null);
   const [hoverSquare, setHoverSquare] = useState<string | null>(null);
+  const [userArrows, setUserArrows] = useState<ChessBoardUserArrow[]>([]);
+  const [squareHighlights, setSquareHighlights] = useState<ChessBoardSquareHighlight[]>([]);
+  const [annotationDrag, setAnnotationDrag] = useState<AnnotationDragState | null>(null);
 
   const parsed = useMemo(() => parseFenPosition(fen), [fen]);
   const squares = useMemo(() => getBoardSquares(orientation), [orientation]);
@@ -115,15 +243,32 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     confirmMove && mode === 'play' && !disabled && parsed.valid && !parsed.isGameOver
   );
 
-  // Reset transient selection/promotion/confirmation when FEN changes externally
+  const clearUserAnnotations = useCallback(() => {
+    setUserArrows((prev) => (prev.length === 0 ? prev : []));
+    setSquareHighlights((prev) => (prev.length === 0 ? prev : []));
+    setAnnotationDrag(null);
+  }, []);
+
+  // Reset transient selection/promotion/confirmation/annotations when FEN changes externally
   useEffect(() => {
     setSelectedSquare(null);
     setPendingPromotion(null);
     setPendingConfirmMove(null);
     setDragSession(null);
     setHoverSquare(null);
+    clearUserAnnotations();
     confirmExecutedRef.current = false;
-  }, [fen]);
+  }, [fen, clearUserAnnotations]);
+
+  useEffect(() => {
+    if (annotationsClearTrigger > 0) {
+      clearUserAnnotations();
+    }
+  }, [annotationsClearTrigger, clearUserAnnotations]);
+
+  useEffect(() => {
+    onAnnotationsCountChange?.(userArrows.length + squareHighlights.length);
+  }, [userArrows.length, squareHighlights.length, onAnnotationsCountChange]);
 
   // Clear pending confirmation if disabled, game ended, or confirmMove toggled off
   useEffect(() => {
@@ -140,22 +285,99 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     }
   }, [disabled, parsed.valid, parsed.isGameOver]);
 
-  // Cancel pending confirmation via Escape key
+  // Cancel pending confirmation or clear annotations via Escape key
   useEffect(() => {
-    if (!pendingConfirmMove) return;
+    if (!pendingConfirmMove && userArrows.length === 0 && squareHighlights.length === 0) {
+      return;
+    }
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        event.preventDefault();
-        setPendingConfirmMove(null);
-        setSelectedSquare(null);
-        confirmExecutedRef.current = false;
+        if (pendingConfirmMove) {
+          event.preventDefault();
+          setPendingConfirmMove(null);
+          setSelectedSquare(null);
+          confirmExecutedRef.current = false;
+          return;
+        }
+        if (userArrows.length > 0 || squareHighlights.length > 0) {
+          clearUserAnnotations();
+        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [pendingConfirmMove]);
+  }, [pendingConfirmMove, userArrows.length, squareHighlights.length, clearUserAnnotations]);
+
+  // Track right-click drag for user annotations
+  useEffect(() => {
+    if (!annotationDrag) return;
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const rect = boardRef.current?.getBoundingClientRect();
+      const sq = rect ? resolveSquareFromPoint(e.clientX, e.clientY, rect, squares) : null;
+      setAnnotationDrag((prev) =>
+        prev && prev.currentSquare !== sq ? {...prev, currentSquare: sq} : prev
+      );
+    };
+
+    const handlePointerUp = (e: PointerEvent) => {
+      const rect = boardRef.current?.getBoundingClientRect();
+      const targetSquare = rect
+        ? resolveSquareFromPoint(e.clientX, e.clientY, rect, squares)
+        : null;
+
+      if (!targetSquare || targetSquare === annotationDrag.from) {
+        setSquareHighlights((prev) => {
+          const idx = prev.findIndex((item) => item.square === annotationDrag.from);
+          if (idx >= 0) {
+            if (prev[idx].color === annotationDrag.color) {
+              return prev.filter((_, i) => i !== idx);
+            }
+            return prev.map((item, i) =>
+              i === idx ? {square: annotationDrag.from, color: annotationDrag.color} : item
+            );
+          }
+          return [...prev, {square: annotationDrag.from, color: annotationDrag.color}];
+        });
+      } else {
+        setUserArrows((prev) => {
+          const idx = prev.findIndex(
+            (item) => item.from === annotationDrag.from && item.to === targetSquare
+          );
+          if (idx >= 0) {
+            if (prev[idx].color === annotationDrag.color) {
+              return prev.filter((_, i) => i !== idx);
+            }
+            return prev.map((item, i) =>
+              i === idx
+                ? {from: annotationDrag.from, to: targetSquare, color: annotationDrag.color}
+                : item
+            );
+          }
+          return [
+            ...prev,
+            {from: annotationDrag.from, to: targetSquare, color: annotationDrag.color},
+          ];
+        });
+      }
+      setAnnotationDrag(null);
+    };
+
+    const handlePointerCancel = () => {
+      setAnnotationDrag(null);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+    };
+  }, [annotationDrag, squares]);
 
   const legalTargets = useMemo(() => {
     if (disabled || pendingConfirmMove || !selectedSquare || !parsed.valid) return [];
@@ -304,6 +526,17 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
   const handleSquarePointerDown = useCallback(
     (e: React.PointerEvent<HTMLButtonElement>, square: string) => {
+      if (e.pointerType === 'mouse' && e.button === 2) {
+        if (allowAnnotations && !piecesOverride) {
+          e.preventDefault();
+          setAnnotationDrag({
+            from: square,
+            currentSquare: square,
+            color: resolveAnnotationColor(e),
+          });
+        }
+        return;
+      }
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (disabled || pendingPromotion || !parsed.valid) return;
 
@@ -339,6 +572,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       });
     },
     [
+      allowAnnotations,
+      piecesOverride,
       disabled,
       pendingPromotion,
       pendingConfirmMove,
@@ -396,6 +631,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         return;
       }
 
+      if (userArrows.length > 0 || squareHighlights.length > 0) {
+        clearUserAnnotations();
+      }
       setSelectedSquare(null);
     },
     [
@@ -411,6 +649,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       cancelPendingMove,
       executeOrPromptPromotion,
       canInteractWithPiece,
+      userArrows.length,
+      squareHighlights.length,
+      clearUserAnnotations,
     ]
   );
 
@@ -437,12 +678,39 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     setSelectedSquare(null);
   }, []);
 
+  const squareHighlightMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of squareHighlights) {
+      map.set(item.square, item.color);
+    }
+    return map;
+  }, [squareHighlights]);
+
+  const combinedHintArrows = useMemo(() => {
+    if (hintArrows && hintArrows.length > 0) return hintArrows;
+    return hintArrow ? [hintArrow] : [];
+  }, [hintArrows, hintArrow]);
+
+  const hasAnyArrowOverlay =
+    !piecesOverride &&
+    (combinedHintArrows.length > 0 ||
+      userArrows.length > 0 ||
+      Boolean(
+        annotationDrag?.currentSquare &&
+          annotationDrag.currentSquare !== annotationDrag.from
+      ));
+
   return (
     <div
       className={`relative w-full aspect-square rounded-[10px] overflow-hidden border border-border-strong bg-sidebar select-none ${className}`}
       data-board-mode={mode}
       data-board-orientation={orientation}
       data-board-theme={boardTheme}
+      onContextMenu={(e) => {
+        if (allowAnnotations) {
+          e.preventDefault();
+        }
+      }}
     >
       <div
         ref={boardRef}
@@ -467,6 +735,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             Boolean(targetInfo);
           const isConfirmOrigin = pendingConfirmMove?.from === meta.square;
           const isConfirmTarget = pendingConfirmMove?.to === meta.square;
+          const annotationColor = !piecesOverride
+            ? squareHighlightMap.get(meta.square) ?? null
+            : null;
 
           return (
             <ChessSquare
@@ -484,6 +755,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
               isDragOver={isDragOver}
               isConfirmOrigin={isConfirmOrigin}
               isConfirmTarget={isConfirmTarget}
+              annotationColor={annotationColor}
               isInteractivePiece={canInteractWithPiece(piece)}
               showCoordinates={showCoordinates}
               onPointerDown={handleSquarePointerDown}
@@ -493,61 +765,45 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         })}
       </div>
 
-      {/* Best-move hint arrow overlay */}
-      {!piecesOverride &&
-        hintArrow &&
-        (() => {
-          const fromPos = squareToGridPosition(hintArrow.from, orientation);
-          const toPos = squareToGridPosition(hintArrow.to, orientation);
-          if (!fromPos || !toPos || (fromPos.col === toPos.col && fromPos.row === toPos.row)) {
-            return null;
-          }
-          const x1 = fromPos.col * 100 + 50;
-          const y1 = fromPos.row * 100 + 50;
-          const x2 = toPos.col * 100 + 50;
-          const y2 = toPos.row * 100 + 50;
-          const dx = x2 - x1;
-          const dy = y2 - y1;
-          const len = Math.hypot(dx, dy);
-          if (len < 1) return null;
-          const ux = dx / len;
-          const uy = dy / len;
-          const headLen = 30;
-          const headHalf = 19;
-          const startX = x1 + ux * 16;
-          const startY = y1 + uy * 16;
-          const endX = x2 - ux * (headLen - 4);
-          const endY = y2 - uy * (headLen - 4);
-          const tipX = x2 - ux * 6;
-          const tipY = y2 - uy * 6;
-          const px = -uy;
-          const py = ux;
-          const color = hintArrow.color ?? '#66B85A';
-
-          return (
-            <svg
-              viewBox="0 0 800 800"
-              aria-hidden="true"
-              className="absolute inset-0 w-full h-full z-[4] pointer-events-none"
-            >
-              <line
-                x1={startX}
-                y1={startY}
-                x2={endX}
-                y2={endY}
-                stroke={color}
-                strokeWidth={16}
-                strokeLinecap="round"
-                opacity={0.78}
-              />
-              <polygon
-                points={`${tipX},${tipY} ${endX + px * headHalf},${endY + py * headHalf} ${endX - px * headHalf},${endY - py * headHalf}`}
-                fill={color}
-                opacity={0.86}
-              />
-            </svg>
-          );
-        })()}
+      {/* Engine hint & user-drawn arrow overlay */}
+      {hasAnyArrowOverlay && (
+        <svg
+          viewBox="0 0 800 800"
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full z-[4] pointer-events-none"
+        >
+          {combinedHintArrows.map((arrow, index) =>
+            renderBoardArrowSvg(
+              arrow.from,
+              arrow.to,
+              orientation,
+              arrow.color ?? '#66B85A',
+              arrow.opacity ?? (index === 0 ? 0.8 : 0.45),
+              `hint-${arrow.from}-${arrow.to}-${index}`
+            )
+          )}
+          {userArrows.map((arrow) =>
+            renderBoardArrowSvg(
+              arrow.from,
+              arrow.to,
+              orientation,
+              arrow.color,
+              0.84,
+              `user-${arrow.from}-${arrow.to}`
+            )
+          )}
+          {annotationDrag?.currentSquare &&
+            annotationDrag.currentSquare !== annotationDrag.from &&
+            renderBoardArrowSvg(
+              annotationDrag.from,
+              annotationDrag.currentSquare,
+              orientation,
+              annotationDrag.color,
+              0.62,
+              `drag-preview-${annotationDrag.from}-${annotationDrag.currentSquare}`
+            )}
+        </svg>
+      )}
 
       {/* Move classification badge anchored on top-right corner of destination square */}
       {!piecesOverride &&

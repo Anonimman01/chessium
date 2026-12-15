@@ -1,6 +1,7 @@
 import React from 'react';
 import {ArrowUpDown, ShieldAlert, Trophy} from 'lucide-react';
 import {BoardTheme, PieceColor, PuzzleSessionState, parseFenPosition} from '../../chess';
+import {BoardSizeOption, getBoardMaxWidthClass} from '../../chess/uiPreferences';
 import {ChessBoard, ChessMovePayload} from '../chess';
 import {Button} from '../ui';
 
@@ -8,6 +9,8 @@ export interface PuzzleBoardPanelProps {
   session: PuzzleSessionState;
   boardTheme?: BoardTheme;
   showLegalMoves?: boolean;
+  showCoordinates?: boolean;
+  boardSize?: BoardSizeOption;
   onMove: (move: ChessMovePayload) => void;
   onRetry: () => void;
   onFlipOrientation?: () => void;
@@ -36,6 +39,8 @@ export const PuzzleBoardPanel: React.FC<PuzzleBoardPanelProps> = ({
   session,
   boardTheme = 'emerald-classic',
   showLegalMoves = true,
+  showCoordinates = true,
+  boardSize = 'standard',
   onMove,
   onRetry,
   onFlipOrientation,
@@ -64,7 +69,7 @@ export const PuzzleBoardPanel: React.FC<PuzzleBoardPanelProps> = ({
   return (
     <section
       aria-label="Доска для решения задачи"
-      className="w-full max-w-[min(540px,calc(100dvh-300px))] sm:max-w-[540px] lg:max-w-[min(600px,calc(100vh-196px))] min-w-0 mx-auto lg:mx-0 flex flex-col gap-1 sm:gap-2"
+      className={`w-full ${getBoardMaxWidthClass(boardSize, 'puzzle')} min-w-0 mx-auto lg:mx-0 flex flex-col gap-1 sm:gap-2`}
     >
       {/* Top Side Bar matching Analysis & Play */}
       <div className="h-[26px] sm:h-[32px] flex items-center justify-between gap-2 px-0.5">
@@ -110,6 +115,7 @@ export const PuzzleBoardPanel: React.FC<PuzzleBoardPanelProps> = ({
           hintArrow={hintArrow}
           boardTheme={boardTheme}
           showLegalMoves={showLegalMoves}
+          showCoordinates={showCoordinates}
           onMove={onMove}
           ariaLabel="Шахматная доска для решения задачи"
         />

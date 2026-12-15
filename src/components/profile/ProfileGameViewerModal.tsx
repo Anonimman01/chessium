@@ -21,7 +21,7 @@ import {
   importPgnForAnalysis,
   isRecentGameWithinViewWindow,
 } from '../../chess';
-import {useChessiumSettings, useDialogAccessibility} from '../../hooks';
+import {useChessiumSettings, useDialogAccessibility, useUiPreferences} from '../../hooks';
 import {ChessBoard} from '../chess';
 import {Badge, Button} from '../ui';
 
@@ -56,6 +56,7 @@ export const ProfileGameViewerModal: React.FC<ProfileGameViewerModalProps> = ({
   onOpenInAnalysis,
 }) => {
   const {settings} = useChessiumSettings();
+  const {uiPrefs} = useUiPreferences();
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const activeMoveRef = useRef<HTMLButtonElement>(null);
@@ -283,7 +284,7 @@ export const ProfileGameViewerModal: React.FC<ProfileGameViewerModalProps> = ({
                   lastMove={lastMove}
                   boardTheme={settings.boardTheme}
                   showLegalMoves={false}
-                  showCoordinates
+                  showCoordinates={uiPrefs.showCoordinates}
                   ariaLabel="Доска просмотра сыгранной партии"
                 />
               </div>

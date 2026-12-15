@@ -17,11 +17,84 @@ export interface ChessSquareProps {
   isDragOver: boolean;
   isConfirmOrigin?: boolean;
   isConfirmTarget?: boolean;
+  annotationColor?: string | null;
   isInteractivePiece: boolean;
   showCoordinates: boolean;
   onPointerDown: (e: React.PointerEvent<HTMLButtonElement>, square: string) => void;
   onClick: (square: string) => void;
 }
+
+const ANNOTATION_SQUARE_CLASSES: Record<string, string> = {
+  '#f59e0b': 'bg-[#f59e0b]/42 ring-2 ring-inset ring-[#fbbf24]/85',
+  '#d45757': 'bg-[#d45757]/45 ring-2 ring-inset ring-[#ef6c6c]/85',
+  '#4d9ae6': 'bg-[#4d9ae6]/42 ring-2 ring-inset ring-[#6fb3f5]/85',
+  '#66B85A': 'bg-[#66B85A]/42 ring-2 ring-inset ring-[#7fd173]/85',
+};
+
+const SQUARE_THEME_CLASSES: Record<
+  BoardTheme,
+  {
+    lightBg: string;
+    darkBg: string;
+    lightCoord: string;
+    darkCoord: string;
+    lightLegalBorder: string;
+    darkLegalBorder: string;
+    lightLegalDot: string;
+    darkLegalDot: string;
+  }
+> = {
+  'emerald-classic': {
+    lightBg: 'bg-[#f0ecd2]',
+    darkBg: 'bg-[#749e52]',
+    lightCoord: 'text-[#3f5d29]',
+    darkCoord: 'text-[#141f0d]',
+    lightLegalBorder: 'border-[#101216]/30',
+    darkLegalBorder: 'border-[#101216]/30',
+    lightLegalDot: 'bg-[#101216]/28',
+    darkLegalDot: 'bg-[#101216]/28',
+  },
+  'classic-brown': {
+    lightBg: 'bg-[#f0d9b5]',
+    darkBg: 'bg-[#b58863]',
+    lightCoord: 'text-[#7c5334]',
+    darkCoord: 'text-[#3a2211]',
+    lightLegalBorder: 'border-[#1f1309]/30',
+    darkLegalBorder: 'border-[#1f1309]/32',
+    lightLegalDot: 'bg-[#1f1309]/26',
+    darkLegalDot: 'bg-[#1f1309]/28',
+  },
+  'walnut-wood': {
+    lightBg: 'bg-[#e8cfa6]',
+    darkBg: 'bg-[#8d5b34]',
+    lightCoord: 'text-[#5f3a1d]',
+    darkCoord: 'text-[#f8ebdc]/90',
+    lightLegalBorder: 'border-[#261508]/32',
+    darkLegalBorder: 'border-[#fef7ee]/34',
+    lightLegalDot: 'bg-[#261508]/28',
+    darkLegalDot: 'bg-[#fef7ee]/30',
+  },
+  'ocean-blue': {
+    lightBg: 'bg-[#dee3e6]',
+    darkBg: 'bg-[#5a7ea3]',
+    lightCoord: 'text-[#35516f]',
+    darkCoord: 'text-[#eef4fa]/92',
+    lightLegalBorder: 'border-[#132233]/30',
+    darkLegalBorder: 'border-[#f4f8fc]/35',
+    lightLegalDot: 'bg-[#132233]/26',
+    darkLegalDot: 'bg-[#f4f8fc]/30',
+  },
+  'dark-graphite': {
+    lightBg: 'bg-[#9ba3b0]',
+    darkBg: 'bg-[#4f5665]',
+    lightCoord: 'text-[#2c313b]',
+    darkCoord: 'text-[#e2e6ee]/90',
+    lightLegalBorder: 'border-[#101216]/32',
+    darkLegalBorder: 'border-[#eef2f6]/32',
+    lightLegalDot: 'bg-[#101216]/32',
+    darkLegalDot: 'bg-[#eef2f6]/28',
+  },
+};
 
 export const ChessSquare: React.FC<ChessSquareProps> = ({
   meta,
@@ -37,40 +110,22 @@ export const ChessSquare: React.FC<ChessSquareProps> = ({
   isDragOver,
   isConfirmOrigin = false,
   isConfirmTarget = false,
+  annotationColor = null,
   isInteractivePiece,
   showCoordinates,
   onPointerDown,
   onClick,
 }) => {
-  const isGraphite = boardTheme === 'dark-graphite';
+  const theme = SQUARE_THEME_CLASSES[boardTheme] ?? SQUARE_THEME_CLASSES['emerald-classic'];
 
-  const baseBgClass = isGraphite
-    ? meta.isLight
-      ? 'bg-[#9ba3b0]'
-      : 'bg-[#4f5665]'
-    : meta.isLight
-      ? 'bg-[#f0ecd2]'
-      : 'bg-[#749e52]';
-
-  const coordColorClass = isGraphite
-    ? meta.isLight
-      ? 'text-[#2c313b]'
-      : 'text-[#e2e6ee]/90'
-    : meta.isLight
-      ? 'text-[#3f5d29]'
-      : 'text-[#141f0d]';
-
-  const legalIndicatorBorderClass = isGraphite
-    ? meta.isLight
-      ? 'border-[#101216]/32'
-      : 'border-[#eef2f6]/32'
-    : 'border-[#101216]/30';
-
-  const legalIndicatorDotClass = isGraphite
-    ? meta.isLight
-      ? 'bg-[#101216]/32'
-      : 'bg-[#eef2f6]/28'
-    : 'bg-[#101216]/28';
+  const baseBgClass = meta.isLight ? theme.lightBg : theme.darkBg;
+  const coordColorClass = meta.isLight ? theme.lightCoord : theme.darkCoord;
+  const legalIndicatorBorderClass = meta.isLight
+    ? theme.lightLegalBorder
+    : theme.darkLegalBorder;
+  const legalIndicatorDotClass = meta.isLight
+    ? theme.lightLegalDot
+    : theme.darkLegalDot;
 
   const showLegalIndicator = showLegalMoves && isLegalTarget;
 
@@ -96,6 +151,7 @@ export const ChessSquare: React.FC<ChessSquareProps> = ({
       data-last-move={isLastMove ? 'true' : 'false'}
       data-check={isCheck ? 'true' : 'false'}
       data-confirm-target={isConfirmTarget ? 'true' : 'false'}
+      data-annotated={annotationColor ? 'true' : 'false'}
       aria-label={`Клетка ${meta.square}${pieceDescription}${targetDescription}`}
       onPointerDown={(e) => onPointerDown(e, meta.square)}
       onClick={() => onClick(meta.square)}
@@ -112,6 +168,17 @@ export const ChessSquare: React.FC<ChessSquareProps> = ({
         <span
           aria-hidden="true"
           className="absolute inset-0 bg-[#f0cd4a]/42 pointer-events-none"
+        />
+      )}
+
+      {/* User right-click square annotation */}
+      {annotationColor && (
+        <span
+          aria-hidden="true"
+          className={`absolute inset-0 pointer-events-none ${
+            ANNOTATION_SQUARE_CLASSES[annotationColor] ??
+            'bg-[#f59e0b]/42 ring-2 ring-inset ring-[#fbbf24]/85'
+          }`}
         />
       )}
 

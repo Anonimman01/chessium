@@ -37,6 +37,18 @@ export interface ChessBoardHintArrow {
   from: string;
   to: string;
   color?: string;
+  opacity?: number;
+}
+
+export interface ChessBoardUserArrow {
+  from: string;
+  to: string;
+  color: string;
+}
+
+export interface ChessBoardSquareHighlight {
+  square: string;
+  color: string;
 }
 
 export interface ChessBoardProps {
@@ -56,6 +68,14 @@ export interface ChessBoardProps {
   moveBadge?: ChessBoardMoveBadge | null;
   /** Optional translucent arrow overlay for best-move hints in analysis mode */
   hintArrow?: ChessBoardHintArrow | null;
+  /** Optional multiple hint/preview arrows */
+  hintArrows?: ChessBoardHintArrow[] | null;
+  /** Allow right-click square highlighting and arrow drawing */
+  allowAnnotations?: boolean;
+  /** Incrementing trigger to externally clear user-drawn annotations */
+  annotationsClearTrigger?: number;
+  /** Notifies parent whenever the number of drawn user annotations changes */
+  onAnnotationsCountChange?: (count: number) => void;
   /** Restrict moves to a single color if desired (optional; defaults to side to move in fen) */
   allowedColor?: PieceColor | null;
   /** Visual board color theme */

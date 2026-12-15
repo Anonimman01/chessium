@@ -34,7 +34,7 @@ import {
   PuzzleStatsPanel,
 } from '../components/puzzles';
 import {Button, EmptyState, Select} from '../components/ui';
-import {useChessiumSettings, usePuzzleSession} from '../hooks';
+import {useChessiumSettings, usePuzzleSession, useUiPreferences} from '../hooks';
 import type {PuzzleStatusFilter} from '../hooks/usePuzzleSession';
 
 type PuzzleSidebarView = 'task' | 'stats' | 'catalog';
@@ -43,6 +43,7 @@ type MobileHubSection = 'overview' | 'stats' | 'catalog';
 
 export const PuzzlesPage: React.FC = () => {
   const {settings} = useChessiumSettings();
+  const {uiPrefs} = useUiPreferences();
   const {
     allPuzzles,
     filteredPuzzles,
@@ -662,6 +663,8 @@ export const PuzzlesPage: React.FC = () => {
                 session={session}
                 boardTheme={settings.boardTheme}
                 showLegalMoves={settings.showLegalMoves}
+                showCoordinates={uiPrefs.showCoordinates}
+                boardSize={uiPrefs.boardSize}
                 onMove={onBoardMove}
                 onRetry={onRetry}
                 onFlipOrientation={onFlipOrientation}
@@ -815,6 +818,8 @@ export const PuzzlesPage: React.FC = () => {
               session={session}
               boardTheme={settings.boardTheme}
               showLegalMoves={settings.showLegalMoves}
+              showCoordinates={uiPrefs.showCoordinates}
+              boardSize={uiPrefs.boardSize}
               onMove={onBoardMove}
               onRetry={onRetry}
               onFlipOrientation={onFlipOrientation}

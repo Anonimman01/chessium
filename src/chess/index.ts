@@ -26,3 +26,5 @@ export * from './settingsTypes';
 export * from './settingsStorage';
 export * from './recentGames';
 export * from './material';
+export * from './achievementsLogic';
+

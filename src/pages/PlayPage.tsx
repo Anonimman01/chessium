@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  Bot,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -14,8 +15,10 @@ import {
   LogIn,
   Microscope,
   Palette,
+  Play,
   Puzzle,
   RefreshCw,
+  RotateCcw,
   Search,
   Settings,
   ShieldCheck,
@@ -27,6 +30,8 @@ import {
 } from 'lucide-react';
 import {useLocation, useNavigate, useSearchParams} from 'react-router-dom';
 import {
+  BOT_DIFFICULTY_LEVELS,
+  BotDifficultyId,
   CUSTOM_TIME_LIMITS,
   RatingPool,
   STANDARD_INITIAL_FEN,
@@ -61,10 +66,13 @@ import {useAuth} from '../contexts/AuthContext';
 import {
   PreferredColor,
   RoomTimeControlRequest,
+  useBotChessGame,
   useChessiumSettings,
   useOnlineChessGame,
   usePlayerProfile,
+  useUiPreferences,
 } from '../hooks';
+import {getBoardMaxWidthClass} from '../chess/uiPreferences';
 
 function formatPresetTitle(tc: TimeControlConfig): string {
   const mins = Math.max(1, Math.round(tc.initialSeconds / 60));
@@ -81,6 +89,7 @@ export const PlayPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCategory = searchParams.get('mode') as TimeControlCategory | null;
   const urlRoomCode = searchParams.get('room');
+  const urlOpponent = searchParams.get('opponent');
   const authRedirectPath = `${location.pathname}${location.search}`;
 
   const initialPreset = useMemo(() => {
@@ -96,10 +105,15 @@ export const PlayPage: React.FC = () => {
   }, [initialCategory]);
 
   const {settings} = useChessiumSettings();
+  const {uiPrefs} = useUiPreferences();
   const {authStatus, user, isConfigured} = useAuth();
   const profile = usePlayerProfile();
   const isAuthenticated = authStatus === 'authenticated';
 
+  const [playOpponentMode, setPlayOpponentMode] = useState<'online' | 'bot'>(() =>
+    !urlRoomCode && urlOpponent === 'bot' ? 'bot' : 'online'
+  );
+  const [botDifficultyId, setBotDifficultyId] = useState<BotDifficultyId>('club');
   const [previewOrientation, setPreviewOrientation] = useState<'w' | 'b'>('w');
   const [preferredColor, setPreferredColor] = useState<PreferredColor>('random');
   const [selectedPresetId, setSelectedPresetId] = useState(initialPreset.id);
@@ -118,6 +132,10 @@ export const PlayPage: React.FC = () => {
     TIME_CONTROL_PRESETS.find((preset) => preset.id === selectedPresetId) ??
     TIME_CONTROL_PRESETS[2];
 
+  const selectedBotDifficulty =
+    BOT_DIFFICULTY_LEVELS.find((item) => item.id === botDifficultyId) ??
+    BOT_DIFFICULTY_LEVELS[2];
+
   const selectedRatingPool: RatingPool = useMemo(() => {
     if (useCustom) {
       const custom = createCustomTimeControl(customMinutes, customIncrement);
@@ -129,6 +147,7 @@ export const PlayPage: React.FC = () => {
   }, [useCustom, customMinutes, customIncrement, selectedPreset]);
 
   const online = useOnlineChessGame(urlRoomCode, selectedRatingPool);
+  const bot = useBotChessGame();
 
   const dropdownRef = useRef<HTMLDivElement>(null);
   const lastFinishedKeyRef = useRef<string | null>(null);
@@ -142,10 +161,35 @@ export const PlayPage: React.FC = () => {
     setUseCustom(false);
   }, [initialPreset]);
 
+  useEffect(() => {
+    if (!urlRoomCode && urlOpponent === 'bot' && online.matchPhase === 'lobby') {
+      setPlayOpponentMode('bot');
+    }
+  }, [urlRoomCode, urlOpponent, online.matchPhase]);
+
+  const isBotMatchActive =
+    bot.matchPhase === 'playing' || bot.matchPhase === 'finished';
+  const activeSessionKind: 'online' | 'bot' = isBotMatchActive
+    ? 'bot'
+    : online.matchPhase !== 'lobby'
+      ? 'online'
+      : playOpponentMode;
+
   // Open result modal automatically when a match finishes
   useEffect(() => {
-    if (online.matchPhase === 'finished' && online.game) {
-      const finishKey = `${online.game.id}:${online.game.status}:${online.game.moves.length}`;
+    const finishedGame =
+      activeSessionKind === 'bot'
+        ? bot.matchPhase === 'finished'
+          ? bot.game
+          : null
+        : online.matchPhase === 'finished'
+          ? online.game
+          : null;
+    const activePhase =
+      activeSessionKind === 'bot' ? bot.matchPhase : online.matchPhase;
+
+    if (finishedGame) {
+      const finishKey = `${activeSessionKind}:${finishedGame.id}:${finishedGame.status}:${finishedGame.moves.length}`;
       if (lastFinishedKeyRef.current !== finishKey) {
         lastFinishedKeyRef.current = finishKey;
         setResultModalOpen(true);
@@ -154,12 +198,18 @@ export const PlayPage: React.FC = () => {
     } else {
       lastFinishedKeyRef.current = null;
       setResultModalOpen(false);
-      if (online.matchPhase !== 'playing') {
+      if (activePhase !== 'playing') {
         setConfirmResign(false);
         setMobileBoardMenuOpen(false);
       }
     }
-  }, [online.matchPhase, online.game]);
+  }, [
+    activeSessionKind,
+    bot.matchPhase,
+    bot.game,
+    online.matchPhase,
+    online.game,
+  ]);
 
   // Keep ?room=CODE in sync while waiting in invite room, clear only for authenticated lobby return
   useEffect(() => {
@@ -246,14 +296,72 @@ export const PlayPage: React.FC = () => {
     }
   };
 
+  const handleStartBotMatch = () => {
+    let timeControl: TimeControlConfig = selectedPreset;
+    if (useCustom) {
+      const custom = createCustomTimeControl(customMinutes, customIncrement);
+      if (!custom.ok) {
+        setCustomError(custom.error);
+        return;
+      }
+      timeControl = custom.config;
+    }
+    setDropdownOpen(false);
+    bot.startBotMatch({
+      difficultyId: botDifficultyId,
+      timeControl,
+      preferredColor,
+      humanPlayerName: isAuthenticated
+        ? profile?.displayName || profile?.username || 'Вы'
+        : 'Вы',
+      humanAvatarUrl: isAuthenticated ? profile?.avatarUrl : undefined,
+    });
+  };
+
+  const activeGame =
+    activeSessionKind === 'bot' ? bot.game : online.game;
+  const activeDisplayedFen = activeGame
+    ? activeSessionKind === 'bot'
+      ? bot.displayedFen
+      : online.displayedFen
+    : STANDARD_INITIAL_FEN;
+  const activeDisplayedLastMove = activeGame
+    ? activeSessionKind === 'bot'
+      ? bot.displayedLastMove
+      : online.displayedLastMove
+    : null;
+  const activeLiveClock =
+    activeSessionKind === 'bot' ? bot.liveClock : online.liveClock;
+  const activePly =
+    activeSessionKind === 'bot' ? bot.activePly : online.activePly;
+  const activeIsViewingHistory =
+    activeSessionKind === 'bot'
+      ? bot.isViewingHistory
+      : online.isViewingHistory;
+  const activeSetViewPly =
+    activeSessionKind === 'bot' ? bot.setViewPly : online.setViewPly;
+  const activeSoundEnabled =
+    activeSessionKind === 'bot' ? bot.soundEnabled : online.soundEnabled;
+  const activeSetSoundEnabled =
+    activeSessionKind === 'bot' ? bot.setSoundEnabled : online.setSoundEnabled;
+  const activeErrorMessage =
+    activeSessionKind === 'bot' ? bot.errorMessage : online.errorMessage;
+  const clearActiveError =
+    activeSessionKind === 'bot' ? bot.clearError : online.clearError;
+
   const handleAnalyzeGame = () => {
-    if (!online.game) return;
+    if (!activeGame) return;
     const scopeKey =
       authStatus === 'authenticated' && user ? `user:${user.id}` : 'guest';
-    const session = createAnalysisFromLocalGame(online.game);
-    session.metadata.event = 'Онлайн-партия Chessium';
-    session.metadata.sourceLabel = 'Онлайн-игра (/play)';
-    session.headers.Event = 'Онлайн-партия Chessium';
+    const session = createAnalysisFromLocalGame(activeGame);
+    const isBot = activeGame.mode === 'bot';
+    session.metadata.event = isBot
+      ? `Партия против ${bot.difficulty.label} (Stockfish)`
+      : 'Онлайн-партия Chessium';
+    session.metadata.sourceLabel = isBot
+      ? 'Игра против бота (/play)'
+      : 'Онлайн-игра (/play)';
+    session.headers.Event = session.metadata.event;
     saveLastAnalysisSession(session, scopeKey);
     setResultModalOpen(false);
     navigate('/analysis?source=last');
@@ -262,35 +370,59 @@ export const PlayPage: React.FC = () => {
   const handleLeaveToLobby = () => {
     setResultModalOpen(false);
     setConfirmResign(false);
-    online.leaveRoom();
+    if (activeSessionKind === 'bot') {
+      bot.leaveToLobby();
+    } else {
+      online.leaveRoom();
+    }
   };
 
-  const activeGame = online.game;
   const isInRoom =
-    Boolean(activeGame) &&
-    (online.matchPhase === 'playing' ||
-      online.matchPhase === 'finished' ||
-      online.matchPhase === 'waiting_friend');
+    activeSessionKind === 'bot'
+      ? Boolean(bot.game && isBotMatchActive)
+      : Boolean(online.game) &&
+        (online.matchPhase === 'playing' ||
+          online.matchPhase === 'finished' ||
+          online.matchPhase === 'waiting_friend');
 
-  const boardOrientation = isInRoom ? online.orientation : previewOrientation;
+  const boardOrientation = isInRoom
+    ? activeSessionKind === 'bot'
+      ? bot.orientation
+      : online.orientation
+    : previewOrientation;
   const topColor = boardOrientation === 'w' ? 'b' : 'w';
   const bottomColor = boardOrientation;
 
   const materialBalance = useMemo(
-    () => (activeGame ? computeMaterialBalance(online.displayedFen) : null),
-    [activeGame, online.displayedFen]
+    () => (activeGame ? computeMaterialBalance(activeDisplayedFen) : null),
+    [activeGame, activeDisplayedFen]
   );
 
-  const isBoardInteractive = Boolean(
-    isAuthenticated &&
-      activeGame &&
-      online.matchPhase === 'playing' &&
-      !online.isViewingHistory &&
-      online.myColor &&
-      activeGame.turn === online.myColor
-  );
+  const isBoardInteractive =
+    activeSessionKind === 'bot'
+      ? Boolean(
+          bot.game &&
+            bot.matchPhase === 'playing' &&
+            !bot.isViewingHistory &&
+            !bot.isBotThinking &&
+            bot.game.turn === bot.humanColor
+        )
+      : Boolean(
+          isAuthenticated &&
+            online.game &&
+            online.matchPhase === 'playing' &&
+            !online.isViewingHistory &&
+            online.myColor &&
+            online.game.turn === online.myColor
+        );
 
   const connectionBadge = useMemo(() => {
+    if (activeSessionKind === 'bot') {
+      return {
+        variant: 'info' as const,
+        label: `Stockfish · ${selectedBotDifficulty.rating}`,
+      };
+    }
     switch (online.connectionStatus) {
       case 'connected':
         return {
@@ -304,31 +436,56 @@ export const PlayPage: React.FC = () => {
       default:
         return {variant: 'danger' as const, label: 'Нет связи'};
     }
-  }, [online.connectionStatus, online.lobbyStats.onlinePlayers]);
+  }, [
+    activeSessionKind,
+    selectedBotDifficulty.rating,
+    online.connectionStatus,
+    online.lobbyStats.onlinePlayers,
+  ]);
 
   const selfPreviewName = isAuthenticated
     ? profile?.displayName || profile?.username || 'Игрок'
-    : 'Гостевой режим (вход не выполнен)';
+    : activeSessionKind === 'bot'
+      ? 'Вы'
+      : 'Гостевой режим (вход не выполнен)';
+  const opponentPreviewName =
+    activeSessionKind === 'bot'
+      ? `Stockfish · ${selectedBotDifficulty.label}`
+      : 'Соперник (онлайн)';
   const previewTopName =
-    previewOrientation === 'w' ? 'Соперник (онлайн)' : selfPreviewName;
+    previewOrientation === 'w' ? opponentPreviewName : selfPreviewName;
   const previewBottomName =
-    previewOrientation === 'w' ? selfPreviewName : 'Соперник (онлайн)';
+    previewOrientation === 'w' ? selfPreviewName : opponentPreviewName;
 
-  const myColor = online.myColor;
+  const myColor =
+    activeSessionKind === 'bot' ? bot.humanColor : online.myColor;
   const opponentRequestedDraw =
-    Boolean(online.drawOfferBy) && Boolean(myColor) && online.drawOfferBy !== myColor;
+    activeSessionKind === 'online' &&
+    Boolean(online.drawOfferBy) &&
+    Boolean(online.myColor) &&
+    online.drawOfferBy !== online.myColor;
   const myDrawOfferSent =
-    Boolean(online.drawOfferBy) && Boolean(myColor) && online.drawOfferBy === myColor;
-  const myRematchSent = Boolean(myColor && online.rematchBy[myColor]);
+    activeSessionKind === 'online' &&
+    Boolean(online.drawOfferBy) &&
+    Boolean(online.myColor) &&
+    online.drawOfferBy === online.myColor;
+  const myRematchSent = Boolean(
+    activeSessionKind === 'online' && online.myColor && online.rematchBy[online.myColor]
+  );
   const opponentRematchSent = Boolean(
-    myColor && online.rematchBy[myColor === 'w' ? 'b' : 'w']
+    activeSessionKind === 'online' &&
+      online.myColor &&
+      online.rematchBy[online.myColor === 'w' ? 'b' : 'w']
   );
 
-  const showPlayingScreen = Boolean(
-    isAuthenticated &&
-      activeGame &&
-      (online.matchPhase === 'playing' || online.matchPhase === 'finished')
-  );
+  const showPlayingScreen =
+    activeSessionKind === 'bot'
+      ? Boolean(bot.game && isBotMatchActive)
+      : Boolean(
+          isAuthenticated &&
+            online.game &&
+            (online.matchPhase === 'playing' || online.matchPhase === 'finished')
+        );
   const activeTimeControlBadge = activeGame
     ? `${activeGame.timeControl.displayTime} · ${
         activeGame.timeControl.category === 'classical'
@@ -337,21 +494,31 @@ export const PlayPage: React.FC = () => {
       }`
     : undefined;
 
+  const activeRatingOutcome =
+    activeSessionKind === 'bot'
+      ? ({
+          status: 'unrated',
+          reason: 'not_configured',
+          message: 'Тренировочная партия против бота — рейтинг не изменяется',
+        } as const)
+      : online.ratingOutcome;
+
   return (
     <div className="w-full space-y-2.5 sm:space-y-3 pb-4 lg:pb-0">
-      <h1 className="sr-only">Играть онлайн — Chessium</h1>
+      <h1 className="sr-only">Играть в шахматы — Chessium</h1>
 
       <div className="max-w-[1160px] mx-auto flex flex-col lg:flex-row lg:items-stretch lg:justify-center gap-3 sm:gap-4 xl:gap-5">
-        {/* Left: Board + Player Clocks + Utility Rail (hidden on mobile before opponent is found) */}
+        {/* Left: Board + Player Clocks + Utility Rail (hidden on mobile before match starts) */}
         <section
           aria-label="Шахматная доска"
           className={`${
             showPlayingScreen ? 'flex order-1' : 'hidden lg:flex order-2 lg:order-1'
           } items-stretch justify-center gap-2 lg:gap-2.5 min-w-0 lg:flex-1`}
         >
-          <div className="w-full max-w-[min(540px,calc(100dvh-268px))] sm:max-w-[540px] lg:max-w-[min(600px,calc(100vh-204px))] min-w-0 flex flex-col gap-1.5 sm:gap-2">
-            {/* Mobile-only inline connection notice when playing */}
+          <div className={`w-full ${getBoardMaxWidthClass(uiPrefs.boardSize, 'play')} min-w-0 flex flex-col gap-1.5 sm:gap-2`}>
+            {/* Mobile-only inline connection notice when playing online */}
             {showPlayingScreen &&
+              activeSessionKind === 'online' &&
               (online.connectionStatus !== 'connected' ||
                 (online.matchPhase === 'playing' && !online.opponentConnected)) && (
                 <div
@@ -368,15 +535,15 @@ export const PlayPage: React.FC = () => {
               )}
 
             {/* Mobile-only inline alerts when playing (error / draw offer) */}
-            {showPlayingScreen && online.errorMessage && (
+            {showPlayingScreen && activeErrorMessage && (
               <div
                 role="alert"
                 className="lg:hidden px-3 py-2 rounded-subcard bg-danger/15 border border-danger/40 flex items-center justify-between gap-2 text-[12.5px] text-[#f4a4a4]"
               >
-                <span>{online.errorMessage}</span>
+                <span>{activeErrorMessage}</span>
                 <button
                   type="button"
-                  onClick={online.clearError}
+                  onClick={clearActiveError}
                   aria-label="Скрыть ошибку"
                   className="p-1 rounded hover:bg-white/10 text-[#f4a4a4] cursor-pointer shrink-0"
                 >
@@ -386,6 +553,7 @@ export const PlayPage: React.FC = () => {
             )}
 
             {showPlayingScreen &&
+              activeSessionKind === 'online' &&
               online.matchPhase === 'playing' &&
               opponentRequestedDraw && (
                 <div className="lg:hidden p-2.5 rounded-subcard bg-accent-surface border border-border-accent flex items-center justify-between gap-2">
@@ -408,7 +576,7 @@ export const PlayPage: React.FC = () => {
               <PlayerClockBar
                 player={topColor === 'w' ? activeGame.white : activeGame.black}
                 remainingMs={
-                  topColor === 'w' ? online.liveClock.whiteMs : online.liveClock.blackMs
+                  topColor === 'w' ? activeLiveClock.whiteMs : activeLiveClock.blackMs
                 }
                 isActiveTurn={
                   activeGame.status === 'in_progress' && activeGame.turn === topColor
@@ -425,9 +593,11 @@ export const PlayPage: React.FC = () => {
                 }
                 isWinner={activeGame.winner === topColor}
                 isConnected={
-                  topColor === myColor
-                    ? online.connectionStatus === 'connected'
-                    : online.opponentConnected
+                  activeSessionKind === 'bot'
+                    ? true
+                    : topColor === myColor
+                      ? online.connectionStatus === 'connected'
+                      : online.opponentConnected
                 }
                 timeControlLabel={activeTimeControlBadge}
                 capturedPieces={
@@ -468,17 +638,22 @@ export const PlayPage: React.FC = () => {
             {/* Board */}
             <div className="relative rounded-[8px] shadow-[0_14px_36px_rgba(0,0,0,0.45)]">
               <ChessBoard
-                fen={activeGame ? online.displayedFen : STANDARD_INITIAL_FEN}
+                fen={activeDisplayedFen}
                 orientation={boardOrientation}
                 mode="play"
                 disabled={!isBoardInteractive}
-                allowedColor={online.myColor}
-                lastMove={activeGame ? online.displayedLastMove : null}
+                allowedColor={myColor}
+                lastMove={activeDisplayedLastMove}
                 boardTheme={settings.boardTheme}
                 showLegalMoves={settings.showLegalMoves}
+                showCoordinates={uiPrefs.showCoordinates}
                 confirmMove={settings.confirmMove}
-                onMove={online.makeMove}
-                ariaLabel="Шахматная доска онлайн-партии"
+                onMove={activeSessionKind === 'bot' ? bot.makeMove : online.makeMove}
+                ariaLabel={
+                  activeSessionKind === 'bot'
+                    ? 'Шахматная доска партии против бота'
+                    : 'Шахматная доска онлайн-партии'
+                }
               />
             </div>
 
@@ -487,9 +662,7 @@ export const PlayPage: React.FC = () => {
               <PlayerClockBar
                 player={bottomColor === 'w' ? activeGame.white : activeGame.black}
                 remainingMs={
-                  bottomColor === 'w'
-                    ? online.liveClock.whiteMs
-                    : online.liveClock.blackMs
+                  bottomColor === 'w' ? activeLiveClock.whiteMs : activeLiveClock.blackMs
                 }
                 isActiveTurn={
                   activeGame.status === 'in_progress' && activeGame.turn === bottomColor
@@ -506,9 +679,11 @@ export const PlayPage: React.FC = () => {
                 }
                 isWinner={activeGame.winner === bottomColor}
                 isConnected={
-                  bottomColor === myColor
-                    ? online.connectionStatus === 'connected'
-                    : online.opponentConnected
+                  activeSessionKind === 'bot'
+                    ? true
+                    : bottomColor === myColor
+                      ? online.connectionStatus === 'connected'
+                      : online.opponentConnected
                 }
                 capturedPieces={
                   materialBalance
@@ -546,16 +721,14 @@ export const PlayPage: React.FC = () => {
               </div>
             )}
 
-            {/* Mobile 5-button in-game dock (Screen 2) */}
+            {/* Mobile 5-button in-game dock */}
             {showPlayingScreen && activeGame && (
               <div className="lg:hidden space-y-2 pt-0.5">
                 <div className="grid grid-cols-5 gap-1.5 p-1.5 rounded-[10px] bg-surface border border-border-subtle">
                   <button
                     type="button"
-                    onClick={() =>
-                      online.setViewPly(Math.max(0, online.activePly - 1))
-                    }
-                    disabled={online.activePly === 0}
+                    onClick={() => activeSetViewPly(Math.max(0, activePly - 1))}
+                    disabled={activePly === 0}
                     title="Предыдущий ход"
                     aria-label="Предыдущий ход"
                     className="h-[38px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer focus-ring"
@@ -566,15 +739,10 @@ export const PlayPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      const next = Math.min(
-                        activeGame.moves.length,
-                        online.activePly + 1
-                      );
-                      online.setViewPly(
-                        next >= activeGame.moves.length ? null : next
-                      );
+                      const next = Math.min(activeGame.moves.length, activePly + 1);
+                      activeSetViewPly(next >= activeGame.moves.length ? null : next);
                     }}
-                    disabled={!online.isViewingHistory}
+                    disabled={!activeIsViewingHistory}
                     title="Следующий ход"
                     aria-label="Следующий ход"
                     className="h-[38px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer focus-ring"
@@ -582,7 +750,31 @@ export const PlayPage: React.FC = () => {
                     <ChevronRight className="w-[18px] h-[18px]" strokeWidth={1.9} />
                   </button>
 
-                  {online.matchPhase === 'playing' ? (
+                  {activeSessionKind === 'bot' ? (
+                    bot.matchPhase === 'playing' ? (
+                      <button
+                        type="button"
+                        onClick={bot.undoLastMove}
+                        disabled={!bot.canUndo}
+                        title="Отменить ход"
+                        aria-label="Отменить ход"
+                        className="h-[38px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-secondary hover:text-text-primary disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer focus-ring"
+                      >
+                        <RotateCcw className="w-[17px] h-[17px]" strokeWidth={1.9} />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleAnalyzeGame}
+                        disabled={activeGame.moves.length === 0}
+                        title="Разобрать партию"
+                        aria-label="Разобрать партию"
+                        className="h-[38px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-accent-text disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer focus-ring"
+                      >
+                        <Microscope className="w-[17px] h-[17px]" strokeWidth={1.85} />
+                      </button>
+                    )
+                  ) : online.matchPhase === 'playing' ? (
                     <button
                       type="button"
                       onClick={online.offerDraw}
@@ -623,7 +815,8 @@ export const PlayPage: React.FC = () => {
                     <Settings className="w-[17px] h-[17px]" strokeWidth={1.85} />
                   </button>
 
-                  {online.matchPhase === 'playing' ? (
+                  {(activeSessionKind === 'bot' ? bot.matchPhase : online.matchPhase) ===
+                  'playing' ? (
                     <button
                       type="button"
                       aria-expanded={confirmResign}
@@ -659,7 +852,11 @@ export const PlayPage: React.FC = () => {
                       aria-label="Перевернуть доску"
                       className="px-1.5 text-[11.5px]"
                       onClick={() => {
-                        online.flipBoard();
+                        if (activeSessionKind === 'bot') {
+                          bot.flipBoard();
+                        } else {
+                          online.flipBoard();
+                        }
                         setMobileBoardMenuOpen(false);
                       }}
                       leftIcon={<FlipBoardIcon className="w-4 h-4 shrink-0" />}
@@ -669,18 +866,18 @@ export const PlayPage: React.FC = () => {
                     <Button
                       variant="secondary"
                       size="sm"
-                      aria-label={online.soundEnabled ? 'Выключить звук' : 'Включить звук'}
+                      aria-label={activeSoundEnabled ? 'Выключить звук' : 'Включить звук'}
                       className="px-1.5 text-[11.5px]"
-                      onClick={() => online.setSoundEnabled((prev) => !prev)}
+                      onClick={() => activeSetSoundEnabled((prev) => !prev)}
                       leftIcon={
-                        online.soundEnabled ? (
+                        activeSoundEnabled ? (
                           <SoundOnIcon className="w-4 h-4 shrink-0" />
                         ) : (
                           <SoundOffIcon className="w-4 h-4 shrink-0" />
                         )
                       }
                     >
-                      {online.soundEnabled ? 'Звук' : 'Тихо'}
+                      {activeSoundEnabled ? 'Звук' : 'Тихо'}
                     </Button>
                     <Button
                       variant="secondary"
@@ -698,7 +895,8 @@ export const PlayPage: React.FC = () => {
                   </div>
                 )}
 
-                {online.matchPhase === 'finished' && (
+                {(activeSessionKind === 'bot' ? bot.matchPhase : online.matchPhase) ===
+                  'finished' && (
                   <div className="grid grid-cols-2 gap-2">
                     <Button
                       variant="primary"
@@ -709,7 +907,16 @@ export const PlayPage: React.FC = () => {
                     >
                       Разобрать партию
                     </Button>
-                    {online.opponentConnected ? (
+                    {activeSessionKind === 'bot' ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={bot.rematch}
+                        leftIcon={<RefreshCw className="w-3.5 h-3.5 shrink-0" />}
+                      >
+                        Реванш
+                      </Button>
+                    ) : online.opponentConnected ? (
                       <Button
                         variant="secondary"
                         size="sm"
@@ -735,32 +942,38 @@ export const PlayPage: React.FC = () => {
                   </div>
                 )}
 
-                {online.matchPhase === 'playing' && confirmResign && (
-                  <div className="flex items-center justify-between gap-2 rounded-[10px] bg-danger/10 border border-danger/35 px-3 py-2">
-                    <span className="text-[12.5px] font-medium text-[#f4a4a4]">
-                      Сдаться в этой партии?
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        onClick={() => {
-                          setConfirmResign(false);
-                          online.resign();
-                        }}
-                      >
-                        Да
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setConfirmResign(false)}
-                      >
-                        Нет
-                      </Button>
+                {(activeSessionKind === 'bot' ? bot.matchPhase : online.matchPhase) ===
+                  'playing' &&
+                  confirmResign && (
+                    <div className="flex items-center justify-between gap-2 rounded-[10px] bg-danger/10 border border-danger/35 px-3 py-2">
+                      <span className="text-[12.5px] font-medium text-[#f4a4a4]">
+                        Сдаться в этой партии?
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          onClick={() => {
+                            setConfirmResign(false);
+                            if (activeSessionKind === 'bot') {
+                              bot.resign();
+                            } else {
+                              online.resign();
+                            }
+                          }}
+                        >
+                          Да
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setConfirmResign(false)}
+                        >
+                          Нет
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
               </div>
             )}
           </div>
@@ -771,7 +984,11 @@ export const PlayPage: React.FC = () => {
               type="button"
               onClick={() => {
                 if (isInRoom) {
-                  online.flipBoard();
+                  if (activeSessionKind === 'bot') {
+                    bot.flipBoard();
+                  } else {
+                    online.flipBoard();
+                  }
                 } else {
                   setPreviewOrientation((prev) => (prev === 'w' ? 'b' : 'w'));
                 }
@@ -786,13 +1003,13 @@ export const PlayPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => online.setSoundEnabled((prev) => !prev)}
-              title={online.soundEnabled ? 'Выключить звук' : 'Включить звук'}
-              aria-label={online.soundEnabled ? 'Выключить звук' : 'Включить звук'}
+              onClick={() => activeSetSoundEnabled((prev) => !prev)}
+              title={activeSoundEnabled ? 'Выключить звук' : 'Включить звук'}
+              aria-label={activeSoundEnabled ? 'Выключить звук' : 'Включить звук'}
               className="w-8 h-8 rounded-control bg-surface border border-border-subtle hover:bg-elevated text-text-secondary hover:text-text-primary flex items-center justify-center transition-colors cursor-pointer focus-ring touch-target"
             >
               <span aria-hidden="true" className="inline-flex">
-                {online.soundEnabled ? (
+                {activeSoundEnabled ? (
                   <SoundOnIcon className="w-[18px] h-[18px]" />
                 ) : (
                   <SoundOffIcon className="w-[18px] h-[18px]" />
@@ -802,10 +1019,10 @@ export const PlayPage: React.FC = () => {
           </div>
         </section>
 
-        {/* Right: Online Match Panel (Screen 1 on mobile before opponent is found) */}
+        {/* Right: Match Panel */}
         <aside
           id="mobile-match-panel"
-          aria-label="Панель онлайн-партии"
+          aria-label="Панель партии"
           className={`${
             showPlayingScreen
               ? 'order-2 w-full'
@@ -819,15 +1036,26 @@ export const PlayPage: React.FC = () => {
             } px-3.5 sm:px-4 py-3 sm:py-3.5 border-b border-border-divider bg-sidebar/60 items-center justify-between gap-2 shrink-0`}
           >
             <div className="flex items-center gap-2 min-w-0">
-              <Globe
-                className="w-4 h-4 text-accent-text shrink-0"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
+              {activeSessionKind === 'bot' ? (
+                <Bot
+                  className="w-4 h-4 text-accent-text shrink-0"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              ) : (
+                <Globe
+                  className="w-4 h-4 text-accent-text shrink-0"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              )}
               <h2 className="text-[15px] font-semibold text-text-primary truncate">
-                {activeGame && online.matchPhase !== 'waiting_friend'
+                {activeGame &&
+                (activeSessionKind === 'bot' || online.matchPhase !== 'waiting_friend')
                   ? `Партия · ${activeGame.timeControl.displayTime}`
-                  : 'Онлайн-игра'}
+                  : activeSessionKind === 'bot'
+                    ? 'Игра против бота'
+                    : 'Онлайн-игра'}
               </h2>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -837,7 +1065,11 @@ export const PlayPage: React.FC = () => {
                     type="button"
                     onClick={() => {
                       if (isInRoom) {
-                        online.flipBoard();
+                        if (activeSessionKind === 'bot') {
+                          bot.flipBoard();
+                        } else {
+                          online.flipBoard();
+                        }
                       } else {
                         setPreviewOrientation((prev) => (prev === 'w' ? 'b' : 'w'));
                       }
@@ -852,13 +1084,13 @@ export const PlayPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => online.setSoundEnabled((prev) => !prev)}
-                    title={online.soundEnabled ? 'Выключить звук' : 'Включить звук'}
-                    aria-label={online.soundEnabled ? 'Выключить звук' : 'Включить звук'}
+                    onClick={() => activeSetSoundEnabled((prev) => !prev)}
+                    title={activeSoundEnabled ? 'Выключить звук' : 'Включить звук'}
+                    aria-label={activeSoundEnabled ? 'Выключить звук' : 'Включить звук'}
                     className="w-7 h-7 rounded-control bg-elevated border border-border-subtle text-text-secondary hover:text-text-primary flex items-center justify-center transition-colors cursor-pointer focus-ring touch-target"
                   >
                     <span aria-hidden="true" className="inline-flex">
-                      {online.soundEnabled ? (
+                      {activeSoundEnabled ? (
                         <SoundOnIcon className="w-[16px] h-[16px]" />
                       ) : (
                         <SoundOffIcon className="w-[16px] h-[16px]" />
@@ -873,16 +1105,56 @@ export const PlayPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Opponent Mode Switcher in Lobby */}
+          {online.matchPhase === 'lobby' && bot.matchPhase === 'lobby' && (
+            <div className="px-3.5 pt-3 shrink-0">
+              <div
+                role="tablist"
+                aria-label="Режим соперника"
+                className="grid grid-cols-2 gap-1 p-1 rounded-[10px] bg-sidebar border border-border-subtle"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={playOpponentMode === 'online'}
+                  onClick={() => setPlayOpponentMode('online')}
+                  className={`h-8 px-2.5 rounded-[7px] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-ring ${
+                    playOpponentMode === 'online'
+                      ? 'bg-elevated text-text-primary border border-border-strong shadow-xs'
+                      : 'text-text-secondary hover:text-text-primary border border-transparent'
+                  }`}
+                >
+                  <Globe className="w-3.5 h-3.5 text-accent-text shrink-0" strokeWidth={1.8} />
+                  <span>Онлайн</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={playOpponentMode === 'bot'}
+                  onClick={() => setPlayOpponentMode('bot')}
+                  className={`h-8 px-2.5 rounded-[7px] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-ring ${
+                    playOpponentMode === 'bot'
+                      ? 'bg-elevated text-text-primary border border-border-strong shadow-xs'
+                      : 'text-text-secondary hover:text-text-primary border border-transparent'
+                  }`}
+                >
+                  <Bot className="w-3.5 h-3.5 text-accent-text shrink-0" strokeWidth={1.8} />
+                  <span>Против бота</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Error Banner */}
-          {online.errorMessage && (
+          {activeErrorMessage && (
             <div
               role="alert"
               className="mx-3 mt-3 px-3 py-2 rounded-subcard bg-danger/15 border border-danger/40 flex items-center justify-between gap-2 text-[12.5px] text-[#f4a4a4] shrink-0"
             >
-              <span>{online.errorMessage}</span>
+              <span>{activeErrorMessage}</span>
               <button
                 type="button"
-                onClick={online.clearError}
+                onClick={clearActiveError}
                 aria-label="Скрыть ошибку"
                 className="p-1 rounded hover:bg-white/10 text-[#f4a4a4] cursor-pointer shrink-0"
               >
@@ -891,8 +1163,10 @@ export const PlayPage: React.FC = () => {
             </div>
           )}
 
-          {/* PHASE: LOBBY */}
-          {online.matchPhase === 'lobby' && authStatus === 'loading' && (
+          {/* PHASE: LOBBY (ONLINE - LOADING AUTH) */}
+          {activeSessionKind === 'online' &&
+            online.matchPhase === 'lobby' &&
+            authStatus === 'loading' && (
             <div className="flex-1 p-5 flex flex-col items-center justify-center text-center space-y-3">
               <Loader2 className="w-6 h-6 text-accent-text animate-spin" />
               <p className="text-[13px] text-text-secondary">
@@ -901,7 +1175,9 @@ export const PlayPage: React.FC = () => {
             </div>
           )}
 
-          {online.matchPhase === 'lobby' &&
+          {/* PHASE: LOBBY (ONLINE - UNAUTHENTICATED) */}
+          {activeSessionKind === 'online' &&
+            online.matchPhase === 'lobby' &&
             authStatus !== 'loading' &&
             !isAuthenticated && (
               <>
@@ -921,43 +1197,54 @@ export const PlayPage: React.FC = () => {
                         <h3 className="text-[16px] font-semibold text-text-primary">
                           {urlRoomCode
                             ? `Войдите, чтобы присоединиться к комнате #${urlRoomCode.trim().toUpperCase()}`
-                            : 'Игра доступна только с аккаунтом'}
+                            : 'Онлайн-игра доступна с аккаунтом'}
                         </h3>
                         <p className="text-[12.5px] text-text-secondary leading-relaxed">
-                          В гостевом режиме игра отключена. Войдите в аккаунт или зарегистрируйтесь, чтобы искать соперников, играть с друзьями и получать рейтинг Elo.
+                          Войдите в аккаунт для матчей с игроками и рейтинга Elo — или переключитесь на вкладку «Против бота» для бесплатной тренировки без регистрации.
                         </p>
                       </div>
 
-                      {isConfigured ? (
-                        <div className="space-y-2 pt-1">
-                          <Button
-                            variant="primary"
-                            size="md"
-                            fullWidth
-                            onClick={() =>
-                              navigate('/login', {state: {from: authRedirectPath}})
-                            }
-                            leftIcon={<LogIn className="w-4 h-4" strokeWidth={1.75} />}
-                          >
-                            Войти в аккаунт
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            size="md"
-                            fullWidth
-                            onClick={() =>
-                              navigate('/register', {state: {from: authRedirectPath}})
-                            }
-                            leftIcon={<UserPlus className="w-4 h-4" strokeWidth={1.75} />}
-                          >
-                            Создать аккаунт
-                          </Button>
-                        </div>
-                      ) : (
-                        <div className="rounded-control bg-elevated border border-border-strong px-3 py-2.5 text-[12px] text-text-muted leading-relaxed">
-                          Сервер аккаунтов не настроен в этом окружении, поэтому запуск партий недоступен.
-                        </div>
-                      )}
+                      <div className="space-y-2 pt-1">
+                        {isConfigured ? (
+                          <>
+                            <Button
+                              variant="primary"
+                              size="md"
+                              fullWidth
+                              onClick={() =>
+                                navigate('/login', {state: {from: authRedirectPath}})
+                              }
+                              leftIcon={<LogIn className="w-4 h-4" strokeWidth={1.75} />}
+                            >
+                              Войти в аккаунт
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="md"
+                              fullWidth
+                              onClick={() =>
+                                navigate('/register', {state: {from: authRedirectPath}})
+                              }
+                              leftIcon={<UserPlus className="w-4 h-4" strokeWidth={1.75} />}
+                            >
+                              Создать аккаунт
+                            </Button>
+                          </>
+                        ) : (
+                          <div className="rounded-control bg-elevated border border-border-strong px-3 py-2.5 text-[12px] text-text-muted leading-relaxed">
+                            Сервер аккаунтов не настроен в этом окружении.
+                          </div>
+                        )}
+                        <Button
+                          variant="subtle"
+                          size="md"
+                          fullWidth
+                          onClick={() => setPlayOpponentMode('bot')}
+                          leftIcon={<Bot className="w-4 h-4 text-accent-text" strokeWidth={1.75} />}
+                        >
+                          Тренироваться против Stockfish
+                        </Button>
+                      </div>
                     </div>
                   </div>
 
@@ -992,19 +1279,76 @@ export const PlayPage: React.FC = () => {
                 </div>
 
                 <div className="px-4 py-2.5 bg-sidebar/70 border-t border-border-divider flex items-center justify-between gap-2 text-[11.5px] text-text-muted shrink-0">
-                  <span className="truncate">Требуется авторизация игрока</span>
+                  <span className="truncate">Требуется авторизация для онлайн-режима</span>
                 </div>
               </>
             )}
 
-          {online.matchPhase === 'lobby' && isAuthenticated && (
+          {((activeSessionKind === 'online' &&
+            online.matchPhase === 'lobby' &&
+            isAuthenticated) ||
+            (activeSessionKind === 'bot' && bot.matchPhase === 'lobby')) && (
             <>
               <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3.5 sm:space-y-4">
-                {/* Live Server Info */}
-                <div className="rounded-subcard bg-sidebar border border-border-subtle px-3.5 py-2.5 flex items-center justify-between gap-3 text-[12px] text-text-secondary tabular-nums">
-                  <span>Активных партий: {online.lobbyStats.activeGames}</span>
-                  <span>В поиске: {online.lobbyStats.queuedPlayers}</span>
-                </div>
+                {activeSessionKind === 'online' ? (
+                  <div className="rounded-subcard bg-sidebar border border-border-subtle px-3.5 py-2.5 flex items-center justify-between gap-3 text-[12px] text-text-secondary tabular-nums">
+                    <span>Активных партий: {online.lobbyStats.activeGames}</span>
+                    <span>В поиске: {online.lobbyStats.queuedPlayers}</span>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[12.5px] font-medium text-text-secondary">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Bot className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                        <span>Сложность Stockfish</span>
+                      </span>
+                      <span className="font-mono text-[11.5px] text-accent-text tabular-nums">
+                        ~{selectedBotDifficulty.rating} Elo
+                      </span>
+                    </div>
+                    <div className="space-y-1.5" role="radiogroup" aria-label="Уровень сложности бота">
+                      {BOT_DIFFICULTY_LEVELS.map((level) => {
+                        const selected = level.id === botDifficultyId;
+                        return (
+                          <button
+                            key={level.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            onClick={() => setBotDifficultyId(level.id)}
+                            className={`w-full px-3 py-2 rounded-subcard border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer focus-ring ${
+                              selected
+                                ? 'bg-accent-surface border-border-accent'
+                                : 'bg-elevated border-border-subtle hover:border-border-strong'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`text-[13px] font-semibold ${
+                                    selected ? 'text-accent-text' : 'text-text-primary'
+                                  }`}
+                                >
+                                  {level.label}
+                                </span>
+                                <span className="text-[11px] text-text-muted truncate">
+                                  · {level.description}
+                                </span>
+                              </div>
+                            </div>
+                            <span
+                              className={`font-mono text-[11.5px] font-semibold tabular-nums shrink-0 ${
+                                selected ? 'text-accent-text' : 'text-text-secondary'
+                              }`}
+                            >
+                              {level.rating}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Time Control Selector */}
                 <div ref={dropdownRef} className="space-y-2">
@@ -1189,62 +1533,79 @@ export const PlayPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Primary Online Match Actions */}
-                <div className="space-y-2 pt-1">
-                  <Button
-                    variant="primary"
-                    size="md"
-                    fullWidth
-                    disabled={online.connectionStatus !== 'connected' || Boolean(customError)}
-                    onClick={handleFindMatch}
-                    leftIcon={<Search className="w-4 h-4" strokeWidth={2} />}
-                  >
-                    Найти соперника
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="md"
-                    fullWidth
-                    disabled={online.connectionStatus !== 'connected' || Boolean(customError)}
-                    onClick={handleCreateInvite}
-                    leftIcon={<Link2 className="w-4 h-4" strokeWidth={1.75} />}
-                  >
-                    Играть с другом по ссылке
-                  </Button>
-                </div>
-
-                {/* Join Room By Code */}
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    online.joinInviteRoom(joinCodeInput);
-                  }}
-                  className="pt-2 border-t border-border-divider space-y-2"
-                >
-                  <div className="text-[12px] font-medium text-text-secondary">
-                    Подключиться по коду комнаты
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      size="sm"
-                      placeholder="Например, A7K9P2"
-                      value={joinCodeInput}
-                      onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
-                      className="font-mono uppercase tracking-wider"
-                    />
+                {/* Primary Match Actions */}
+                {activeSessionKind === 'bot' ? (
+                  <div className="space-y-2 pt-1">
                     <Button
-                      type="submit"
-                      variant="subtle"
-                      size="sm"
-                      disabled={
-                        online.connectionStatus !== 'connected' || !joinCodeInput.trim()
-                      }
-                      leftIcon={<UserPlus className="w-3.5 h-3.5" />}
+                      variant="primary"
+                      size="md"
+                      fullWidth
+                      disabled={Boolean(customError)}
+                      onClick={handleStartBotMatch}
+                      leftIcon={<Play className="w-4 h-4" fill="currentColor" strokeWidth={1.5} />}
                     >
-                      Войти
+                      Начать партию с ботом
                     </Button>
                   </div>
-                </form>
+                ) : (
+                  <>
+                    <div className="space-y-2 pt-1">
+                      <Button
+                        variant="primary"
+                        size="md"
+                        fullWidth
+                        disabled={online.connectionStatus !== 'connected' || Boolean(customError)}
+                        onClick={handleFindMatch}
+                        leftIcon={<Search className="w-4 h-4" strokeWidth={2} />}
+                      >
+                        Найти соперника
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        fullWidth
+                        disabled={online.connectionStatus !== 'connected' || Boolean(customError)}
+                        onClick={handleCreateInvite}
+                        leftIcon={<Link2 className="w-4 h-4" strokeWidth={1.75} />}
+                      >
+                        Играть с другом по ссылке
+                      </Button>
+                    </div>
+
+                    {/* Join Room By Code */}
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        online.joinInviteRoom(joinCodeInput);
+                      }}
+                      className="pt-2 border-t border-border-divider space-y-2"
+                    >
+                      <div className="text-[12px] font-medium text-text-secondary">
+                        Подключиться по коду комнаты
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          size="sm"
+                          placeholder="Например, A7K9P2"
+                          value={joinCodeInput}
+                          onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                          className="font-mono uppercase tracking-wider"
+                        />
+                        <Button
+                          type="submit"
+                          variant="subtle"
+                          size="sm"
+                          disabled={
+                            online.connectionStatus !== 'connected' || !joinCodeInput.trim()
+                          }
+                          leftIcon={<UserPlus className="w-3.5 h-3.5" />}
+                        >
+                          Войти
+                        </Button>
+                      </div>
+                    </form>
+                  </>
+                )}
 
                 {/* Quick Navigation */}
                 <div className="hidden lg:grid pt-2 border-t border-border-divider grid-cols-3 gap-1.5">
@@ -1279,8 +1640,17 @@ export const PlayPage: React.FC = () => {
 
               <div className="px-4 py-2.5 bg-sidebar/70 border-t border-border-divider flex items-center justify-center lg:justify-between gap-2 text-[11.5px] text-text-muted shrink-0">
                 <span className="inline-flex items-center gap-1.5 truncate">
-                  <ShieldCheck className="w-3.5 h-3.5 text-accent-text shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                  <span className="truncate">Серверная проверка ходов и времени</span>
+                  {activeSessionKind === 'bot' ? (
+                    <>
+                      <Bot className="w-3.5 h-3.5 text-accent-text shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                      <span className="truncate">Локальный Stockfish WASM · работает офлайн</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="w-3.5 h-3.5 text-accent-text shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                      <span className="truncate">Серверная проверка ходов и времени</span>
+                    </>
+                  )}
                 </span>
               </div>
             </>
@@ -1360,59 +1730,73 @@ export const PlayPage: React.FC = () => {
           )}
 
           {/* PHASE: PLAYING OR FINISHED */}
-          {(online.matchPhase === 'playing' || online.matchPhase === 'finished') &&
+          {((activeSessionKind === 'bot' && isBotMatchActive) ||
+            (activeSessionKind === 'online' &&
+              (online.matchPhase === 'playing' || online.matchPhase === 'finished'))) &&
             activeGame && (
               <>
                 <div className="px-4 py-2.5 border-b border-border-divider bg-sidebar/40 flex items-center justify-between gap-2 text-[12px] shrink-0">
                   <span className="font-medium text-text-secondary">
-                    {online.myColor === 'w'
-                      ? 'Вы играете белыми'
-                      : 'Вы играете чёрными'}
+                    {myColor === 'w' ? 'Вы играете белыми' : 'Вы играете чёрными'}
                   </span>
-                  {online.matchPhase === 'playing' && !online.opponentConnected ? (
+                  {activeSessionKind === 'bot' ? (
+                    bot.isBotThinking && bot.matchPhase === 'playing' ? (
+                      <span className="inline-flex items-center gap-1.5 text-accent-text font-medium">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        Stockfish думает...
+                      </span>
+                    ) : (
+                      <span className="text-text-muted font-mono">
+                        {bot.difficulty.label} · {bot.difficulty.rating}
+                      </span>
+                    )
+                  ) : online.matchPhase === 'playing' && !online.opponentConnected ? (
                     <span className="inline-flex items-center gap-1 text-gold font-medium">
                       <WifiOff className="w-3.5 h-3.5" />
                       Соперник оффлайн
                     </span>
                   ) : (
-                    <span className="text-text-muted font-mono">
-                      #{online.roomId}
-                    </span>
+                    <span className="text-text-muted font-mono">#{online.roomId}</span>
                   )}
                 </div>
 
                 <MoveHistoryPanel
                   moves={activeGame.moves}
-                  activePly={online.activePly}
-                  isViewingHistory={online.isViewingHistory}
-                  onSelectPly={online.setViewPly}
+                  activePly={activePly}
+                  isViewingHistory={activeIsViewingHistory}
+                  onSelectPly={activeSetViewPly}
                 />
 
-                {/* Draw Offer Banner */}
-                {online.matchPhase === 'playing' && opponentRequestedDraw && (
-                  <div className="mx-3 mb-2 p-3 rounded-subcard bg-accent-surface border border-border-accent flex items-center justify-between gap-2 shrink-0">
-                    <span className="text-[12.5px] font-medium text-accent-text">
-                      Соперник предлагает ничью
-                    </span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <Button variant="primary" size="sm" onClick={online.acceptDraw}>
-                        Принять
-                      </Button>
-                      <Button variant="secondary" size="sm" onClick={online.declineDraw}>
-                        Отклонить
-                      </Button>
+                {/* Draw Offer Banner (Online) */}
+                {activeSessionKind === 'online' &&
+                  online.matchPhase === 'playing' &&
+                  opponentRequestedDraw && (
+                    <div className="mx-3 mb-2 p-3 rounded-subcard bg-accent-surface border border-border-accent flex items-center justify-between gap-2 shrink-0">
+                      <span className="text-[12.5px] font-medium text-accent-text">
+                        Соперник предлагает ничью
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Button variant="primary" size="sm" onClick={online.acceptDraw}>
+                          Принять
+                        </Button>
+                        <Button variant="secondary" size="sm" onClick={online.declineDraw}>
+                          Отклонить
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {online.matchPhase === 'playing' && myDrawOfferSent && (
-                  <div className="mx-3 mb-2 px-3 py-2 rounded-subcard bg-elevated border border-border-subtle text-[12px] text-text-secondary text-center shrink-0">
-                    Предложение ничьей отправлено сопернику
-                  </div>
-                )}
+                {activeSessionKind === 'online' &&
+                  online.matchPhase === 'playing' &&
+                  myDrawOfferSent && (
+                    <div className="mx-3 mb-2 px-3 py-2 rounded-subcard bg-elevated border border-border-subtle text-[12px] text-text-secondary text-center shrink-0">
+                      Предложение ничьей отправлено сопернику
+                    </div>
+                  )}
 
                 {/* Finished Match Summary & Actions */}
-                {online.matchPhase === 'finished' ? (
+                {(activeSessionKind === 'bot' ? bot.matchPhase : online.matchPhase) ===
+                'finished' ? (
                   <div className="p-3.5 border-t border-border-divider bg-sidebar/60 space-y-2.5 shrink-0">
                     <div className="rounded-subcard bg-elevated border border-border-subtle px-3 py-2.5 flex items-center justify-between gap-2">
                       <span className="text-[13px] font-semibold text-text-primary truncate">
@@ -1426,59 +1810,72 @@ export const PlayPage: React.FC = () => {
                       </Badge>
                     </div>
 
-                    {online.ratingOutcome.status === 'recorded' && (
+                    {activeRatingOutcome.status === 'recorded' && (
                       <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2 flex items-center justify-between gap-2 text-[12px]">
                         <span className="text-text-muted">
-                          Elo ({getRatingPoolLabel(online.ratingOutcome.pool)})
+                          Elo ({getRatingPoolLabel(activeRatingOutcome.pool)})
                         </span>
                         <span className="font-mono font-semibold tabular-nums text-text-primary">
-                          {online.ratingOutcome.ratingBefore} →{' '}
-                          {online.ratingOutcome.ratingAfter}{' '}
+                          {activeRatingOutcome.ratingBefore} →{' '}
+                          {activeRatingOutcome.ratingAfter}{' '}
                           <span
                             className={
-                              online.ratingOutcome.delta > 0
+                              activeRatingOutcome.delta > 0
                                 ? 'text-success-text'
-                                : online.ratingOutcome.delta < 0
+                                : activeRatingOutcome.delta < 0
                                   ? 'text-[#f08b8b]'
                                   : 'text-text-muted'
                             }
                           >
                             (
-                            {online.ratingOutcome.delta > 0
-                              ? `+${online.ratingOutcome.delta}`
-                              : online.ratingOutcome.delta}
+                            {activeRatingOutcome.delta > 0
+                              ? `+${activeRatingOutcome.delta}`
+                              : activeRatingOutcome.delta}
                             )
                           </span>
                         </span>
                       </div>
                     )}
 
-                    {online.ratingOutcome.status === 'unrated' && (
+                    {activeRatingOutcome.status === 'unrated' && (
                       <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-1.5 text-[11.5px] text-text-muted">
-                        {online.ratingOutcome.message}
+                        {activeRatingOutcome.message}
                       </div>
                     )}
 
-                    {opponentRematchSent && !myRematchSent && (
-                      <div className="text-[12px] font-medium text-accent-text text-center">
-                        Соперник ждёт вас на реванш!
-                      </div>
-                    )}
+                    {activeSessionKind === 'online' &&
+                      opponentRematchSent &&
+                      !myRematchSent && (
+                        <div className="text-[12px] font-medium text-accent-text text-center">
+                          Соперник ждёт вас на реванш!
+                        </div>
+                      )}
 
                     <div className="grid grid-cols-2 gap-2">
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        disabled={myRematchSent || !online.opponentConnected}
-                        onClick={online.requestRematch}
-                        leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-                      >
-                        {myRematchSent
-                          ? 'Ждём реванш...'
-                          : opponentRematchSent
-                            ? 'Принять реванш'
-                            : 'Реванш'}
-                      </Button>
+                      {activeSessionKind === 'bot' ? (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={bot.rematch}
+                          leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                        >
+                          Реванш
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={myRematchSent || !online.opponentConnected}
+                          onClick={online.requestRematch}
+                          leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                        >
+                          {myRematchSent
+                            ? 'Ждём реванш...'
+                            : opponentRematchSent
+                              ? 'Принять реванш'
+                              : 'Реванш'}
+                        </Button>
+                      )}
                       <Button
                         variant="secondary"
                         size="sm"
@@ -1513,7 +1910,11 @@ export const PlayPage: React.FC = () => {
                             size="sm"
                             onClick={() => {
                               setConfirmResign(false);
-                              online.resign();
+                              if (activeSessionKind === 'bot') {
+                                bot.resign();
+                              } else {
+                                online.resign();
+                              }
                             }}
                           >
                             Да
@@ -1529,17 +1930,29 @@ export const PlayPage: React.FC = () => {
                       </div>
                     ) : (
                       <div className="grid grid-cols-2 gap-2">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          disabled={
-                            activeGame.moves.length === 0 || online.drawOfferBy !== null
-                          }
-                          onClick={online.offerDraw}
-                          leftIcon={<DrawHandshakeIcon className="w-4 h-4" />}
-                        >
-                          Ничья
-                        </Button>
+                        {activeSessionKind === 'bot' ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={!bot.canUndo}
+                            onClick={bot.undoLastMove}
+                            leftIcon={<RotateCcw className="w-4 h-4" />}
+                          >
+                            Отменить ход
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={
+                              activeGame.moves.length === 0 || online.drawOfferBy !== null
+                            }
+                            onClick={online.offerDraw}
+                            leftIcon={<DrawHandshakeIcon className="w-4 h-4" />}
+                          >
+                            Ничья
+                          </Button>
+                        )}
                         <Button
                           variant="secondary"
                           size="sm"
@@ -1558,19 +1971,28 @@ export const PlayPage: React.FC = () => {
       </div>
 
       {/* Game Result Modal */}
-      {activeGame && online.matchPhase === 'finished' && (
-        <GameResultModal
-          open={resultModalOpen}
-          game={activeGame}
-          ratingOutcome={online.ratingOutcome}
-          onNewGame={handleLeaveToLobby}
-          onRematch={online.opponentConnected ? online.requestRematch : undefined}
-          rematchWaiting={myRematchSent}
-          rematchOpponentRequested={opponentRematchSent}
-          onAnalyzeGame={handleAnalyzeGame}
-          onClose={() => setResultModalOpen(false)}
-        />
-      )}
+      {activeGame &&
+        (activeSessionKind === 'bot'
+          ? bot.matchPhase === 'finished'
+          : online.matchPhase === 'finished') && (
+          <GameResultModal
+            open={resultModalOpen}
+            game={activeGame}
+            ratingOutcome={activeRatingOutcome}
+            onNewGame={handleLeaveToLobby}
+            onRematch={
+              activeSessionKind === 'bot'
+                ? bot.rematch
+                : online.opponentConnected
+                  ? online.requestRematch
+                  : undefined
+            }
+            rematchWaiting={myRematchSent}
+            rematchOpponentRequested={opponentRematchSent}
+            onAnalyzeGame={handleAnalyzeGame}
+            onClose={() => setResultModalOpen(false)}
+          />
+        )}
     </div>
   );
 };

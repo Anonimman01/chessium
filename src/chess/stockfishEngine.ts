@@ -5,7 +5,67 @@ import {
   PositionEvaluation,
   formatEvalLabel,
 } from './analysisEvaluator';
-import {PieceColor} from './types';
+import {PieceColor, PromotionPieceType} from './types';
+
+export type BotDifficultyId = 'beginner' | 'casual' | 'club' | 'strong' | 'master';
+
+export interface BotDifficultyConfig {
+  id: BotDifficultyId;
+  label: string;
+  rating: number;
+  skillLevel: number;
+  depth: number;
+  movetimeMs: number;
+  description: string;
+}
+
+export const BOT_DIFFICULTY_LEVELS: BotDifficultyConfig[] = [
+  {
+    id: 'beginner',
+    label: 'Новичок',
+    rating: 800,
+    skillLevel: 1,
+    depth: 4,
+    movetimeMs: 180,
+    description: 'Прощает ошибки, для первых партий',
+  },
+  {
+    id: 'casual',
+    label: 'Любитель',
+    rating: 1150,
+    skillLevel: 5,
+    depth: 7,
+    movetimeMs: 280,
+    description: 'Уверенная базовая игра без жёсткого счёта',
+  },
+  {
+    id: 'club',
+    label: 'Клубный',
+    rating: 1450,
+    skillLevel: 10,
+    depth: 10,
+    movetimeMs: 420,
+    description: 'Находит тактику и наказывает за зевки',
+  },
+  {
+    id: 'strong',
+    label: 'Сильный',
+    rating: 1800,
+    skillLevel: 15,
+    depth: 13,
+    movetimeMs: 650,
+    description: 'Плотная позиция и глубокий расчёт вариантов',
+  },
+  {
+    id: 'master',
+    label: 'Мастер',
+    rating: 2200,
+    skillLevel: 20,
+    depth: 16,
+    movetimeMs: 950,
+    description: 'Полная сила Stockfish в браузере',
+  },
+];
 
 export type EngineSourceMode = 'auto' | 'server' | 'wasm';
 export type ActiveEngineBackend = 'local_preview' | 'wasm' | 'server';
@@ -763,6 +823,7 @@ class StockfishWasmManager {
   private activeListener: ((line: string) => void) | null = null;
   private waitForStopBestmove: Promise<void> | null = null;
   private lastMultiPv: number | null = null;
+  private lastSkillLevel: number | null = null;
 
   private clearReadyInitState(): void {
     if (this.readyTimeoutId !== null) {
@@ -898,7 +959,9 @@ class StockfishWasmManager {
             if (line === 'uciok') {
               uciOk = true;
               this.lastMultiPv = 3;
+              this.lastSkillLevel = 20;
               worker.postMessage('setoption name MultiPV value 3');
+              worker.postMessage('setoption name Skill Level value 20');
               worker.postMessage('isready');
             }
             return;
@@ -991,6 +1054,10 @@ class StockfishWasmManager {
       if (this.lastMultiPv !== multiPv) {
         worker.postMessage(`setoption name MultiPV value ${multiPv}`);
         this.lastMultiPv = multiPv;
+      }
+      if (this.lastSkillLevel !== 20) {
+        worker.postMessage('setoption name Skill Level value 20');
+        this.lastSkillLevel = 20;
       }
       await this.waitForReadyOk(worker, 5000, options.signal);
       if (options.signal?.aborted || this.worker !== worker) {
@@ -1102,6 +1169,144 @@ class StockfishWasmManager {
     return next;
   }
 
+  public findBotMove(
+    fen: string,
+    options: {
+      skillLevel: number;
+      depth: number;
+      movetimeMs: number;
+      signal?: AbortSignal;
+    }
+  ): Promise<{from: string; to: string; promotion?: PromotionPieceType}> {
+    const run = async (): Promise<{
+      from: string;
+      to: string;
+      promotion?: PromotionPieceType;
+    }> => {
+      if (options.signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
+      const chess = new Chess(fen.trim() || STANDARD_INITIAL_FEN);
+      const legalMoves = chess.moves({verbose: true});
+      if (legalMoves.length === 0) {
+        throw new Error('В позиции нет доступных ходов.');
+      }
+
+      await this.ensureWorkerReady();
+      if (options.signal?.aborted || !this.worker) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
+      const worker = this.worker;
+      if (this.waitForStopBestmove) {
+        await this.waitForStopBestmove;
+      }
+      if (options.signal?.aborted || this.worker !== worker) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
+      const skillLevel = Math.max(0, Math.min(20, Math.floor(options.skillLevel)));
+      const depth = Math.max(1, Math.min(20, Math.floor(options.depth)));
+      const movetimeMs = Math.max(60, Math.min(5000, Math.floor(options.movetimeMs)));
+
+      if (this.lastMultiPv !== 1) {
+        worker.postMessage('setoption name MultiPV value 1');
+        this.lastMultiPv = 1;
+      }
+      if (this.lastSkillLevel !== skillLevel) {
+        worker.postMessage(`setoption name Skill Level value ${skillLevel}`);
+        this.lastSkillLevel = skillLevel;
+      }
+      await this.waitForReadyOk(worker, 5000, options.signal);
+      if (options.signal?.aborted || this.worker !== worker) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
+      return await new Promise<{
+        from: string;
+        to: string;
+        promotion?: PromotionPieceType;
+      }>((resolve, reject) => {
+        let settled = false;
+
+        const cleanup = () => {
+          if (this.activeListener === onLine) {
+            this.activeListener = null;
+          }
+          options.signal?.removeEventListener('abort', onAbort);
+          window.clearTimeout(safetyTimer);
+        };
+
+        const resolveUci = (uci: string | null) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          if (uci && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci)) {
+            const from = uci.slice(0, 2);
+            const to = uci.slice(2, 4);
+            const promoRaw = uci[4];
+            const promotion =
+              promoRaw === 'q' ||
+              promoRaw === 'r' ||
+              promoRaw === 'b' ||
+              promoRaw === 'n'
+                ? promoRaw
+                : undefined;
+            resolve(promotion ? {from, to, promotion} : {from, to});
+            return;
+          }
+          const fallback = legalMoves[0];
+          resolve({
+            from: fallback.from,
+            to: fallback.to,
+            promotion:
+              fallback.promotion === 'q' ||
+              fallback.promotion === 'r' ||
+              fallback.promotion === 'b' ||
+              fallback.promotion === 'n'
+                ? fallback.promotion
+                : undefined,
+          });
+        };
+
+        const onAbort = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          void this.stopAndDrain(worker);
+          reject(new DOMException('Aborted', 'AbortError'));
+        };
+
+        const onLine = (line: string) => {
+          if (settled) return;
+          if (line.startsWith('bestmove ')) {
+            const token = line.trim().split(/\s+/)[1] ?? null;
+            resolveUci(token && token !== '(none)' ? token : null);
+          }
+        };
+
+        const safetyTimer = window.setTimeout(() => {
+          if (settled) return;
+          void this.stopAndDrain(worker);
+          resolveUci(null);
+        }, movetimeMs + 2500);
+
+        if (options.signal) {
+          options.signal.addEventListener('abort', onAbort, {once: true});
+        }
+
+        this.activeListener = onLine;
+        worker.postMessage(`position fen ${chess.fen()}`);
+        worker.postMessage(`go movetime ${movetimeMs} depth ${depth}`);
+      });
+    };
+
+    const next = this.queue.then(run, run);
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+
   public terminate(): void {
     const pendingReject = this.readyReject;
     this.clearReadyInitState();
@@ -1112,6 +1317,7 @@ class StockfishWasmManager {
     this.activeListener = null;
     this.waitForStopBestmove = null;
     this.lastMultiPv = null;
+    this.lastSkillLevel = null;
     this.readyPromise = null;
     pendingReject?.(new DOMException('Aborted', 'AbortError'));
   }

@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useState} from 'react';
 import {
   Bell,
   Contrast,
@@ -15,20 +15,16 @@ import {
   UserRoundX,
 } from 'lucide-react';
 import {useNavigate} from 'react-router-dom';
-import {BoardTheme} from '../chess';
+import {BOARD_THEME_OPTIONS, BoardTheme} from '../chess';
 import {
   BoardSizeOption,
-  ChessiumUiPreferences,
   InterfaceThemeVariant,
-  applyInterfaceTheme,
-  loadUiPreferences,
-  saveUiPreferences,
 } from '../chess/uiPreferences';
 import {PageHeader} from '../components/layout';
 import {PWAInstallButton} from '../components/pwa';
 import {Avatar, Badge, Button, Card, Select} from '../components/ui';
 import {useAuth} from '../contexts/AuthContext';
-import {useChessiumSettings, usePlayerProfile} from '../hooks';
+import {useChessiumSettings, usePlayerProfile, useUiPreferences} from '../hooks';
 
 interface ToggleSwitchRowProps {
   id: string;
@@ -94,25 +90,10 @@ export const SettingsPage: React.FC = () => {
   const {authStatus, user, isConfigured, signOut} = useAuth();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
-  const [uiPrefs, setUiPrefs] = useState<ChessiumUiPreferences>(() => loadUiPreferences());
+  const {uiPrefs, updateUiPref} = useUiPreferences();
 
   const {boardTheme, soundEnabled, confirmMove, showLegalMoves} = settings;
   const isAuthenticated = authStatus === 'authenticated';
-
-  useEffect(() => {
-    applyInterfaceTheme(uiPrefs.interfaceTheme);
-  }, [uiPrefs.interfaceTheme]);
-
-  const updateUiPref = <K extends keyof ChessiumUiPreferences>(
-    key: K,
-    value: ChessiumUiPreferences[K]
-  ) => {
-    setUiPrefs((prev) => {
-      const next = {...prev, [key]: value};
-      saveUiPreferences(next);
-      return next;
-    });
-  };
 
   const handleSignOut = async () => {
     setSignOutError(null);
@@ -338,30 +319,87 @@ export const SettingsPage: React.FC = () => {
             <h2 className="text-[16px] font-semibold text-text-primary">Доска</h2>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Select
-              label="Стиль доски"
-              size="md"
-              value={boardTheme}
-              onChange={(e) => updateSetting('boardTheme', e.target.value as BoardTheme)}
-              className="bg-sidebar"
+          <div className="space-y-2">
+            <span className="block text-[12.5px] font-medium text-text-secondary">
+              Стиль доски
+            </span>
+            <div
+              role="radiogroup"
+              aria-label="Стиль доски"
+              className="grid grid-cols-2 sm:grid-cols-5 gap-2"
             >
-              <option value="emerald-classic">Классический</option>
-              <option value="dark-graphite">Тёмный графитовый</option>
-            </Select>
+              {BOARD_THEME_OPTIONS.map((themeOption) => {
+                const active = boardTheme === themeOption.id;
+                const miniLightClass =
+                  themeOption.id === 'emerald-classic'
+                    ? 'bg-[#f0ecd2]'
+                    : themeOption.id === 'classic-brown'
+                      ? 'bg-[#f0d9b5]'
+                      : themeOption.id === 'walnut-wood'
+                        ? 'bg-[#e8cfa6]'
+                        : themeOption.id === 'ocean-blue'
+                          ? 'bg-[#dee3e6]'
+                          : 'bg-[#9ba3b0]';
+                const miniDarkClass =
+                  themeOption.id === 'emerald-classic'
+                    ? 'bg-[#749e52]'
+                    : themeOption.id === 'classic-brown'
+                      ? 'bg-[#b58863]'
+                      : themeOption.id === 'walnut-wood'
+                        ? 'bg-[#8d5b34]'
+                        : themeOption.id === 'ocean-blue'
+                          ? 'bg-[#5a7ea3]'
+                          : 'bg-[#4f5665]';
 
-            <Select
-              label="Размер доски"
-              size="md"
-              value={uiPrefs.boardSize}
-              onChange={(e) => updateUiPref('boardSize', e.target.value as BoardSizeOption)}
-              className="bg-sidebar"
-            >
-              <option value="compact">Компактный</option>
-              <option value="standard">Стандартный</option>
-              <option value="large">Крупный</option>
-            </Select>
+                return (
+                  <button
+                    key={themeOption.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => updateSetting('boardTheme', themeOption.id as BoardTheme)}
+                    className={`p-2 rounded-subcard border flex flex-col items-center gap-1.5 transition-colors cursor-pointer focus-ring ${
+                      active
+                        ? 'bg-accent-surface border-border-accent text-accent-text'
+                        : 'bg-sidebar border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-strong'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-11 h-11 rounded-[5px] overflow-hidden grid grid-cols-4 grid-rows-4 border border-black/30 shadow-xs shrink-0"
+                    >
+                      {Array.from({length: 16}, (_, idx) => {
+                        const row = Math.floor(idx / 4);
+                        const col = idx % 4;
+                        const isLight = (row + col) % 2 === 0;
+                        return (
+                          <span
+                            key={idx}
+                            className={isLight ? miniLightClass : miniDarkClass}
+                          />
+                        );
+                      })}
+                    </span>
+                    <span className="text-[11.5px] font-medium truncate max-w-full">
+                      {themeOption.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
+
+          <Select
+            label="Размер доски"
+            size="md"
+            value={uiPrefs.boardSize}
+            onChange={(e) => updateUiPref('boardSize', e.target.value as BoardSizeOption)}
+            className="bg-sidebar"
+          >
+            <option value="compact">Компактный</option>
+            <option value="standard">Стандартный</option>
+            <option value="large">Крупный</option>
+          </Select>
 
           <div className="divide-y divide-border-divider border-t border-border-divider">
             <ToggleSwitchRow

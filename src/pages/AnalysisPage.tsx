@@ -36,6 +36,7 @@ import {
   DatabaseGameEntry,
   MoveClassification,
   PieceColor,
+  PromotionPieceType,
   STANDARD_INITIAL_FEN,
   SavedAnalysisEntry,
   applyAnalysisBoardMove,
@@ -47,7 +48,6 @@ import {
   detectOpeningFromMoves,
   evaluatePosition,
   exportAnalysisToPgn,
-  formatCandidateLineMoves,
   formatVariationMoveLabel,
   getActiveAnalysisFen,
   getActiveAnalysisLastMove,
@@ -99,7 +99,8 @@ import {
 import {ChessiumLogoIcon} from '../components/Icons';
 import {Button, Tabs} from '../components/ui';
 import {useAuth} from '../contexts/AuthContext';
-import {useChessiumSettings, useHybridStockfishAnalysis} from '../hooks';
+import {useChessiumSettings, useHybridStockfishAnalysis, useUiPreferences} from '../hooks';
+import {getBoardMaxWidthClass} from '../chess/uiPreferences';
 import {
   deleteCloudSavedAnalysis,
   enqueueAnalysisOp,
@@ -125,6 +126,61 @@ function isTypingElement(target: EventTarget | null): boolean {
     tag === 'SELECT' ||
     target.isContentEditable
   );
+}
+
+interface CandidateLineStep {
+  index: number;
+  san: string;
+  movePrefix: string | null;
+  label: string;
+  from: string;
+  to: string;
+  promotion?: PromotionPieceType;
+  fenAfter: string;
+}
+
+function buildCandidateLineSteps(
+  baseFen: string,
+  pvSan: string[],
+  maxPlies = 8
+): CandidateLineStep[] {
+  if (!pvSan || pvSan.length === 0) return [];
+  try {
+    const chess = new Chess(baseFen);
+    const steps: CandidateLineStep[] = [];
+    for (let i = 0; i < Math.min(maxPlies, pvSan.length); i += 1) {
+      const sanToken = pvSan[i];
+      const moveNumber = chess.moveNumber();
+      const turn = chess.turn();
+      const executed = chess.move(sanToken);
+      if (!executed) break;
+
+      const movePrefix =
+        turn === 'w' ? `${moveNumber}.` : i === 0 ? `${moveNumber}...` : null;
+      const label = `${moveNumber}${turn === 'w' ? '.' : '...'} ${executed.san}`;
+      const promotion =
+        executed.promotion === 'q' ||
+        executed.promotion === 'r' ||
+        executed.promotion === 'b' ||
+        executed.promotion === 'n'
+          ? executed.promotion
+          : undefined;
+
+      steps.push({
+        index: i,
+        san: executed.san,
+        movePrefix,
+        label,
+        from: executed.from,
+        to: executed.to,
+        promotion,
+        fenAfter: chess.fen(),
+      });
+    }
+    return steps;
+  } catch {
+    return [];
+  }
 }
 
 const PlayerSilhouetteAvatar: React.FC<{color: PieceColor}> = ({color}) => {
@@ -208,6 +264,7 @@ function resolveAnalysisFromUrl(
 
 export const AnalysisPage: React.FC = () => {
   const {settings} = useChessiumSettings();
+  const {uiPrefs} = useUiPreferences();
   const {authStatus, user} = useAuth();
   const isAuthenticated =
     authStatus === 'authenticated' && Boolean(user) && Boolean(supabase);
@@ -516,6 +573,14 @@ export const AnalysisPage: React.FC = () => {
     from: string;
     to: string;
   } | null>(null);
+  const [hoveredPreview, setHoveredPreview] = useState<{
+    fen: string;
+    lastMove: {from: string; to: string};
+    label: string;
+    arrows?: ChessBoardHintArrow[];
+  } | null>(null);
+  const [userAnnotationCount, setUserAnnotationCount] = useState(0);
+  const [annotationsClearTrigger, setAnnotationsClearTrigger] = useState(0);
 
   useEffect(() => {
     if (previewBestArrow && previewBestArrow.fen !== activeFen) {
@@ -523,8 +588,12 @@ export const AnalysisPage: React.FC = () => {
     }
   }, [activeFen, previewBestArrow]);
 
+  useEffect(() => {
+    setHoveredPreview(null);
+  }, [activeFen, panelView]);
+
   const currentMoveBadge = useMemo<ChessBoardMoveBadge | null>(() => {
-    if (panelView !== 'workspace' || !currentMoveAnalysis || !activeLastMove?.to) {
+    if (panelView !== 'workspace' || hoveredPreview || !currentMoveAnalysis || !activeLastMove?.to) {
       return null;
     }
     const meta = MOVE_CLASSIFICATION_META[currentMoveAnalysis.classification];
@@ -533,28 +602,58 @@ export const AnalysisPage: React.FC = () => {
       classification: currentMoveAnalysis.classification,
       title: `${currentMoveAnalysis.san} — ${meta.label}`,
     };
-  }, [panelView, currentMoveAnalysis, activeLastMove]);
+  }, [panelView, hoveredPreview, currentMoveAnalysis, activeLastMove]);
 
-  const boardHintArrow = useMemo<ChessBoardHintArrow | null>(() => {
-    if (panelView !== 'workspace' || !showEvalBar) return null;
+  const boardHintArrows = useMemo<ChessBoardHintArrow[]>(() => {
+    if (panelView !== 'workspace' || !showEvalBar) return [];
+    if (hoveredPreview) {
+      return hoveredPreview.arrows ?? [];
+    }
     if (retryChallenge && retryChallenge.feedback?.tone !== 'success') {
-      return null;
+      return [];
     }
     if (previewBestArrow && previewBestArrow.fen === activeFen) {
-      return {
-        from: previewBestArrow.from,
-        to: previewBestArrow.to,
-        color: '#d8b454',
-      };
+      return [
+        {
+          from: previewBestArrow.from,
+          to: previewBestArrow.to,
+          color: '#d8b454',
+          opacity: 0.86,
+        },
+      ];
     }
+    const arrows: ChessBoardHintArrow[] = [];
     const topLine = evaluation.topLines[0];
-    if (!topLine) return null;
-    return {
-      from: topLine.from,
-      to: topLine.to,
-      color: '#66B85A',
-    };
-  }, [panelView, showEvalBar, retryChallenge, previewBestArrow, activeFen, evaluation.topLines]);
+    if (topLine) {
+      arrows.push({
+        from: topLine.from,
+        to: topLine.to,
+        color: '#66B85A',
+        opacity: 0.82,
+      });
+    }
+    const secondLine = evaluation.topLines[1];
+    if (
+      secondLine &&
+      (!topLine || secondLine.from !== topLine.from || secondLine.to !== topLine.to)
+    ) {
+      arrows.push({
+        from: secondLine.from,
+        to: secondLine.to,
+        color: '#4d9ae6',
+        opacity: 0.42,
+      });
+    }
+    return arrows;
+  }, [
+    panelView,
+    showEvalBar,
+    hoveredPreview,
+    retryChallenge,
+    previewBestArrow,
+    activeFen,
+    evaluation.topLines,
+  ]);
 
   const handlePreviewBestMove = useCallback(() => {
     if (!currentMoveAnalysis?.bestMoveSan || session.currentPly <= 0) return;
@@ -578,6 +677,71 @@ export const AnalysisPage: React.FC = () => {
       // ignore invalid SAN
     }
   }, [currentMoveAnalysis, session.currentPly, session.initialFen, session.moves]);
+
+  const handleHoverBestMove = useCallback(
+    (hovering: boolean) => {
+      if (!hovering) {
+        setHoveredPreview(null);
+        return;
+      }
+      if (!currentMoveAnalysis?.bestMoveSan || session.currentPly <= 0) return;
+      const prevPly = session.currentPly - 1;
+      const prevFen =
+        prevPly === 0
+          ? session.initialFen
+          : session.moves[prevPly - 1]?.fenAfter ?? session.initialFen;
+      try {
+        const chess = new Chess(prevFen);
+        const parsedMove = chess.move(currentMoveAnalysis.bestMoveSan);
+        if (parsedMove) {
+          setHoveredPreview({
+            fen: chess.fen(),
+            lastMove: {from: parsedMove.from, to: parsedMove.to},
+            label: `Лучше: ${parsedMove.san}`,
+            arrows: [
+              {
+                from: parsedMove.from,
+                to: parsedMove.to,
+                color: '#d8b454',
+                opacity: 0.85,
+              },
+            ],
+          });
+        }
+      } catch {
+        // ignore invalid SAN
+      }
+    },
+    [currentMoveAnalysis, session.currentPly, session.initialFen, session.moves]
+  );
+
+  const handlePlayCandidateSequence = useCallback(
+    (steps: CandidateLineStep[], upToIndex: number) => {
+      if (steps.length === 0 || upToIndex < 0) return;
+      setIsAutoPlaying(false);
+      setHoveredPreview(null);
+      setRetryChallenge(null);
+      setSession((prev) => {
+        let nextState = prev;
+        for (let i = 0; i <= Math.min(upToIndex, steps.length - 1); i += 1) {
+          const step = steps[i];
+          const updated = applyAnalysisBoardMove(nextState, {
+            from: step.from,
+            to: step.to,
+            promotion: step.promotion,
+          });
+          if (!updated) break;
+          nextState = updated;
+        }
+        return nextState;
+      });
+      if (panelView === 'menu') {
+        setPanelView('workspace');
+        setActiveTab('moves');
+      }
+    },
+    [panelView]
+  );
 
   const handleStartRetryMove = useCallback(() => {
     if (!currentMoveAnalysis?.bestMoveSan || session.currentPly <= 0) return;
@@ -1069,7 +1233,7 @@ export const AnalysisPage: React.FC = () => {
             />
           </div>
 
-          <div className="w-full max-w-[540px] lg:max-w-[min(600px,calc(100vh-196px))] min-w-0 flex flex-col gap-1.5 sm:gap-2">
+          <div className={`w-full ${getBoardMaxWidthClass(uiPrefs.boardSize, 'analysis')} min-w-0 flex flex-col gap-1.5 sm:gap-2`}>
             {/* Top Player Bar (Chess.com style) */}
             <div className="h-[28px] sm:h-[32px] flex items-center justify-between gap-2 px-0.5">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -1143,20 +1307,42 @@ export const AnalysisPage: React.FC = () => {
             {/* Chessboard */}
             <div className="relative rounded-[8px] shadow-[0_14px_36px_rgba(0,0,0,0.45)]">
               <ChessBoard
-                fen={activeFen}
+                fen={
+                  panelView !== 'setup' && hoveredPreview
+                    ? hoveredPreview.fen
+                    : activeFen
+                }
                 piecesOverride={panelView === 'setup' ? setupPieces : undefined}
                 orientation={orientation}
                 mode="analysis"
-                disabled={panelView === 'setup'}
-                lastMove={panelView === 'setup' ? null : activeLastMove}
+                disabled={panelView === 'setup' || Boolean(hoveredPreview)}
+                lastMove={
+                  panelView === 'setup'
+                    ? null
+                    : hoveredPreview
+                      ? hoveredPreview.lastMove
+                      : activeLastMove
+                }
                 moveBadge={panelView === 'setup' ? null : currentMoveBadge}
-                hintArrow={panelView === 'setup' ? null : boardHintArrow}
+                hintArrows={panelView === 'setup' ? null : boardHintArrows}
+                allowAnnotations={panelView === 'workspace' && !hoveredPreview}
+                annotationsClearTrigger={annotationsClearTrigger}
+                onAnnotationsCountChange={setUserAnnotationCount}
                 boardTheme={settings.boardTheme}
                 showLegalMoves={settings.showLegalMoves}
+                showCoordinates={uiPrefs.showCoordinates}
                 onMove={handleBoardMove}
                 onSquareClick={handleSetupSquareClick}
                 ariaLabel="Шахматная доска для анализа позиции"
               />
+              {panelView === 'workspace' && hoveredPreview && (
+                <div
+                  role="status"
+                  className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-20 px-2.5 py-1 rounded-full bg-canvas/85 backdrop-blur-xs border border-border-accent text-[11.5px] font-mono font-semibold text-accent-text shadow-lg whitespace-nowrap"
+                >
+                  Предпросмотр · {hoveredPreview.label}
+                </div>
+              )}
             </div>
 
             {/* Bottom Player Bar */}
@@ -1206,6 +1392,22 @@ export const AnalysisPage: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2 shrink-0 text-[12px] text-text-muted tabular-nums">
+                {panelView === 'workspace' && userAnnotationCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setAnnotationsClearTrigger((c) => c + 1)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-secondary hover:text-text-primary text-[11px] font-medium cursor-pointer transition-colors whitespace-nowrap focus-ring"
+                  >
+                    <X className="w-3 h-3" strokeWidth={2} aria-hidden="true" />
+                    <span>Сбросить стрелки</span>
+                  </button>
+                ) : (
+                  panelView === 'workspace' && (
+                    <span className="hidden xl:inline text-[11px] text-text-muted">
+                      ПКМ: стрелки и клетки
+                    </span>
+                  )
+                )}
                 {activeVariation ? (
                   <button
                     type="button"
@@ -1664,6 +1866,7 @@ export const AnalysisPage: React.FC = () => {
                   <MoveReviewCard
                     analysis={currentMoveAnalysis}
                     onJumpToBest={handlePreviewBestMove}
+                    onHoverBest={handleHoverBestMove}
                     onRetryMove={handleStartRetryMove}
                     onNextIssue={
                       issuePlies.length > 1
@@ -1676,29 +1879,124 @@ export const AnalysisPage: React.FC = () => {
                 {activeTab === 'moves' && (
                   <div className="space-y-2">
                     {showEvalBar && evaluation.topLines.length > 0 && (
-                      <div className="flex flex-col gap-1">
-                        {evaluation.topLines.map((line, idx) => (
-                          <button
-                            key={`${line.san}-${idx}`}
-                            type="button"
-                            onClick={() => {
-                              setIsAutoPlaying(false);
-                              handleBoardMove({
-                                from: line.from,
-                                to: line.to,
-                                promotion: line.promotion as ChessMovePayload['promotion'],
-                              });
-                            }}
-                            className="w-full text-left flex items-center gap-2 px-2 py-1 rounded-[6px] bg-[#161920] hover:bg-[#222733] border border-border-divider/80 text-[11px] font-mono text-text-primary cursor-pointer transition-colors focus-ring"
-                          >
-                            <span className="w-[36px] shrink-0 text-text-muted tabular-nums">
-                              {line.evalLabel}
-                            </span>
-                            <span className="min-w-0 flex-1 font-medium truncate">
-                              {formatCandidateLineMoves(line.pvSan, activeFen)}
-                            </span>
-                          </button>
-                        ))}
+                      <div
+                        className="flex flex-col gap-1"
+                        onMouseLeave={() => setHoveredPreview(null)}
+                      >
+                        {evaluation.topLines.map((line, idx) => {
+                          const steps = buildCandidateLineSteps(activeFen, line.pvSan, 8);
+                          const firstStep = steps[0];
+                          const secondStep = steps[1];
+                          return (
+                            <div
+                              key={`${line.san}-${idx}`}
+                              className="w-full flex items-center gap-1.5 px-2 py-1 rounded-[6px] bg-[#161920] border border-border-divider/80 text-[11px] font-mono text-text-primary"
+                            >
+                              <button
+                                type="button"
+                                onMouseEnter={() => {
+                                  if (!firstStep) return;
+                                  setHoveredPreview({
+                                    fen: firstStep.fenAfter,
+                                    lastMove: {from: firstStep.from, to: firstStep.to},
+                                    label: firstStep.label,
+                                    arrows: secondStep
+                                      ? [
+                                          {
+                                            from: secondStep.from,
+                                            to: secondStep.to,
+                                            color: '#4d9ae6',
+                                            opacity: 0.72,
+                                          },
+                                        ]
+                                      : undefined,
+                                  });
+                                }}
+                                onMouseLeave={() => setHoveredPreview(null)}
+                                onClick={() => {
+                                  setIsAutoPlaying(false);
+                                  setHoveredPreview(null);
+                                  handleBoardMove({
+                                    from: line.from,
+                                    to: line.to,
+                                    promotion: line.promotion as ChessMovePayload['promotion'],
+                                  });
+                                }}
+                                title="Сыграть первый ход линии"
+                                className={`w-[38px] shrink-0 text-left tabular-nums font-semibold rounded px-1 py-0.5 cursor-pointer transition-colors hover:bg-[#222733] focus-ring ${
+                                  idx === 0 ? 'text-accent-text' : 'text-text-muted'
+                                }`}
+                              >
+                                {line.evalLabel}
+                              </button>
+                              <div className="min-w-0 flex-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
+                                {steps.length > 0 ? (
+                                  steps.map((step, sIdx) => {
+                                    const nextStep = steps[sIdx + 1];
+                                    return (
+                                      <button
+                                        key={`${step.from}-${step.to}-${sIdx}`}
+                                        type="button"
+                                        onMouseEnter={() =>
+                                          setHoveredPreview({
+                                            fen: step.fenAfter,
+                                            lastMove: {from: step.from, to: step.to},
+                                            label: step.label,
+                                            arrows: nextStep
+                                              ? [
+                                                  {
+                                                    from: nextStep.from,
+                                                    to: nextStep.to,
+                                                    color: '#4d9ae6',
+                                                    opacity: 0.72,
+                                                  },
+                                                ]
+                                              : undefined,
+                                          })
+                                        }
+                                        onMouseLeave={() => setHoveredPreview(null)}
+                                        onFocus={() =>
+                                          setHoveredPreview({
+                                            fen: step.fenAfter,
+                                            lastMove: {from: step.from, to: step.to},
+                                            label: step.label,
+                                          })
+                                        }
+                                        onBlur={() => setHoveredPreview(null)}
+                                        onClick={() =>
+                                          handlePlayCandidateSequence(steps, sIdx)
+                                        }
+                                        className="px-1 py-0.5 rounded-[4px] hover:bg-[#242a37] hover:text-accent-text text-text-primary whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-ring"
+                                      >
+                                        {step.movePrefix && (
+                                          <span className="text-text-muted mr-0.5">
+                                            {step.movePrefix}
+                                          </span>
+                                        )}
+                                        <span>{step.san}</span>
+                                      </button>
+                                    );
+                                  })
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setIsAutoPlaying(false);
+                                      handleBoardMove({
+                                        from: line.from,
+                                        to: line.to,
+                                        promotion: line.promotion as ChessMovePayload['promotion'],
+                                      });
+                                    }}
+                                    className="px-1 py-0.5 rounded hover:text-accent-text cursor-pointer truncate"
+                                  >
+                                    {line.san}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
 

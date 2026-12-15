@@ -432,7 +432,10 @@ export const ProfilePage: React.FC = () => {
               games={recentGames}
               onViewGame={(record) => setSelectedReplay(record)}
             />
-            <ProfileAchievements />
+            <ProfileAchievements
+              ratingStore={ratingStore}
+              puzzleStats={puzzleStats}
+            />
           </div>
 
           <ProfileGameViewerModal

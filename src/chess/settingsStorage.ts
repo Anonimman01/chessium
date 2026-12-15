@@ -12,6 +12,9 @@ export const SETTINGS_UPDATED_EVENT = 'chessium:settings-updated';
 const VALID_BOARD_THEMES: ReadonlySet<BoardTheme> = new Set<BoardTheme>([
   'dark-graphite',
   'emerald-classic',
+  'walnut-wood',
+  'ocean-blue',
+  'classic-brown',
 ]);
 
 function getDefaultStorage(): StorageLike | null {

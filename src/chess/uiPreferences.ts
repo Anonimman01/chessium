@@ -10,7 +10,8 @@ export interface ChessiumUiPreferences {
   notifyTournaments: boolean;
 }
 
-const UI_PREFERENCES_KEY = 'chessium.ui_preferences.v1';
+export const UI_PREFERENCES_KEY = 'chessium.ui_preferences.v1';
+export const UI_PREFERENCES_UPDATED_EVENT = 'chessium:ui-preferences-updated';
 
 export const DEFAULT_UI_PREFERENCES: ChessiumUiPreferences = {
   interfaceTheme: 'dark',
@@ -66,6 +67,7 @@ export function saveUiPreferences(prefs: ChessiumUiPreferences): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify(prefs));
+    window.dispatchEvent(new Event(UI_PREFERENCES_UPDATED_EVENT));
   } catch {
     // ignore storage errors
   }
@@ -75,3 +77,29 @@ export function applyInterfaceTheme(theme: InterfaceThemeVariant): void {
   if (typeof document === 'undefined') return;
   document.documentElement.dataset.uiTheme = theme;
 }
+
+export function getBoardMaxWidthClass(
+  boardSize: BoardSizeOption,
+  context: 'play' | 'analysis' | 'puzzle' = 'play'
+): string {
+  if (boardSize === 'compact') {
+    if (context === 'puzzle') {
+      return 'max-w-[min(430px,calc(100dvh-310px))] sm:max-w-[440px] lg:max-w-[min(480px,calc(100vh-220px))]';
+    }
+    return 'max-w-[min(440px,calc(100dvh-276px))] sm:max-w-[440px] lg:max-w-[min(480px,calc(100vh-220px))]';
+  }
+  if (boardSize === 'large') {
+    if (context === 'puzzle') {
+      return 'max-w-[min(580px,calc(100dvh-260px))] sm:max-w-[620px] lg:max-w-[min(680px,calc(100vh-156px))]';
+    }
+    return 'max-w-[min(580px,calc(100dvh-235px))] sm:max-w-[620px] lg:max-w-[min(680px,calc(100vh-156px))]';
+  }
+  if (context === 'puzzle') {
+    return 'max-w-[min(540px,calc(100dvh-300px))] sm:max-w-[540px] lg:max-w-[min(600px,calc(100vh-196px))]';
+  }
+  if (context === 'analysis') {
+    return 'max-w-[540px] lg:max-w-[min(600px,calc(100vh-196px))]';
+  }
+  return 'max-w-[min(540px,calc(100dvh-268px))] sm:max-w-[540px] lg:max-w-[min(600px,calc(100vh-204px))]';
+}
+

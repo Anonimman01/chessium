@@ -17,6 +17,7 @@ export interface MoveReviewCardProps {
   canGoNext?: boolean;
   onNextMove?: () => void;
   onJumpToBest?: () => void;
+  onHoverBest?: (hovering: boolean) => void;
   onRetryMove?: () => void;
   onNextIssue?: () => void;
 }
@@ -69,6 +70,7 @@ export const MoveReviewBadgeIcon: React.FC<{
 export const MoveReviewCard: React.FC<MoveReviewCardProps> = ({
   analysis,
   onJumpToBest,
+  onHoverBest,
   onRetryMove,
   onNextIssue,
 }) => {
@@ -116,6 +118,10 @@ export const MoveReviewCard: React.FC<MoveReviewCardProps> = ({
               <button
                 type="button"
                 onClick={onJumpToBest}
+                onMouseEnter={() => onHoverBest?.(true)}
+                onMouseLeave={() => onHoverBest?.(false)}
+                onFocus={() => onHoverBest?.(true)}
+                onBlur={() => onHoverBest?.(false)}
                 className="font-mono font-semibold text-accent-text hover:underline cursor-pointer focus-ring rounded-sm"
               >
                 {analysis.bestMoveSan}

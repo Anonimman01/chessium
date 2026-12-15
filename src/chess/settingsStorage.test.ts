@@ -150,3 +150,14 @@ test('settingsStorage — handles QuotaExceededError, SecurityError, and clearSe
   clearSettings(mem);
   assert.deepEqual(loadSettings(mem), createDefaultSettings());
 });
+
+test('settingsStorage — supports walnut-wood, ocean-blue, and classic-brown board themes', () => {
+  const mem = createMemoryStorage();
+  for (const boardTheme of ['walnut-wood', 'ocean-blue', 'classic-brown'] as const) {
+    const res = updateSettings({boardTheme}, 1_700_000_005_000, mem);
+    assert.equal(res.ok, true);
+    assert.equal(res.settings.boardTheme, boardTheme);
+    assert.equal(loadSettings(mem).boardTheme, boardTheme);
+  }
+});
+
