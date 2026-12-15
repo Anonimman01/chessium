@@ -25,7 +25,7 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   gold:
     'bg-gold hover:bg-gold-hover text-[#15130d] border border-transparent',
   danger:
-    'bg-danger/15 hover:bg-danger/25 text-[#f08b8b] border border-danger/35',
+    'bg-danger hover:bg-[#c34747] text-white border border-transparent',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {

@@ -10,9 +10,11 @@ import {AdminCrmPage} from './pages/AdminCrmPage';
 import {AnalysisPage} from './pages/AnalysisPage';
 import {FriendsPage} from './pages/FriendsPage';
 import {HomePage} from './pages/HomePage';
+import {LearnPage} from './pages/LearnPage';
 import {MessagesPage} from './pages/MessagesPage';
 import {NotFoundPage} from './pages/NotFoundPage';
 import {PlayPage} from './pages/PlayPage';
+import {PlayerProfilePage} from './pages/PlayerProfilePage';
 import {ProfilePage} from './pages/ProfilePage';
 import {PuzzlesPage} from './pages/PuzzlesPage';
 import {RatingPage} from './pages/RatingPage';
@@ -183,6 +185,7 @@ export default function App() {
                   }
                 />
                 <Route path="/play" element={<PlayPage />} />
+                <Route path="/learn" element={<LearnPage />} />
                 <Route path="/puzzles" element={<PuzzlesPage />} />
                 <Route path="/tournaments" element={<TournamentsPage />} />
                 <Route path="/rating" element={<RatingPage />} />
@@ -199,6 +202,9 @@ export default function App() {
                 />
                 <Route path="/messages" element={<MessagesPage />} />
                 <Route path="/profile" element={<ProfilePage />} />
+                <Route path="/profile/:identifier" element={<PlayerProfilePage />} />
+                <Route path="/player" element={<PlayerProfilePage />} />
+                <Route path="/player/:identifier" element={<PlayerProfilePage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/admin" element={<AdminCrmPage />} />
                 <Route path="/login" element={<LoginPage />} />

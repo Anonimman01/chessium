@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  BookOpen,
   Bot,
   Check,
   ChevronDown,
@@ -42,6 +43,7 @@ import {
   computeMaterialBalance,
   createAnalysisFromLocalGame,
   createCustomTimeControl,
+  detectOpeningFromMoves,
   formatGameResultText,
   formatScoreBadge,
   getPresetByCategory,
@@ -396,6 +398,11 @@ export const PlayPage: React.FC = () => {
   const materialBalance = useMemo(
     () => (activeGame ? computeMaterialBalance(activeDisplayedFen) : null),
     [activeGame, activeDisplayedFen]
+  );
+
+  const liveOpening = useMemo(
+    () => (activeGame ? detectOpeningFromMoves(activeGame.moves) : null),
+    [activeGame]
   );
 
   const isBoardInteractive =
@@ -825,7 +832,7 @@ export const PlayPage: React.FC = () => {
                       aria-label="Сдаться"
                       className={`h-[38px] rounded-control border flex items-center justify-center transition-colors cursor-pointer focus-ring ${
                         confirmResign
-                          ? 'bg-danger/15 border-danger/45 text-[#f4a4a4]'
+                          ? 'bg-danger border-danger text-white'
                           : 'bg-elevated hover:bg-[#222630] border-border-subtle text-text-secondary hover:text-text-primary'
                       }`}
                     >
@@ -945,7 +952,7 @@ export const PlayPage: React.FC = () => {
                 {(activeSessionKind === 'bot' ? bot.matchPhase : online.matchPhase) ===
                   'playing' &&
                   confirmResign && (
-                    <div className="flex items-center justify-between gap-2 rounded-[10px] bg-danger/10 border border-danger/35 px-3 py-2">
+                    <div className="flex items-center justify-between gap-2 rounded-[10px] bg-elevated border border-danger/45 px-3 py-2">
                       <span className="text-[12.5px] font-medium text-[#f4a4a4]">
                         Сдаться в этой партии?
                       </span>
@@ -1760,11 +1767,28 @@ export const PlayPage: React.FC = () => {
                   )}
                 </div>
 
+                {liveOpening && (
+                  <div className="px-4 py-1.5 border-b border-border-divider bg-sidebar/25 flex items-center gap-2 text-[11.5px] min-w-0 shrink-0">
+                    <BookOpen
+                      className="w-3.5 h-3.5 text-accent-text shrink-0"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    <span className="font-mono font-semibold text-accent-text shrink-0">
+                      {liveOpening.eco}
+                    </span>
+                    <span className="text-text-secondary truncate">
+                      {liveOpening.name}
+                    </span>
+                  </div>
+                )}
+
                 <MoveHistoryPanel
                   moves={activeGame.moves}
                   activePly={activePly}
                   isViewingHistory={activeIsViewingHistory}
                   onSelectPly={activeSetViewPly}
+                  hideNavOnMobile
                 />
 
                 {/* Draw Offer Banner (Online) */}
@@ -1851,7 +1875,7 @@ export const PlayPage: React.FC = () => {
                         </div>
                       )}
 
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="hidden lg:grid grid-cols-2 gap-2">
                       {activeSessionKind === 'bot' ? (
                         <Button
                           variant="primary"
@@ -1897,10 +1921,10 @@ export const PlayPage: React.FC = () => {
                     </Button>
                   </div>
                 ) : (
-                  /* Active Match Footer Controls */
-                  <div className="p-3 border-t border-border-divider bg-sidebar/60 space-y-2 shrink-0">
+                  /* Active Match Footer Controls (Desktop only — mobile uses the 5-button dock below the board) */
+                  <div className="hidden lg:block p-3 border-t border-border-divider bg-sidebar/60 space-y-2 shrink-0">
                     {confirmResign ? (
-                      <div className="flex items-center justify-between gap-2 rounded-subcard bg-danger/10 border border-danger/35 px-3 py-2">
+                      <div className="flex items-center justify-between gap-2 rounded-subcard bg-elevated border border-danger/45 px-3 py-2">
                         <span className="text-[12.5px] font-medium text-[#f4a4a4]">
                           Сдаться в этой партии?
                         </span>

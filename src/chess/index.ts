@@ -27,4 +27,9 @@ export * from './settingsStorage';
 export * from './recentGames';
 export * from './material';
 export * from './achievementsLogic';
+export * from './uiPreferences';
+export * from './learnTypes';
+export * from './learnCurriculum';
+export * from './learnStorage';
+
 

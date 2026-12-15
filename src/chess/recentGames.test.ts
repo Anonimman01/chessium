@@ -203,6 +203,8 @@ describe('recentGames — 5-day game replay window', () => {
     assert.equal(items[0].gameId, freshReplay.gameId);
     assert.equal(items[0].replayStatus, 'available');
     assert.equal(items[0].playerColor, 'w');
+    assert.equal(items[0].openingEco, 'C40');
+    assert.equal(items[0].openingName, 'Дебют королевского коня');
     assert.ok(items[0].replayRecord);
 
     assert.equal(items[1].gameId, expiredReplay.gameId);

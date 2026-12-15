@@ -8,6 +8,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import {Link} from 'react-router-dom';
 import {PageHeader} from '../components/layout';
 import {Avatar, Button, Card, EmptyState, Input, Tabs} from '../components/ui';
 import {OnlinePlayer} from '../utils/dashboardLogic';
@@ -267,18 +268,29 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                   className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-elevated/35 transition-colors"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <Avatar
-                      src={player.avatarUrl}
-                      name={player.name}
-                      size="lg"
-                      isOnline={player.isOnline}
-                      className="w-10 h-10"
-                    />
+                    <Link
+                      to={`/player/${encodeURIComponent(player.name)}`}
+                      state={{friendContact: player}}
+                      aria-label={`Профиль игрока ${player.name}`}
+                      className="shrink-0 rounded-full focus-ring"
+                    >
+                      <Avatar
+                        src={player.avatarUrl}
+                        name={player.name}
+                        size="lg"
+                        isOnline={player.isOnline}
+                        className="w-10 h-10"
+                      />
+                    </Link>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[14.5px] font-semibold text-text-primary truncate">
+                        <Link
+                          to={`/player/${encodeURIComponent(player.name)}`}
+                          state={{friendContact: player}}
+                          className="text-[14.5px] font-semibold text-text-primary hover:text-accent-text transition-colors truncate"
+                        >
                           {player.name}
-                        </span>
+                        </Link>
                         {player.isCrown && (
                           <Crown
                             className="w-3.5 h-3.5 text-accent shrink-0"
@@ -359,9 +371,11 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
           ) : (
             <div className="space-y-2.5">
               {activeFriends.map((friend) => (
-                <div
+                <Link
                   key={friend.id}
-                  className="flex items-center gap-3 p-1.5 -mx-1.5 rounded-subcard"
+                  to={`/player/${encodeURIComponent(friend.name)}`}
+                  state={{friendContact: friend}}
+                  className="flex items-center gap-3 p-1.5 -mx-1.5 rounded-subcard hover:bg-elevated/45 transition-colors focus-ring"
                 >
                   <Avatar
                     src={friend.avatarUrl}
@@ -369,10 +383,10 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                     size="md"
                     isOnline={true}
                   />
-                  <span className="text-[14px] font-medium text-text-primary truncate">
+                  <span className="text-[14px] font-medium text-text-primary hover:text-accent-text truncate">
                     {friend.name}
                   </span>
-                </div>
+                </Link>
               ))}
             </div>
           )}

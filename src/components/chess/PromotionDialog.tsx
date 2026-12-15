@@ -1,11 +1,12 @@
 import React, {useId, useRef} from 'react';
 import {X} from 'lucide-react';
-import {PieceColor, PromotionPieceType} from '../../chess';
-import {useDialogAccessibility} from '../../hooks';
-import {StauntonPieceSvg} from './pieces/StauntonPieces';
+import {PieceColor, PieceSetId, PromotionPieceType} from '../../chess';
+import {useDialogAccessibility, useUiPreferences} from '../../hooks';
+import {ChessPieceSetSvg} from './pieces/ChessPieceSetSvg';
 
 export interface PromotionDialogProps {
   color: PieceColor;
+  pieceSet?: PieceSetId;
   onSelect: (piece: PromotionPieceType) => void;
   onCancel: () => void;
 }
@@ -19,9 +20,12 @@ const PROMOTION_OPTIONS: Array<{type: PromotionPieceType; label: string}> = [
 
 export const PromotionDialog: React.FC<PromotionDialogProps> = ({
   color,
+  pieceSet,
   onSelect,
   onCancel,
 }) => {
+  const {uiPrefs} = useUiPreferences();
+  const effectivePieceSet = pieceSet ?? uiPrefs.pieceSet;
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const firstOptionRef = useRef<HTMLButtonElement>(null);
@@ -74,7 +78,12 @@ export const PromotionDialog: React.FC<PromotionDialogProps> = ({
               className="group rounded-subcard bg-elevated hover:bg-accent-surface border border-border-subtle hover:border-border-accent p-2 flex flex-col items-center gap-1 transition-colors cursor-pointer focus-ring"
             >
               <div className="w-11 h-11 flex items-center justify-center">
-                <StauntonPieceSvg color={color} type={option.type} className="w-full h-full" />
+                <ChessPieceSetSvg
+                  color={color}
+                  type={option.type}
+                  pieceSet={effectivePieceSet}
+                  className="w-full h-full"
+                />
               </div>
               <span className="text-[11px] font-medium text-text-secondary group-hover:text-text-primary">
                 {option.label}

@@ -1,10 +1,12 @@
 import React from 'react';
 import {ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Trophy} from 'lucide-react';
-import {LeaderboardRow} from '../../chess';
+import {Link} from 'react-router-dom';
+import {LeaderboardRow, RatingPool} from '../../chess';
 import {Avatar, Badge, Button, Card, EmptyState} from '../ui';
 
 export interface LeaderboardTableProps {
   poolLabel: string;
+  pool?: RatingPool;
   rows: readonly LeaderboardRow[];
   totalCount: number;
   currentPage: number;
@@ -18,6 +20,7 @@ export interface LeaderboardTableProps {
 
 export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
   poolLabel,
+  pool = 'blitz',
   rows,
   totalCount,
   currentPage,
@@ -107,9 +110,13 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
                   />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-[13px] font-medium text-text-primary truncate">
+                      <Link
+                        to={row.isCurrentUser ? '/profile' : `/player/${encodeURIComponent(row.playerId)}`}
+                        state={row.isCurrentUser ? undefined : {leaderboardRow: row, pool}}
+                        className="text-[13px] font-medium text-text-primary hover:text-accent-text transition-colors truncate"
+                      >
                         {row.username}
-                      </span>
+                      </Link>
                       {row.isCurrentUser && (
                         <Badge variant="success" size="sm">
                           Вы
@@ -181,9 +188,13 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
                           name={row.username}
                           size="sm"
                         />
-                        <span className="font-medium text-text-primary truncate">
+                        <Link
+                          to={row.isCurrentUser ? '/profile' : `/player/${encodeURIComponent(row.playerId)}`}
+                          state={row.isCurrentUser ? undefined : {leaderboardRow: row, pool}}
+                          className="font-medium text-text-primary hover:text-accent-text transition-colors truncate"
+                        >
                           {row.username}
-                        </span>
+                        </Link>
                         {row.isCurrentUser && (
                           <Badge variant="success" size="sm">
                             Вы

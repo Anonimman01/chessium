@@ -13,6 +13,7 @@ export interface MoveHistoryPanelProps {
   activePly: number;
   isViewingHistory: boolean;
   onSelectPly: (ply: number | null) => void;
+  hideNavOnMobile?: boolean;
 }
 
 export const MoveHistoryPanel: React.FC<MoveHistoryPanelProps> = ({
@@ -20,6 +21,7 @@ export const MoveHistoryPanel: React.FC<MoveHistoryPanelProps> = ({
   activePly,
   isViewingHistory,
   onSelectPly,
+  hideNavOnMobile = false,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -52,9 +54,23 @@ export const MoveHistoryPanel: React.FC<MoveHistoryPanelProps> = ({
           Ходы · {moves.length}
         </span>
         {isViewingHistory && (
-          <span className="text-[11.5px] font-medium text-gold tabular-nums">
-            Просмотр {activePly}/{moves.length}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[11.5px] font-medium text-gold tabular-nums">
+              Просмотр {activePly}/{moves.length}
+            </span>
+            {hideNavOnMobile && (
+              <button
+                type="button"
+                onClick={() => onSelectPly(null)}
+                title="Вернуться к партии"
+                aria-label="Вернуться к партии"
+                className="lg:hidden h-6 px-2 rounded-control bg-accent-surface hover:bg-accent-surface-hover border border-border-accent text-accent-text text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors focus-ring shrink-0"
+              >
+                <RotateCcw className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />
+                <span>К ходу</span>
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -133,7 +149,11 @@ export const MoveHistoryPanel: React.FC<MoveHistoryPanelProps> = ({
       </div>
 
       {moves.length > 0 && (
-        <div className="px-3.5 py-2 border-t border-border-divider bg-sidebar/50 flex items-center justify-between gap-2 shrink-0">
+        <div
+          className={`${
+            hideNavOnMobile ? 'hidden lg:flex' : 'flex'
+          } px-3.5 py-2 border-t border-border-divider bg-sidebar/50 items-center justify-between gap-2 shrink-0`}
+        >
           <div className="grid grid-cols-4 gap-1.5 flex-1">
             <button
               type="button"

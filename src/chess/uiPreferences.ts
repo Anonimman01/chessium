@@ -1,9 +1,35 @@
 export type InterfaceThemeVariant = 'dark' | 'midnight' | 'contrast';
 export type BoardSizeOption = 'compact' | 'standard' | 'large';
+export type PieceSetId = 'staunton' | 'minimal' | 'neo';
+
+export interface PieceSetOption {
+  id: PieceSetId;
+  label: string;
+  description: string;
+}
+
+export const PIECE_SET_OPTIONS: readonly PieceSetOption[] = [
+  {
+    id: 'staunton',
+    label: 'Классика',
+    description: 'Традиционный Стаунтон',
+  },
+  {
+    id: 'minimal',
+    label: 'Минимализм',
+    description: 'Чистые силуэты',
+  },
+  {
+    id: 'neo',
+    label: 'Турнирный',
+    description: 'Современный контур',
+  },
+];
 
 export interface ChessiumUiPreferences {
   interfaceTheme: InterfaceThemeVariant;
   boardSize: BoardSizeOption;
+  pieceSet: PieceSetId;
   showCoordinates: boolean;
   notifyGames: boolean;
   notifyPuzzles: boolean;
@@ -16,6 +42,7 @@ export const UI_PREFERENCES_UPDATED_EVENT = 'chessium:ui-preferences-updated';
 export const DEFAULT_UI_PREFERENCES: ChessiumUiPreferences = {
   interfaceTheme: 'dark',
   boardSize: 'standard',
+  pieceSet: 'staunton',
   showCoordinates: true,
   notifyGames: true,
   notifyPuzzles: true,
@@ -41,6 +68,12 @@ export function loadUiPreferences(): ChessiumUiPreferences {
         parsed.boardSize === 'large'
           ? parsed.boardSize
           : DEFAULT_UI_PREFERENCES.boardSize,
+      pieceSet:
+        parsed.pieceSet === 'staunton' ||
+        parsed.pieceSet === 'minimal' ||
+        parsed.pieceSet === 'neo'
+          ? parsed.pieceSet
+          : DEFAULT_UI_PREFERENCES.pieceSet,
       showCoordinates:
         typeof parsed.showCoordinates === 'boolean'
           ? parsed.showCoordinates
@@ -102,4 +135,3 @@ export function getBoardMaxWidthClass(
   }
   return 'max-w-[min(540px,calc(100dvh-268px))] sm:max-w-[540px] lg:max-w-[min(600px,calc(100vh-204px))]';
 }
-

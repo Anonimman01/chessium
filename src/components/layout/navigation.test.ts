@@ -10,9 +10,10 @@ import {
   resolveTopBarRouteMeta,
 } from './navigation';
 
-test('getRouteMeta resolves all 9 routes including query strings and fallback', () => {
+test('getRouteMeta resolves all 10 routes including query strings and fallback', () => {
   assert.equal(getRouteMeta('/').title, 'Главная');
   assert.equal(getRouteMeta('/play?mode=blitz').title, 'Новая партия');
+  assert.equal(getRouteMeta('/learn').title, 'Обучение');
   assert.equal(getRouteMeta('/puzzles').title, 'Тактические задачи');
   assert.equal(getRouteMeta('/tournaments').title, 'Турниры');
   assert.equal(getRouteMeta('/rating').title, 'Рейтинг');
@@ -60,6 +61,7 @@ test('isMoreMenuRoute returns true only for secondary routes housed in More Menu
   assert.equal(isMoreMenuRoute('/puzzles'), false);
   assert.equal(isMoreMenuRoute('/tournaments'), false);
 
+  assert.equal(isMoreMenuRoute('/learn'), true);
   assert.equal(isMoreMenuRoute('/rating'), true);
   assert.equal(isMoreMenuRoute('/analysis?game=g1'), true);
   assert.equal(isMoreMenuRoute('/friends'), true);
@@ -67,22 +69,22 @@ test('isMoreMenuRoute returns true only for secondary routes housed in More Menu
   assert.equal(isMoreMenuRoute('/settings'), true);
 });
 
-test('mobile navigation covers all 9 routes without duplication', () => {
+test('mobile navigation covers all 10 routes without duplication', () => {
   const primaryPaths = MOBILE_PRIMARY_NAV_ITEMS.map((item) => item.path);
   const morePaths = MOBILE_MORE_NAV_ITEMS.map((item) => item.path);
   const combined = [...primaryPaths, ...morePaths];
 
   assert.equal(primaryPaths.length, 4);
-  assert.equal(morePaths.length, 5);
-  assert.equal(new Set(combined).size, 9);
+  assert.equal(morePaths.length, 6);
+  assert.equal(new Set(combined).size, 10);
 
   for (const meta of ROUTE_META_LIST) {
     assert.ok(combined.includes(meta.path), `Missing route ${meta.path} in mobile navigation`);
   }
 });
 
-test('sidebar sections include all 9 unique routes in logical groups', () => {
+test('sidebar sections include all 10 unique routes in logical groups', () => {
   const sidebarPaths = SIDEBAR_SECTIONS.flatMap((section) => section.items.map((item) => item.path));
-  assert.equal(sidebarPaths.length, 9);
-  assert.equal(new Set(sidebarPaths).size, 9);
+  assert.equal(sidebarPaths.length, 10);
+  assert.equal(new Set(sidebarPaths).size, 10);
 });

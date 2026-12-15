@@ -85,6 +85,96 @@ export const ANALYSIS_DATABASE_ENTRIES: DatabaseGameEntry[] = [
 1. d4 d5 2. Nf3 Nf6 3. Bf4 e6 4. e3 c5 5. c3 Nc6 6. Nbd2 Bd6 7. Bg3 *`,
   },
   {
+    id: 'opening-italian-game',
+    category: 'opening',
+    title: 'Итальянская партия: Тишайшая игра',
+    subtitle: 'Быстрая фигурная игра и давление на пункт f7',
+    eco: 'C50',
+    pgn: `[Event "Дебютная теория: Итальянская партия"]
+[Site "Chessium База"]
+[Date "2026.12.01"]
+[White "Белые"]
+[Black "Чёрные"]
+[Result "*"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d3 d6 6. O-O a6 7. Bb3 *`,
+  },
+  {
+    id: 'opening-french-winawer',
+    category: 'opening',
+    title: 'Французская защита: Вариант Винавера',
+    subtitle: 'Обоюдные шансы со связкой коня c3 и подрывом центра',
+    eco: 'C15',
+    pgn: `[Event "Дебютная теория: Французская защита"]
+[Site "Chessium База"]
+[Date "2026.12.01"]
+[White "Белые"]
+[Black "Чёрные"]
+[Result "*"]
+
+1. e4 e6 2. d4 d5 3. Nc3 Bb4 4. e5 c5 5. a3 Bxc3+ 6. bxc3 Ne7 *`,
+  },
+  {
+    id: 'opening-sicilian-dragon',
+    category: 'opening',
+    title: 'Сицилианская защита: Вариант дракона',
+    subtitle: 'Мощный чернопольный слон на g7 и разносторонние рокировки',
+    eco: 'B70',
+    pgn: `[Event "Дебютная теория: Вариант дракона"]
+[Site "Chessium База"]
+[Date "2026.12.01"]
+[White "Белые"]
+[Black "Чёрные"]
+[Result "*"]
+
+1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 g6 6. Be3 Bg7 7. f3 O-O 8. Qd2 Nc6 *`,
+  },
+  {
+    id: 'opening-nimzo-indian',
+    category: 'opening',
+    title: 'Защита Нимцовича',
+    subtitle: 'Гибкий контроль центра чёрными через связку коня c3',
+    eco: 'E20',
+    pgn: `[Event "Дебютная теория: Защита Нимцовича"]
+[Site "Chessium База"]
+[Date "2026.12.01"]
+[White "Белые"]
+[Black "Чёрные"]
+[Result "*"]
+
+1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 4. e3 O-O 5. Bd3 d5 6. Nf3 c5 *`,
+  },
+  {
+    id: 'opening-kings-indian',
+    category: 'opening',
+    title: 'Староиндийская защита',
+    subtitle: 'Контратака на королевском фланге против пешечного центра белых',
+    eco: 'E60',
+    pgn: `[Event "Дебютная теория: Староиндийская защита"]
+[Site "Chessium База"]
+[Date "2026.12.01"]
+[White "Белые"]
+[Black "Чёрные"]
+[Result "*"]
+
+1. d4 Nf6 2. c4 g6 3. Nc3 Bg7 4. e4 d6 5. Nf3 O-O 6. Be2 e5 7. O-O Nc6 *`,
+  },
+  {
+    id: 'opening-grunfeld',
+    category: 'opening',
+    title: 'Защита Грюнфельда',
+    subtitle: 'Активное фигурное давление на центр d4–e4',
+    eco: 'D80',
+    pgn: `[Event "Дебютная теория: Защита Грюнфельда"]
+[Site "Chessium База"]
+[Date "2026.12.01"]
+[White "Белые"]
+[Black "Чёрные"]
+[Result "*"]
+
+1. d4 Nf6 2. c4 g6 3. Nc3 d5 4. cxd5 Nxd5 5. e4 Nxc3 6. bxc3 Bg7 *`,
+  },
+  {
     id: 'master-morphy-opera',
     category: 'master',
     title: 'Морфи — Консультанты (Оперная партия)',

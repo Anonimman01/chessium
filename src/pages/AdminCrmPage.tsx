@@ -26,6 +26,8 @@ import {useNavigate} from 'react-router-dom';
 import {
   CUSTOM_PUZZLES_UPDATED_EVENT,
   CustomPuzzleRecord,
+  LEARN_COURSES_UPDATED_EVENT,
+  LearnCourseRecord,
   PUZZLE_CATEGORIES,
   PUZZLE_DIFFICULTIES,
   ParsedPgnTimeline,
@@ -40,6 +42,7 @@ import {
   getPuzzleCategoryLabel,
   getTournamentFormatMeta,
   getTournamentsStorageKey,
+  loadLearnCourses,
   loadLocalCustomPuzzles,
   loadTournaments,
   parseAlternativeMovesInput,
@@ -52,6 +55,7 @@ import {
   upsertLocalCustomPuzzle,
   validateFenString,
 } from '../chess';
+import {LearnCoursesCrmTab} from '../components/admin';
 import {ChessBoard, ChessMovePayload} from '../components/chess';
 import {PageHeader} from '../components/layout';
 import {CreateTournamentDialog} from '../components/tournaments';
@@ -69,7 +73,7 @@ import {
 } from '../lib/supabase/adminService';
 import {supabase} from '../lib/supabase/client';
 
-type CrmTab = 'puzzles' | 'tournaments';
+type CrmTab = 'puzzles' | 'courses' | 'tournaments';
 type BuilderStage = 'browse' | 'record';
 
 const SAMPLE_PGN = `[Event "Клубный блиц-турнир"]
@@ -146,6 +150,11 @@ export const AdminCrmPage: React.FC = () => {
   const [loadingTournaments, setLoadingTournaments] = useState(false);
   const [createTournamentOpen, setCreateTournamentOpen] = useState(false);
   const [confirmDeleteTournamentId, setConfirmDeleteTournamentId] = useState<string | null>(null);
+
+  // Learn courses CRM state
+  const [learnCourses, setLearnCourses] = useState<LearnCourseRecord[]>(() =>
+    loadLearnCourses()
+  );
 
   const localScopeKey = useMemo(() => {
     if (authStatus === 'authenticated' && user) return `user:${user.id}`;
@@ -639,24 +648,32 @@ export const AdminCrmPage: React.FC = () => {
 
   useEffect(() => {
     const expectedKey = getTournamentsStorageKey(localScopeKey);
+    const syncCourses = () => {
+      setLearnCourses(loadLearnCourses());
+    };
     const syncLocal = () => {
       if (!isSupabaseConfigured) {
         setCustomPuzzles(loadLocalCustomPuzzles());
         setTournaments(loadTournaments(undefined, localScopeKey));
       }
+      syncCourses();
     };
     const handleStorage = (event: StorageEvent) => {
       if (event.key === null || event.key === expectedKey) {
         syncLocal();
+      } else {
+        syncCourses();
       }
     };
     window.addEventListener('storage', handleStorage);
     window.addEventListener(TOURNAMENTS_UPDATED_EVENT, syncLocal);
     window.addEventListener(CUSTOM_PUZZLES_UPDATED_EVENT, syncLocal);
+    window.addEventListener(LEARN_COURSES_UPDATED_EVENT, syncCourses);
     return () => {
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener(TOURNAMENTS_UPDATED_EVENT, syncLocal);
       window.removeEventListener(CUSTOM_PUZZLES_UPDATED_EVENT, syncLocal);
+      window.removeEventListener(LEARN_COURSES_UPDATED_EVENT, syncCourses);
     };
   }, [isSupabaseConfigured, localScopeKey]);
 
@@ -732,6 +749,7 @@ export const AdminCrmPage: React.FC = () => {
           onChange={setActiveTab}
           items={[
             {id: 'puzzles', label: 'Задачи из PGN', count: customPuzzles.length},
+            {id: 'courses', label: 'Курсы обучения', count: learnCourses.length},
             {id: 'tournaments', label: 'Турниры', count: tournaments.length},
           ]}
         />
@@ -1318,8 +1336,16 @@ export const AdminCrmPage: React.FC = () => {
             )}
           </Card>
         </div>
+      ) : activeTab === 'courses' ? (
+        <LearnCoursesCrmTab
+          courses={learnCourses}
+          creatorId={user?.id ?? 'admin'}
+          onCoursesChange={setLearnCourses}
+          onNotice={setNotice}
+          onError={setErrorBanner}
+        />
       ) : (
-        /* Tab 2: Tournaments Admin Table */
+        /* Tab 3: Tournaments Admin Table */
         <Card padding="md" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>

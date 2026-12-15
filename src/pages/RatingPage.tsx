@@ -479,6 +479,7 @@ export const RatingPage: React.FC = () => {
 
       <LeaderboardTable
         poolLabel={poolLabel}
+        pool={selectedPool}
         rows={leaderboardPage.rows}
         totalCount={leaderboardPage.totalCount}
         currentPage={leaderboardPage.currentPage}

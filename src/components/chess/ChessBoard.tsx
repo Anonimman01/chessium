@@ -18,7 +18,8 @@ import {
   PendingMoveConfirmState,
   PendingPromotionState,
 } from './chess-board.types';
-import {StauntonPieceSvg} from './pieces/StauntonPieces';
+import {useUiPreferences} from '../../hooks';
+import {ChessPieceSetSvg} from './pieces/ChessPieceSetSvg';
 
 interface AnnotationDragState {
   from: string;
@@ -214,6 +215,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   onAnnotationsCountChange,
   allowedColor = null,
   boardTheme = 'emerald-classic',
+  pieceSet,
   showLegalMoves = true,
   confirmMove = false,
   onMove,
@@ -222,6 +224,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   ariaLabel = 'Шахматная доска',
   className = '',
 }) => {
+  const {uiPrefs} = useUiPreferences();
+  const effectivePieceSet = pieceSet ?? uiPrefs.pieceSet;
   const boardRef = useRef<HTMLDivElement>(null);
   const suppressNextClickRef = useRef(false);
   const confirmExecutedRef = useRef(false);
@@ -745,6 +749,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
               meta={meta}
               piece={piece}
               boardTheme={boardTheme}
+              pieceSet={effectivePieceSet}
               showLegalMoves={showLegalMoves}
               isSelected={isSelected}
               isLastMove={isLastMove}
@@ -851,9 +856,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           className="z-50 pointer-events-none flex items-center justify-center scale-110"
         >
           <div className="w-[88%] h-[88%]">
-            <StauntonPieceSvg
+            <ChessPieceSetSvg
               color={dragSession.piece.color}
               type={dragSession.piece.type}
+              pieceSet={effectivePieceSet}
               className="w-full h-full"
             />
           </div>
@@ -898,6 +904,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       {pendingPromotion && (
         <PromotionDialog
           color={pendingPromotion.color}
+          pieceSet={effectivePieceSet}
           onSelect={handlePromotionSelect}
           onCancel={handlePromotionCancel}
         />

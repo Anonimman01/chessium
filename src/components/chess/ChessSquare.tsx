@@ -1,5 +1,5 @@
 import React from 'react';
-import {BoardPiece, BoardSquareMeta, BoardTheme} from '../../chess';
+import {BoardPiece, BoardSquareMeta, BoardTheme, PieceSetId} from '../../chess';
 import {ChessPiece} from './ChessPiece';
 import {COLOR_LABELS_RU, PIECE_LABELS_RU} from './chess-board.types';
 
@@ -7,6 +7,7 @@ export interface ChessSquareProps {
   meta: BoardSquareMeta;
   piece?: BoardPiece;
   boardTheme?: BoardTheme;
+  pieceSet?: PieceSetId;
   showLegalMoves?: boolean;
   isSelected: boolean;
   isLastMove: boolean;
@@ -100,6 +101,7 @@ export const ChessSquare: React.FC<ChessSquareProps> = ({
   meta,
   piece,
   boardTheme = 'emerald-classic',
+  pieceSet,
   showLegalMoves = true,
   isSelected,
   isLastMove,
@@ -241,6 +243,7 @@ export const ChessSquare: React.FC<ChessSquareProps> = ({
         <ChessPiece
           color={piece.color}
           type={piece.type}
+          pieceSet={pieceSet}
           isDraggingOrigin={isDragOrigin}
           className="relative z-[1]"
         />

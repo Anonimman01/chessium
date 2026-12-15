@@ -6,8 +6,13 @@ import {Avatar, Badge, Button, Card} from '../ui';
 export interface ProfileHeaderProps {
   profile: PlayerProfile;
   isAuthenticated?: boolean;
+  isOwnProfile?: boolean;
+  badgeLabel?: string;
+  isOnline?: boolean;
+  lastSeenAt?: string | null;
   primaryRating?: ProfileRatingPoolOverview | null;
-  onEditClick: () => void;
+  onEditClick?: () => void;
+  customActions?: React.ReactNode;
 }
 
 function formatRegistrationDate(iso: string): string | null {
@@ -20,15 +25,41 @@ function formatRegistrationDate(iso: string): string | null {
   });
 }
 
+function formatLastSeen(iso: string): string | null {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const diffMin = Math.floor((Date.now() - ms) / 60_000);
+  if (diffMin < 5) return 'В сети недавно';
+  if (diffMin < 60) return `Был(а) ${diffMin} мин. назад`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `Был(а) ${diffHours} ч. назад`;
+  return `Был(а) ${formatRegistrationDate(iso) ?? 'недавно'}`;
+}
+
 export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   profile,
   isAuthenticated = false,
+  isOwnProfile = true,
+  badgeLabel,
+  isOnline,
+  lastSeenAt = null,
   primaryRating = null,
   onEditClick,
+  customActions,
 }) => {
   const formattedRegistered = profile.registeredAt
     ? formatRegistrationDate(profile.registeredAt)
     : null;
+  const lastSeenLabel = lastSeenAt ? formatLastSeen(lastSeenAt) : null;
+  const onlineDot =
+    typeof isOnline === 'boolean' ? isOnline : isOwnProfile ? isAuthenticated : false;
+  const resolvedBadge =
+    badgeLabel ??
+    (isOwnProfile
+      ? isAuthenticated
+        ? 'Аккаунт Chessium'
+        : 'Локальный профиль'
+      : 'Профиль игрока');
 
   return (
     <Card
@@ -42,7 +73,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
           src={profile.avatarUrl}
           name={profile.displayName}
           size="xl"
-          isOnline={isAuthenticated}
+          isOnline={onlineDot}
           className="w-[56px] h-[56px] sm:w-[72px] sm:h-[72px]"
         />
 
@@ -55,11 +86,11 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
               {profile.displayName}
             </h2>
             <Badge
-              variant={isAuthenticated ? 'success' : 'default'}
+              variant={isAuthenticated || !isOwnProfile ? 'success' : 'default'}
               size="sm"
               icon={<ShieldCheck className="w-3 h-3" strokeWidth={2} aria-hidden="true" />}
             >
-              {isAuthenticated ? 'Аккаунт Chessium' : 'Локальный профиль'}
+              {resolvedBadge}
             </Badge>
             {primaryRating && primaryRating.hasRating && primaryRating.currentRating !== null && (
               <Badge
@@ -89,6 +120,9 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                 <span>На Chessium с {formattedRegistered}</span>
               </span>
             )}
+            {!isOwnProfile && lastSeenLabel && (
+              <span>· {lastSeenLabel}</span>
+            )}
           </div>
 
           {profile.bio && (
@@ -102,17 +136,23 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
         </div>
       </div>
 
-      <div className="shrink-0 sm:pt-0.5">
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={onEditClick}
-          leftIcon={<Pencil className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />}
-          className="w-full sm:w-auto"
-        >
-          Редактировать профиль
-        </Button>
-      </div>
+      {customActions ? (
+        <div className="flex flex-wrap items-center gap-2 shrink-0 sm:pt-0.5">
+          {customActions}
+        </div>
+      ) : isOwnProfile && onEditClick ? (
+        <div className="shrink-0 sm:pt-0.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onEditClick}
+            leftIcon={<Pencil className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />}
+            className="w-full sm:w-auto"
+          >
+            Редактировать профиль
+          </Button>
+        </div>
+      ) : null}
     </Card>
   );
 };

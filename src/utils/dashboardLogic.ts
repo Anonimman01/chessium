@@ -1,6 +1,7 @@
 export type NavKey =
   | 'home'
   | 'play'
+  | 'learn'
   | 'puzzles'
   | 'tournaments'
   | 'rating'
@@ -13,6 +14,7 @@ export type NavKey =
 export const NAV_PATH_MAP: Record<Exclude<NavKey, 'logout'>, string> = {
   home: '/',
   play: '/play',
+  learn: '/learn',
   puzzles: '/puzzles',
   tournaments: '/tournaments',
   rating: '/rating',

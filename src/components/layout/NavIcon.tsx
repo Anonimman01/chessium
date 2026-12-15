@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   BarChart3,
+  GraduationCap,
   Home,
   MessageSquare,
   Play,
@@ -25,6 +26,7 @@ const ICON_COMPONENTS: Record<
 > = {
   home: Home,
   play: Play,
+  learn: GraduationCap,
   puzzles: Puzzle,
   tournaments: Trophy,
   rating: BarChart3,

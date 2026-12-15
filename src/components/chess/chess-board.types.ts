@@ -4,6 +4,7 @@ import {
   BoardTheme,
   ChessPieceType,
   PieceColor,
+  PieceSetId,
   PromotionPieceType,
 } from '../../chess';
 
@@ -80,6 +81,8 @@ export interface ChessBoardProps {
   allowedColor?: PieceColor | null;
   /** Visual board color theme */
   boardTheme?: BoardTheme;
+  /** Visual piece silhouette style */
+  pieceSet?: PieceSetId;
   /** Whether to show visual legal move indicators */
   showLegalMoves?: boolean;
   /** Require explicit move confirmation in play mode */

@@ -1,6 +1,7 @@
 export type AppRoutePath =
   | '/'
   | '/play'
+  | '/learn'
   | '/puzzles'
   | '/tournaments'
   | '/rating'
@@ -12,6 +13,7 @@ export type AppRoutePath =
 export type NavIconName =
   | 'home'
   | 'play'
+  | 'learn'
   | 'puzzles'
   | 'tournaments'
   | 'rating'
@@ -48,6 +50,7 @@ export const SIDEBAR_SECTIONS: NavSectionConfig[] = [
     items: [
       {id: 'home', path: '/', label: 'Главная', icon: 'home', exact: true},
       {id: 'play', path: '/play', label: 'Играть', icon: 'play'},
+      {id: 'learn', path: '/learn', label: 'Обучение', icon: 'learn'},
       {id: 'puzzles', path: '/puzzles', label: 'Задачи', icon: 'puzzles'},
       {id: 'tournaments', path: '/tournaments', label: 'Турниры', icon: 'tournaments'},
     ],
@@ -81,6 +84,7 @@ export const MOBILE_PRIMARY_NAV_ITEMS: NavItemConfig[] = [
 ];
 
 export const MOBILE_MORE_NAV_ITEMS: NavItemConfig[] = [
+  {id: 'learn', path: '/learn', label: 'Обучение', icon: 'learn'},
   {id: 'rating', path: '/rating', label: 'Рейтинг', icon: 'rating'},
   {id: 'analysis', path: '/analysis', label: 'Анализ', icon: 'analysis'},
   {id: 'friends', path: '/friends', label: 'Друзья', icon: 'friends'},
@@ -91,6 +95,7 @@ export const MOBILE_MORE_NAV_ITEMS: NavItemConfig[] = [
 export const ROUTE_META_LIST: RouteMeta[] = [
   {path: '/', title: 'Главная', group: 'Основное'},
   {path: '/play', title: 'Новая партия', group: 'Основное'},
+  {path: '/learn', title: 'Обучение', group: 'Основное'},
   {path: '/puzzles', title: 'Тактические задачи', group: 'Основное'},
   {path: '/tournaments', title: 'Турниры', group: 'Основное'},
   {path: '/rating', title: 'Рейтинг', group: 'Сообщество'},
@@ -125,6 +130,9 @@ export function resolveTopBarRouteMeta(pathname: string): TopBarRouteMeta {
   }
   if (cleanPath === '/profile' || cleanPath.startsWith('/profile/')) {
     return {path: '/profile', title: 'Профиль игрока', group: 'Аккаунт', isNotFound: false};
+  }
+  if (cleanPath === '/player' || cleanPath.startsWith('/player/')) {
+    return {path: '/player', title: 'Профиль игрока', group: 'Сообщество', isNotFound: false};
   }
   if (cleanPath === '/admin' || cleanPath.startsWith('/admin/')) {
     return {path: '/admin', title: 'Шахматная CRM', group: 'Управление', isNotFound: false};

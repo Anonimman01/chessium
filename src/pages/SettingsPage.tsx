@@ -19,7 +19,10 @@ import {BOARD_THEME_OPTIONS, BoardTheme} from '../chess';
 import {
   BoardSizeOption,
   InterfaceThemeVariant,
+  PIECE_SET_OPTIONS,
+  PieceSetId,
 } from '../chess/uiPreferences';
+import {ChessPieceSetSvg} from '../components/chess/pieces/ChessPieceSetSvg';
 import {PageHeader} from '../components/layout';
 import {PWAInstallButton} from '../components/pwa';
 import {Avatar, Badge, Button, Card, Select} from '../components/ui';
@@ -382,6 +385,102 @@ export const SettingsPage: React.FC = () => {
                     </span>
                     <span className="text-[11.5px] font-medium truncate max-w-full">
                       {themeOption.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <span className="block text-[12.5px] font-medium text-text-secondary">
+              Набор фигур
+            </span>
+            <div
+              role="radiogroup"
+              aria-label="Набор фигур"
+              className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+            >
+              {PIECE_SET_OPTIONS.map((pieceOption) => {
+                const active = uiPrefs.pieceSet === pieceOption.id;
+                const previewLight =
+                  boardTheme === 'emerald-classic'
+                    ? 'bg-[#f0ecd2]'
+                    : boardTheme === 'classic-brown'
+                      ? 'bg-[#f0d9b5]'
+                      : boardTheme === 'walnut-wood'
+                        ? 'bg-[#e8cfa6]'
+                        : boardTheme === 'ocean-blue'
+                          ? 'bg-[#dee3e6]'
+                          : 'bg-[#9ba3b0]';
+                const previewDark =
+                  boardTheme === 'emerald-classic'
+                    ? 'bg-[#749e52]'
+                    : boardTheme === 'classic-brown'
+                      ? 'bg-[#b58863]'
+                      : boardTheme === 'walnut-wood'
+                        ? 'bg-[#8d5b34]'
+                        : boardTheme === 'ocean-blue'
+                          ? 'bg-[#5a7ea3]'
+                          : 'bg-[#4f5665]';
+
+                return (
+                  <button
+                    key={pieceOption.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => updateUiPref('pieceSet', pieceOption.id as PieceSetId)}
+                    className={`p-2.5 rounded-subcard border flex sm:flex-col items-center sm:items-center gap-2.5 sm:gap-1.5 text-left sm:text-center transition-colors cursor-pointer focus-ring ${
+                      active
+                        ? 'bg-accent-surface border-border-accent text-accent-text'
+                        : 'bg-sidebar border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-strong'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-12 h-12 rounded-[6px] overflow-hidden grid grid-cols-2 grid-rows-2 border border-black/30 shadow-xs shrink-0"
+                    >
+                      <span className={`${previewLight} flex items-center justify-center p-0.5`}>
+                        <ChessPieceSetSvg
+                          color="w"
+                          type="k"
+                          pieceSet={pieceOption.id}
+                          className="w-full h-full"
+                        />
+                      </span>
+                      <span className={`${previewDark} flex items-center justify-center p-0.5`}>
+                        <ChessPieceSetSvg
+                          color="b"
+                          type="n"
+                          pieceSet={pieceOption.id}
+                          className="w-full h-full"
+                        />
+                      </span>
+                      <span className={`${previewDark} flex items-center justify-center p-0.5`}>
+                        <ChessPieceSetSvg
+                          color="b"
+                          type="p"
+                          pieceSet={pieceOption.id}
+                          className="w-full h-full"
+                        />
+                      </span>
+                      <span className={`${previewLight} flex items-center justify-center p-0.5`}>
+                        <ChessPieceSetSvg
+                          color="w"
+                          type="q"
+                          pieceSet={pieceOption.id}
+                          className="w-full h-full"
+                        />
+                      </span>
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[12px] font-semibold leading-tight">
+                        {pieceOption.label}
+                      </span>
+                      <span className="block text-[11px] text-text-muted mt-0.5 leading-tight">
+                        {pieceOption.description}
+                      </span>
                     </span>
                   </button>
                 );

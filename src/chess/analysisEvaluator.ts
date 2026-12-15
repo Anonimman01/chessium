@@ -384,51 +384,84 @@ export function evaluatePosition(fen: string): PositionEvaluation {
   }
 }
 
-interface OpeningRule {
+export interface OpeningRule {
   moves: string[];
   name: string;
   eco: string;
 }
 
-const OPENING_BOOK: OpeningRule[] = [
+const RAW_OPENING_BOOK: OpeningRule[] = [
+  {moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'b5', 'Bb3', 'd6', 'c3', 'O-O'], eco: 'C92', name: 'Испанская партия: Система Чигорина'},
+  {moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Nxe4'], eco: 'C80', name: 'Испанская партия: Открытый вариант'},
   {moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O'], eco: 'C84', name: 'Испанская партия: Закрытый вариант'},
   {moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6'], eco: 'C70', name: 'Испанская партия: Вариант Морфи'},
   {moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'Nf6'], eco: 'C65', name: 'Испанская партия: Берлинская защита'},
   {moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5'], eco: 'C60', name: 'Испанская партия (Руи Лопес)'},
+  {moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'b4'], eco: 'C51', name: 'Гамбит Эванса'},
   {moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5'], eco: 'C50', name: 'Итальянская партия: Тишайшая игра'},
+  {moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6', 'Ng5'], eco: 'C57', name: 'Защита двух коней: Атака на f7'},
   {moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6'], eco: 'C55', name: 'Защита двух коней'},
   {moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4'], eco: 'C50', name: 'Итальянская партия'},
+  {moves: ['e4', 'e5', 'Nf3', 'Nc6', 'd4', 'exd4', 'Nxd4'], eco: 'C45', name: 'Шотландская партия'},
   {moves: ['e4', 'e5', 'Nf3', 'Nc6', 'd4'], eco: 'C44', name: 'Шотландская партия'},
   {moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Nc3', 'Nf6'], eco: 'C47', name: 'Дебют четырёх коней'},
   {moves: ['e4', 'e5', 'Nf3', 'Nf6'], eco: 'C42', name: 'Русская партия (Защита Петрова)'},
+  {moves: ['e4', 'e5', 'Nf3', 'd6'], eco: 'C41', name: 'Защита Филидора'},
+  {moves: ['e4', 'e5', 'Nf3'], eco: 'C40', name: 'Дебют королевского коня'},
+  {moves: ['e4', 'e5', 'f4', 'exf4'], eco: 'C33', name: 'Принятый королевский гамбит'},
   {moves: ['e4', 'e5', 'f4'], eco: 'C30', name: 'Королевский гамбит'},
   {moves: ['e4', 'e5', 'Nc3'], eco: 'C25', name: 'Венская партия'},
   {moves: ['e4', 'e5', 'Bc4'], eco: 'C23', name: 'Дебют слона'},
   {moves: ['e4', 'e5'], eco: 'C20', name: 'Открытый дебют (1. e4 e5)'},
   {moves: ['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6'], eco: 'B90', name: 'Сицилианская защита: Вариант Найдорфа'},
+  {moves: ['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'g6'], eco: 'B70', name: 'Сицилианская защита: Вариант дракона'},
+  {moves: ['e4', 'c5', 'Nf3', 'Nc6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'e5'], eco: 'B33', name: 'Сицилианская защита: Вариант Свешникова'},
   {moves: ['e4', 'c5', 'Nf3', 'Nc6', 'd4', 'cxd4', 'Nxd4'], eco: 'B32', name: 'Сицилианская защита: Открытый вариант'},
+  {moves: ['e4', 'c5', 'Nc3', 'Nc6'], eco: 'B23', name: 'Сицилианская защита: Закрытый вариант'},
   {moves: ['e4', 'c5', 'c3'], eco: 'B22', name: 'Сицилианская защита: Вариант Алапина'},
   {moves: ['e4', 'c5'], eco: 'B20', name: 'Сицилианская защита'},
+  {moves: ['e4', 'e6', 'd4', 'd5', 'Nc3', 'Bb4'], eco: 'C15', name: 'Французская защита: Вариант Винавера'},
+  {moves: ['e4', 'e6', 'd4', 'd5', 'e5'], eco: 'C02', name: 'Французская защита: Продвинутый вариант'},
+  {moves: ['e4', 'e6', 'd4', 'd5', 'exd5'], eco: 'C01', name: 'Французская защита: Разменный вариант'},
   {moves: ['e4', 'e6', 'd4', 'd5'], eco: 'C00', name: 'Французская защита'},
+  {moves: ['e4', 'e6'], eco: 'C00', name: 'Французская защита'},
+  {moves: ['e4', 'c6', 'd4', 'd5', 'e5', 'Bf5'], eco: 'B12', name: 'Защита Каро-Канн: Продвинутый вариант'},
+  {moves: ['e4', 'c6', 'd4', 'd5', 'exd5', 'cxd5'], eco: 'B13', name: 'Защита Каро-Канн: Разменный вариант'},
+  {moves: ['e4', 'c6', 'd4', 'd5', 'Nc3', 'dxe4', 'Nxe4', 'Bf5'], eco: 'B18', name: 'Защита Каро-Канн: Классический вариант'},
   {moves: ['e4', 'c6', 'd4', 'd5'], eco: 'B12', name: 'Защита Каро-Канн'},
+  {moves: ['e4', 'c6'], eco: 'B10', name: 'Защита Каро-Канн'},
   {moves: ['e4', 'd5'], eco: 'B01', name: 'Скандинавская защита'},
   {moves: ['e4', 'd6', 'd4', 'Nf6', 'Nc3', 'g6'], eco: 'B07', name: 'Защита Пирца — Уфимцева'},
   {moves: ['e4', 'Nf6'], eco: 'B02', name: 'Защита Алехина'},
+  {moves: ['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6'], eco: 'D37', name: 'Отказанный ферзевый гамбит'},
   {moves: ['d4', 'd5', 'c4', 'e6'], eco: 'D30', name: 'Отказанный ферзевый гамбит'},
   {moves: ['d4', 'd5', 'c4', 'c6'], eco: 'D10', name: 'Славянская защита'},
   {moves: ['d4', 'd5', 'c4', 'dxc4'], eco: 'D20', name: 'Принятый ферзевый гамбит'},
   {moves: ['d4', 'd5', 'c4'], eco: 'D06', name: 'Ферзевый гамбит'},
   {moves: ['d4', 'd5', 'Bf4'], eco: 'D02', name: 'Лондонская система'},
+  {moves: ['d4', 'Nf6', 'c4', 'g6', 'Nc3', 'd5'], eco: 'D80', name: 'Защита Грюнфельда'},
   {moves: ['d4', 'Nf6', 'c4', 'e6', 'Nc3', 'Bb4'], eco: 'E20', name: 'Защита Нимцовича'},
+  {moves: ['d4', 'Nf6', 'c4', 'e6', 'Nf3', 'b6'], eco: 'E12', name: 'Новоиндийская защита'},
+  {moves: ['d4', 'Nf6', 'c4', 'e6', 'g3'], eco: 'E00', name: 'Каталонское начало'},
   {moves: ['d4', 'Nf6', 'c4', 'g6', 'Nc3', 'Bg7'], eco: 'E60', name: 'Староиндийская защита'},
+  {moves: ['d4', 'Nf6', 'c4', 'c5', 'd5'], eco: 'A60', name: 'Защита Бенони'},
   {moves: ['d4', 'Nf6', 'Bf4'], eco: 'A45', name: 'Лондонская система'},
   {moves: ['d4', 'f5'], eco: 'A80', name: 'Голландская защита'},
   {moves: ['d4', 'd5'], eco: 'D00', name: 'Дебют ферзевых пешек'},
+  {moves: ['c4', 'e5'], eco: 'A20', name: 'Английское начало: Сицилианский вариант'},
   {moves: ['c4'], eco: 'A10', name: 'Английское начало'},
+  {moves: ['Nf3', 'd5'], eco: 'A06', name: 'Дебют Рети'},
   {moves: ['Nf3'], eco: 'A04', name: 'Дебют Рети'},
+  {moves: ['f4'], eco: 'A02', name: 'Дебют Берда'},
+  {moves: ['b3'], eco: 'A01', name: 'Дебют Ларсена'},
+  {moves: ['b4'], eco: 'A00', name: 'Дебют Сокольского (Орангутанг)'},
   {moves: ['e4'], eco: 'B00', name: 'Дебют королевской пешки'},
   {moves: ['d4'], eco: 'A40', name: 'Дебют ферзевой пешки'},
 ];
+
+export const OPENING_BOOK_CATALOG: readonly OpeningRule[] = [...RAW_OPENING_BOOK].sort(
+  (a, b) => b.moves.length - a.moves.length
+);
 
 export function detectOpeningFromMoves(
   moves: Pick<MoveRecord, 'san'>[],
@@ -438,8 +471,8 @@ export function detectOpeningFromMoves(
   if (slice.length === 0) return null;
   const sans = slice.map((m) => m.san);
 
-  // Rules are ordered from longest/most specific to shortest
-  for (const rule of OPENING_BOOK) {
+  // Catalog is sorted from longest/most specific to shortest
+  for (const rule of OPENING_BOOK_CATALOG) {
     if (sans.length < rule.moves.length) continue;
     let matches = true;
     for (let i = 0; i < rule.moves.length; i += 1) {
@@ -453,4 +486,21 @@ export function detectOpeningFromMoves(
     }
   }
   return null;
+}
+
+export function detectOpeningFromPgn(pgn: string): {eco: string; name: string} | null {
+  if (!pgn || !pgn.trim()) return null;
+  try {
+    const chess = new Chess();
+    chess.loadPgn(pgn);
+    const headers = chess.getHeaders();
+    const headerFen = headers.FEN?.trim();
+    if (headerFen && !headerFen.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR')) {
+      return null;
+    }
+    const sans = chess.history().map((san) => ({san}));
+    return detectOpeningFromMoves(sans);
+  } catch {
+    return null;
+  }
 }

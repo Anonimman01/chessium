@@ -1,3 +1,4 @@
+import {detectOpeningFromPgn} from './analysisEvaluator';
 import {createAnalysisFromLocalGame, exportAnalysisToPgn} from './analysisLogic';
 import {STANDARD_INITIAL_FEN} from './boardHelpers';
 import {
@@ -55,6 +56,8 @@ export interface ProfileRecentGameViewItem {
   delta: number | null;
   replayStatus: RecentGameReplayStatus;
   replayRecord: RecentPlayedGameRecord | null;
+  openingEco: string | null;
+  openingName: string | null;
 }
 
 export function resolvePoolFromTimeControl(tc: TimeControlConfig): RatingPool {
@@ -189,6 +192,8 @@ export function buildProfileRecentGameItems(
     seenGameIds.add(entry.gameId);
     const withinWindow = isRecentGameWithinViewWindow(entry.playedAt, nowMs);
     const replay = withinWindow ? (replayByGameId.get(entry.gameId) ?? null) : null;
+    const replayForOpening = replayByGameId.get(entry.gameId) ?? null;
+    const detectedOpening = replayForOpening ? detectOpeningFromPgn(replayForOpening.pgn) : null;
     const replayStatus: RecentGameReplayStatus = !withinWindow
       ? 'expired'
       : replay
@@ -211,12 +216,15 @@ export function buildProfileRecentGameItems(
       delta: entry.delta,
       replayStatus,
       replayRecord: replay,
+      openingEco: detectedOpening?.eco ?? null,
+      openingName: detectedOpening?.name ?? null,
     });
   }
 
   // Also include unrated online games played within the 5-day window
   for (const replay of validReplays) {
     if (seenGameIds.has(replay.gameId)) continue;
+    const detectedOpening = detectOpeningFromPgn(replay.pgn);
     items.push({
       id: replay.id,
       gameId: replay.gameId,
@@ -233,6 +241,8 @@ export function buildProfileRecentGameItems(
       delta: null,
       replayStatus: 'available',
       replayRecord: replay,
+      openingEco: detectedOpening?.eco ?? null,
+      openingName: detectedOpening?.name ?? null,
     });
   }
 

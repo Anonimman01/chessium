@@ -169,7 +169,7 @@ export const GameControlsPanel: React.FC<GameControlsPanelProps> = ({
         <div
           role="region"
           aria-label="Подтверждение сдачи"
-          className="rounded-control bg-danger/10 border border-danger/35 p-2.5 space-y-2 overflow-hidden"
+          className="rounded-control bg-elevated border border-danger/45 p-2.5 space-y-2 overflow-hidden"
         >
           <p className="text-[12px] text-[#f4b4b4] leading-snug">
             {activeSideLabel} сдаются? Победа достанется стороне «{opponentSideLabel}».

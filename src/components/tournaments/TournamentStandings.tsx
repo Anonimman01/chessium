@@ -1,5 +1,6 @@
 import React from 'react';
 import {GitBranch, ListOrdered, Trophy} from 'lucide-react';
+import {Link} from 'react-router-dom';
 import {Tournament, TournamentMatch, TournamentMatchResult} from '../../chess';
 import {Badge, Card, EmptyState} from '../ui';
 
@@ -251,9 +252,26 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
                     </td>
                     <td className="py-2.5 px-3">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-medium text-text-primary truncate">
+                        <Link
+                          to={
+                            isCurrent
+                              ? '/profile'
+                              : `/player/${encodeURIComponent(row.username || row.displayName)}`
+                          }
+                          state={
+                            isCurrent
+                              ? undefined
+                              : {
+                                  opponentId: row.participantId,
+                                  opponentName: row.displayName,
+                                  username: row.username,
+                                  avatarUrl: row.avatarUrl,
+                                }
+                          }
+                          className="font-medium text-text-primary hover:text-accent-text transition-colors truncate"
+                        >
                           {row.displayName}
-                        </span>
+                        </Link>
                         {isCurrent && <Badge variant="success">Вы</Badge>}
                       </div>
                     </td>

@@ -1,5 +1,6 @@
 import React from 'react';
 import {Users} from 'lucide-react';
+import {Link} from 'react-router-dom';
 import {TournamentParticipant} from '../../chess';
 import {Avatar, Badge, Card, EmptyState} from '../ui';
 
@@ -67,9 +68,26 @@ export const TournamentParticipants: React.FC<TournamentParticipantsProps> = ({
                   <Avatar src={p.avatarUrl} name={p.displayName} size="md" />
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-[13px] font-medium text-text-primary truncate">
+                      <Link
+                        to={
+                          isCurrent
+                            ? '/profile'
+                            : `/player/${encodeURIComponent(p.username || p.displayName)}`
+                        }
+                        state={
+                          isCurrent
+                            ? undefined
+                            : {
+                                opponentId: p.id,
+                                opponentName: p.displayName,
+                                username: p.username,
+                                avatarUrl: p.avatarUrl,
+                              }
+                        }
+                        className="text-[13px] font-medium text-text-primary hover:text-accent-text transition-colors truncate"
+                      >
                         {p.displayName}
-                      </span>
+                      </Link>
                       {isCurrent && <Badge variant="success">Вы</Badge>}
                     </div>
                     <p className="text-[12px] text-text-muted truncate">@{p.username}</p>
