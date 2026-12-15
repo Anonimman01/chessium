@@ -1,6 +1,8 @@
 import type {SupabaseClient} from '@supabase/supabase-js';
 import {
   CustomPuzzleRecord,
+  LearnCategoryId,
+  LearnCourseRecord,
   MAX_CUSTOM_PUZZLE_DESCRIPTION_LENGTH,
   MAX_CUSTOM_PUZZLE_FEN_LENGTH,
   MAX_CUSTOM_PUZZLE_HINTS_BYTES,
@@ -16,6 +18,7 @@ import {
   VALID_PUZZLE_DIFFICULTIES,
   VALID_PUZZLE_TOPIC_CATEGORIES,
   isValidCustomPuzzleRecord,
+  isValidLearnCourseRecord,
   sanitizeSourcePgnForStorage,
 } from '../../chess';
 import {translateAuthError} from './authErrors';
@@ -23,6 +26,7 @@ import type {
   CustomPuzzleRow,
   Database,
   Json,
+  LearnCourseRow,
   TournamentRow,
 } from './database.types';
 
@@ -81,6 +85,15 @@ export function translateAdminDbError(error: unknown): string {
       if (message.includes('tournaments_name_chk')) {
         return 'Название турнира должно содержать от 3 до 48 символов.';
       }
+      if (message.includes('learn_courses_title_chk')) {
+        return 'Название курса должно содержать от 2 до 160 символов.';
+      }
+      if (message.includes('learn_courses_description_chk')) {
+        return 'Описание курса не должно превышать 1000 символов.';
+      }
+      if (message.includes('learn_courses_lessons_arr_chk')) {
+        return 'Содержимое уроков курса превышает допустимый размер.';
+      }
       return 'Данные не прошли проверку ограничений базы данных.';
     }
 
@@ -105,6 +118,9 @@ export function translateAdminDbError(error: unknown): string {
     }
 
     if (code === 'PGRST205' || code === '42P01') {
+      if (message.includes('learn_courses')) {
+        return 'Таблица learn_courses в Supabase не найдена: выполните SQL-миграцию supabase/migrations/202612150001_learn_courses.sql в Supabase SQL Editor.';
+      }
       return 'Таблица в Supabase не найдена: примените SQL-миграцию для CRM-модуля.';
     }
 
@@ -595,6 +611,198 @@ export async function leaveSharedTournament(
       return {ok: false, error: 'Не удалось получить данные турнира.'};
     }
     return {ok: true, data: mapTournamentRowToTournament(data)};
+  } catch (err) {
+    return {ok: false, error: translateAdminDbError(err)};
+  }
+}
+
+const VALID_LEARN_CATEGORIES: ReadonlySet<LearnCategoryId> = new Set([
+  'basics',
+  'tactics',
+  'openings',
+  'endgame',
+]);
+
+export function isMissingLearnCoursesTableError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as PostgrestErrorLike;
+  const code = (err.code ?? '').toUpperCase();
+  const message = (err.message ?? '').toLowerCase();
+  return (
+    (code === 'PGRST205' || code === '42P01') &&
+    (message.includes('learn_courses') || code === 'PGRST205' || code === '42P01')
+  );
+}
+
+export function mapLearnCourseRowToRecord(
+  row: LearnCourseRow
+): LearnCourseRecord | null {
+  const candidate: LearnCourseRecord = {
+    id: row.id,
+    title: row.title,
+    description: row.description ?? '',
+    category: VALID_LEARN_CATEGORIES.has(row.category) ? row.category : 'tactics',
+    levelLabel: typeof row.level_label === 'string' ? row.level_label : '',
+    isPublished: Boolean(row.is_published),
+    lessons: Array.isArray(row.lessons)
+      ? (row.lessons as unknown as LearnCourseRecord['lessons'])
+      : [],
+    createdBy: row.created_by ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+
+  return isValidLearnCourseRecord(candidate) ? candidate : null;
+}
+
+export async function fetchPublishedLearnCourses(
+  client: SupabaseClient<Database>
+): Promise<AdminServiceResult<LearnCourseRecord[]>> {
+  try {
+    const {data, error} = await client
+      .from('learn_courses')
+      .select('*')
+      .eq('is_published', true)
+      .order('updated_at', {ascending: false});
+
+    if (error) {
+      return {ok: false, error: translateAdminDbError(error)};
+    }
+
+    const mapped = (data ?? [])
+      .map(mapLearnCourseRowToRecord)
+      .filter((item): item is LearnCourseRecord => item !== null);
+    return {ok: true, data: mapped};
+  } catch (err) {
+    return {ok: false, error: translateAdminDbError(err)};
+  }
+}
+
+export async function fetchAdminLearnCourses(
+  client: SupabaseClient<Database>
+): Promise<AdminServiceResult<LearnCourseRecord[]> & {missingTable?: boolean}> {
+  try {
+    const {data, error} = await client
+      .from('learn_courses')
+      .select('*')
+      .order('updated_at', {ascending: false});
+
+    if (error) {
+      return {
+        ok: false,
+        error: translateAdminDbError(error),
+        missingTable: isMissingLearnCoursesTableError(error),
+      };
+    }
+
+    const mapped = (data ?? [])
+      .map(mapLearnCourseRowToRecord)
+      .filter((item): item is LearnCourseRecord => item !== null);
+    return {ok: true, data: mapped};
+  } catch (err) {
+    return {ok: false, error: translateAdminDbError(err)};
+  }
+}
+
+export async function saveLearnCourseToCloud(
+  client: SupabaseClient<Database>,
+  course: LearnCourseRecord,
+  userId: string
+): Promise<AdminServiceResult<LearnCourseRecord> & {missingTable?: boolean}> {
+  const id = (course.id ?? '').trim();
+  if (!/^[a-zA-Z0-9_-]{3,80}$/.test(id)) {
+    return {ok: false, error: 'Некорректный идентификатор курса.'};
+  }
+
+  const title = (course.title ?? '')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, 160);
+  if (title.length < 2) {
+    return {ok: false, error: 'Название курса должно содержать не менее 2 символов.'};
+  }
+
+  const description = (course.description ?? '').trim().slice(0, 1000);
+  const category: LearnCategoryId = VALID_LEARN_CATEGORIES.has(course.category)
+    ? course.category
+    : 'tactics';
+  const levelLabel = (course.levelLabel ?? '').trim().slice(0, 80);
+
+  if (!isValidLearnCourseRecord({...course, id, title, description, category, levelLabel})) {
+    return {ok: false, error: 'Структура курса или уроков не прошла проверку.'};
+  }
+
+  const lessonsJson = course.lessons as unknown as Json;
+  const lessonsText = JSON.stringify(lessonsJson);
+  const lessonsBytes =
+    typeof TextEncoder !== 'undefined'
+      ? new TextEncoder().encode(lessonsText).length
+      : lessonsText.length * 3;
+  if (lessonsBytes > 524288) {
+    return {ok: false, error: 'Курс превышает допустимый размер (512 КБ) для сохранения в облаке.'};
+  }
+
+  const createdByUuid = isValidUuid(course.createdBy)
+    ? course.createdBy.trim()
+    : isValidUuid(userId)
+      ? userId.trim()
+      : null;
+
+  try {
+    const {data, error} = await client
+      .from('learn_courses')
+      .upsert(
+        {
+          id,
+          title,
+          description,
+          category,
+          level_label: levelLabel,
+          is_published: Boolean(course.isPublished),
+          lessons: lessonsJson,
+          created_by: createdByUuid,
+          updated_at: new Date().toISOString(),
+        },
+        {onConflict: 'id'}
+      )
+      .select('*')
+      .single();
+
+    if (error) {
+      return {
+        ok: false,
+        error: translateAdminDbError(error),
+        missingTable: isMissingLearnCoursesTableError(error),
+      };
+    }
+
+    const mapped = mapLearnCourseRowToRecord(data);
+    if (!mapped) {
+      return {ok: false, error: 'Не удалось прочитать сохранённый курс.'};
+    }
+    return {ok: true, data: mapped};
+  } catch (err) {
+    return {ok: false, error: translateAdminDbError(err)};
+  }
+}
+
+export async function deleteLearnCourseFromCloud(
+  client: SupabaseClient<Database>,
+  courseId: string
+): Promise<AdminServiceResult<null> & {missingTable?: boolean}> {
+  try {
+    const {error} = await client
+      .from('learn_courses')
+      .delete()
+      .eq('id', courseId);
+    if (error) {
+      return {
+        ok: false,
+        error: translateAdminDbError(error),
+        missingTable: isMissingLearnCoursesTableError(error),
+      };
+    }
+    return {ok: true, data: null};
   } catch (err) {
     return {ok: false, error: translateAdminDbError(err)};
   }

@@ -44,14 +44,18 @@ import {
   getTournamentsStorageKey,
   loadLearnCourses,
   loadLocalCustomPuzzles,
+  loadSyncedLearnCourseIds,
   loadTournaments,
+  markLearnCoursesSynced,
   parseAlternativeMovesInput,
   parsePgnTimeline,
   sanitizeSourcePgnForStorage,
+  saveLearnCourses,
   saveTournaments,
   splitPgnGames,
   startTournament,
   suggestPuzzleCategoryFromMoves,
+  unmarkLearnCourseSynced,
   upsertLocalCustomPuzzle,
   validateFenString,
 } from '../chess';
@@ -66,10 +70,13 @@ import type {AiPuzzleDraft} from '../lib/crmAiClient';
 import {
   createSharedTournament,
   deleteCustomPuzzleFromCloud,
+  deleteLearnCourseFromCloud,
   deleteSharedTournament,
   fetchAdminCustomPuzzles,
+  fetchAdminLearnCourses,
   fetchSharedTournaments,
   saveCustomPuzzleToCloud,
+  saveLearnCourseToCloud,
   updateSharedTournament,
 } from '../lib/supabase/adminService';
 import {supabase} from '../lib/supabase/client';
@@ -156,13 +163,84 @@ export const AdminCrmPage: React.FC = () => {
   const [learnCourses, setLearnCourses] = useState<LearnCourseRecord[]>(() =>
     loadLearnCourses()
   );
+  const [isSyncingCourses, setIsSyncingCourses] = useState(false);
+  const [coursesCloudMissingTable, setCoursesCloudMissingTable] = useState(false);
 
   const localScopeKey = useMemo(() => {
     if (authStatus === 'authenticated' && user) return `user:${user.id}`;
     return 'guest';
   }, [authStatus, user]);
 
-  // Load custom puzzles & tournaments
+  const syncCoursesWithCloud = useCallback(
+    async (options?: {showSuccessNotice?: boolean; includeAllLocalOnManual?: boolean}) => {
+      if (!isSupabaseConfigured || !supabase || !user) return;
+      setIsSyncingCourses(true);
+      try {
+        const cRes = await fetchAdminLearnCourses(supabase);
+        const localCourses = loadLearnCourses();
+
+        if (!cRes.ok) {
+          setLearnCourses(localCourses);
+          if (cRes.missingTable) {
+            setCoursesCloudMissingTable(true);
+          } else {
+            setErrorBanner(cRes.error);
+          }
+          return;
+        }
+
+        setCoursesCloudMissingTable(false);
+        const cloudCourses = cRes.data;
+        const cloudIds = new Set(cloudCourses.map((c) => c.id));
+        const syncedIds = loadSyncedLearnCourseIds();
+        markLearnCoursesSynced(cloudCourses.map((c) => c.id));
+
+        const unsyncedLocal = localCourses.filter((c) =>
+          options?.includeAllLocalOnManual
+            ? !cloudIds.has(c.id)
+            : !cloudIds.has(c.id) && !syncedIds.has(c.id)
+        );
+
+        const uploaded: LearnCourseRecord[] = [];
+        const failedLocal: LearnCourseRecord[] = [];
+        let uploadError: string | null = null;
+
+        for (const lc of unsyncedLocal) {
+          const upRes = await saveLearnCourseToCloud(supabase, lc, user.id);
+          if (upRes.ok) {
+            uploaded.push(upRes.data);
+            markLearnCoursesSynced([upRes.data.id]);
+          } else {
+            failedLocal.push(lc);
+            uploadError = upRes.error;
+          }
+        }
+
+        const mergedById = new Map<string, LearnCourseRecord>();
+        for (const c of [...uploaded, ...cloudCourses, ...failedLocal]) {
+          if (!mergedById.has(c.id)) {
+            mergedById.set(c.id, c);
+          }
+        }
+        const merged = Array.from(mergedById.values());
+        saveLearnCourses(merged);
+        setLearnCourses(merged);
+
+        if (uploadError) {
+          setErrorBanner(uploadError);
+        } else if (uploaded.length > 0) {
+          setNotice(`Локальные курсы синхронизированы в облако (${uploaded.length}).`);
+        } else if (options?.showSuccessNotice) {
+          setNotice(`Курсы синхронизированы с облаком (${merged.length}).`);
+        }
+      } finally {
+        setIsSyncingCourses(false);
+      }
+    },
+    [isSupabaseConfigured, user]
+  );
+
+  // Load custom puzzles, courses & tournaments
   const loadAllData = useCallback(async () => {
     if (!isAdmin) return;
 
@@ -172,6 +250,7 @@ export const AdminCrmPage: React.FC = () => {
       const [pRes, tRes] = await Promise.all([
         fetchAdminCustomPuzzles(supabase),
         fetchSharedTournaments(supabase),
+        syncCoursesWithCloud(),
       ]);
       setLoadingPuzzles(false);
       setLoadingTournaments(false);
@@ -191,11 +270,95 @@ export const AdminCrmPage: React.FC = () => {
 
     setCustomPuzzles(loadLocalCustomPuzzles());
     setTournaments(loadTournaments(undefined, localScopeKey));
-  }, [isAdmin, isSupabaseConfigured, localScopeKey]);
+    setLearnCourses(loadLearnCourses());
+  }, [isAdmin, isSupabaseConfigured, localScopeKey, syncCoursesWithCloud]);
 
   useEffect(() => {
     void loadAllData();
   }, [loadAllData]);
+
+  const handlePersistLearnCourseToCloud = useCallback(
+    async (course: LearnCourseRecord): Promise<boolean> => {
+      if (!isSupabaseConfigured || !supabase || !user) return true;
+      const res = await saveLearnCourseToCloud(supabase, course, user.id);
+      if (!res.ok) {
+        if (res.missingTable) {
+          setCoursesCloudMissingTable(true);
+        }
+        setErrorBanner(res.error);
+        return false;
+      }
+      setCoursesCloudMissingTable(false);
+      markLearnCoursesSynced([res.data.id]);
+      setLearnCourses((prev) => {
+        const exists = prev.some((item) => item.id === res.data.id);
+        const next = exists
+          ? prev.map((item) => (item.id === res.data.id ? res.data : item))
+          : [res.data, ...prev];
+        saveLearnCourses(next);
+        return next;
+      });
+      return true;
+    },
+    [isSupabaseConfigured, user]
+  );
+
+  const handleDeleteLearnCourseFromCloud = useCallback(
+    async (courseId: string): Promise<boolean> => {
+      unmarkLearnCourseSynced(courseId);
+      if (!isSupabaseConfigured || !supabase) return true;
+      const res = await deleteLearnCourseFromCloud(supabase, courseId);
+      if (!res.ok) {
+        if (res.missingTable) {
+          setCoursesCloudMissingTable(true);
+        }
+        setErrorBanner(res.error);
+        return false;
+      }
+      return true;
+    },
+    [isSupabaseConfigured]
+  );
+
+  const handleImportLearnCourses = useCallback(
+    async (imported: LearnCourseRecord[]) => {
+      const current = loadLearnCourses();
+      const map = new Map<string, LearnCourseRecord>(current.map((c) => [c.id, c]));
+      for (const item of imported) {
+        map.set(item.id, item);
+      }
+      const mergedLocal = saveLearnCourses(Array.from(map.values()));
+      setLearnCourses(mergedLocal);
+
+      if (isSupabaseConfigured && supabase && user) {
+        setIsSyncingCourses(true);
+        let syncedCount = 0;
+        let lastErr: string | null = null;
+        for (const item of imported) {
+          const res = await saveLearnCourseToCloud(supabase, item, user.id);
+          if (res.ok) {
+            syncedCount += 1;
+            markLearnCoursesSynced([res.data.id]);
+          } else {
+            lastErr = res.error;
+            if (res.missingTable) {
+              setCoursesCloudMissingTable(true);
+            }
+          }
+        }
+        setIsSyncingCourses(false);
+        if (lastErr) {
+          setErrorBanner(lastErr);
+          return;
+        }
+        setNotice(`Импортировано и сохранено в облаке курсов: ${syncedCount}.`);
+        return;
+      }
+
+      setNotice(`Импортировано курсов: ${imported.length}.`);
+    },
+    [isSupabaseConfigured, user]
+  );
 
   // Recompute active board FEN & lastMove in solution recording mode
   const recordedBoardState = useMemo(() => {
@@ -1423,7 +1586,16 @@ export const AdminCrmPage: React.FC = () => {
         <LearnCoursesCrmTab
           courses={learnCourses}
           creatorId={user?.id ?? 'admin'}
+          isCloudEnabled={isSupabaseConfigured && Boolean(supabase && user)}
+          isSyncingCourses={isSyncingCourses}
+          coursesCloudMissingTable={coursesCloudMissingTable}
           onCoursesChange={setLearnCourses}
+          onPersistCourseToCloud={handlePersistLearnCourseToCloud}
+          onDeleteCourseFromCloud={handleDeleteLearnCourseFromCloud}
+          onSyncLocalCoursesNow={() =>
+            syncCoursesWithCloud({showSuccessNotice: true, includeAllLocalOnManual: true})
+          }
+          onImportCourses={handleImportLearnCourses}
           onNotice={setNotice}
           onError={setErrorBanner}
         />

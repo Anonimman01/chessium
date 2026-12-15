@@ -41,6 +41,19 @@ export const SidebarCustomIcon: React.FC<SidebarIconProps> = ({
         </svg>
       );
 
+    case 'learn':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+          <path d="M12 4L2.5 8.8 12 13.6l9.5-4.8L12 4Z" fill="#5bb34f" />
+          <path
+            d="M6.2 11.4v4.4c0 1.8 2.6 3.4 5.8 3.4s5.8-1.6 5.8-3.4v-4.4L12 14.3l-5.8-2.9Z"
+            fill="#46963c"
+          />
+          <path d="M20 9.6v5.2" stroke="#e3b94f" strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="20" cy="15.8" r="1.2" fill="#e3b94f" />
+        </svg>
+      );
+
     case 'puzzles':
       return (
         <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">

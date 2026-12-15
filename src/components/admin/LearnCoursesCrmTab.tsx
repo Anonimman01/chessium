@@ -1,12 +1,16 @@
 import React, {useCallback, useMemo, useRef, useState} from 'react';
 import {Chess} from 'chess.js';
 import {
+  AlertCircle,
   ArrowDown,
   ArrowUp,
   BookOpen,
+  CloudUpload,
+  Download,
   Edit3,
   Eye,
   EyeOff,
+  FileUp,
   FlipVertical2,
   GraduationCap,
   Plus,
@@ -26,6 +30,7 @@ import {
   getLearnCategoryLabel,
   moveLessonInCourse,
   parseAlternativeMovesInput,
+  parseImportedLearnCoursesJson,
   toggleLearnCoursePublished,
   upsertLearnCourse,
   upsertLessonInCourse,
@@ -61,7 +66,14 @@ function createEmptyStepDraft(initialFen: string = STANDARD_FEN): EditableStepDr
 interface LearnCoursesCrmTabProps {
   courses: LearnCourseRecord[];
   creatorId?: string | null;
+  isCloudEnabled?: boolean;
+  isSyncingCourses?: boolean;
+  coursesCloudMissingTable?: boolean;
   onCoursesChange: (next: LearnCourseRecord[]) => void;
+  onPersistCourseToCloud?: (course: LearnCourseRecord) => Promise<boolean>;
+  onDeleteCourseFromCloud?: (courseId: string) => Promise<boolean>;
+  onSyncLocalCoursesNow?: () => Promise<void>;
+  onImportCourses?: (imported: LearnCourseRecord[]) => Promise<void>;
   onNotice: (message: string | null) => void;
   onError: (message: string | null) => void;
 }
@@ -69,7 +81,14 @@ interface LearnCoursesCrmTabProps {
 export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
   courses,
   creatorId,
+  isCloudEnabled = false,
+  isSyncingCourses = false,
+  coursesCloudMissingTable = false,
   onCoursesChange,
+  onPersistCourseToCloud,
+  onDeleteCourseFromCloud,
+  onSyncLocalCoursesNow,
+  onImportCourses,
   onNotice,
   onError,
 }) => {
@@ -107,7 +126,10 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
   const [fenDraftInput, setFenDraftInput] = useState(STANDARD_FEN);
   const [recordMode, setRecordMode] = useState<'expected' | 'reply'>('expected');
   const [confirmDeleteLessonId, setConfirmDeleteLessonId] = useState<string | null>(null);
+  const [isSavingCourse, setIsSavingCourse] = useState(false);
+  const [isSavingLesson, setIsSavingLesson] = useState(false);
   const lessonBuilderRef = useRef<HTMLDivElement>(null);
+  const importCoursesInputRef = useRef<HTMLInputElement>(null);
 
   const currentStep = steps[activeStepIdx] ?? steps[0];
 
@@ -140,7 +162,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
     setRecordMode('expected');
   }, []);
 
-  const handleSaveCourse = (event: React.FormEvent) => {
+  const handleSaveCourse = async (event: React.FormEvent) => {
     event.preventDefault();
     onError(null);
     onNotice(null);
@@ -162,10 +184,18 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
 
     onCoursesChange(res.courses);
     setSelectedCourseId(res.course.id);
+
+    if (onPersistCourseToCloud) {
+      setIsSavingCourse(true);
+      const ok = await onPersistCourseToCloud(res.course);
+      setIsSavingCourse(false);
+      if (!ok) return;
+    }
+
     onNotice(
       editingCourseId
-        ? `Курс «${res.course.title}» обновлён.`
-        : `Курс «${res.course.title}» создан. Теперь добавьте уроки внутрь курса.`
+        ? `Курс «${res.course.title}» обновлён${isCloudEnabled ? ' и синхронизирован в облако' : ''}.`
+        : `Курс «${res.course.title}» создан${isCloudEnabled ? ' и сохранён в облаке' : ''}. Теперь добавьте уроки внутрь курса.`
     );
     resetCourseForm();
   };
@@ -182,10 +212,15 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
     setSelectedCourseId(course.id);
   };
 
-  const handleTogglePublishCourse = (course: LearnCourseRecord) => {
+  const handleTogglePublishCourse = async (course: LearnCourseRecord) => {
     onError(null);
     const updated = toggleLearnCoursePublished(course.id);
     onCoursesChange(updated);
+    const target = updated.find((c) => c.id === course.id);
+    if (target && onPersistCourseToCloud) {
+      const ok = await onPersistCourseToCloud(target);
+      if (!ok) return;
+    }
     onNotice(
       course.isPublished
         ? `Курс «${course.title}» скрыт в черновики.`
@@ -193,7 +228,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
     );
   };
 
-  const handleDeleteCourse = (courseId: string) => {
+  const handleDeleteCourse = async (courseId: string) => {
     onError(null);
     setConfirmDeleteCourseId(null);
     const updated = deleteLearnCourse(courseId);
@@ -204,6 +239,10 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
     }
     if (editingCourseId === courseId) {
       resetCourseForm();
+    }
+    if (onDeleteCourseFromCloud) {
+      const ok = await onDeleteCourseFromCloud(courseId);
+      if (!ok) return;
     }
     onNotice('Курс удалён.');
   };
@@ -399,7 +438,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
     setRecordMode('expected');
   };
 
-  const handleSaveLesson = (event: React.FormEvent) => {
+  const handleSaveLesson = async (event: React.FormEvent) => {
     event.preventDefault();
     onError(null);
     onNotice(null);
@@ -433,6 +472,14 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
     }
 
     onCoursesChange(res.courses);
+
+    if (onPersistCourseToCloud) {
+      setIsSavingLesson(true);
+      const ok = await onPersistCourseToCloud(res.course);
+      setIsSavingLesson(false);
+      if (!ok) return;
+    }
+
     onNotice(
       editingLessonId
         ? `Урок «${res.lesson.title}» обновлён в курсе «${selectedCourse.title}».`
@@ -459,7 +506,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
     setRecordMode('expected');
   };
 
-  const handleDeleteLesson = (lessonId: string) => {
+  const handleDeleteLesson = async (lessonId: string) => {
     if (!selectedCourse) return;
     onError(null);
     setConfirmDeleteLessonId(null);
@@ -468,13 +515,22 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
     if (editingLessonId === lessonId) {
       resetLessonForm();
     }
+    const target = updated.find((c) => c.id === selectedCourse.id);
+    if (target && onPersistCourseToCloud) {
+      const ok = await onPersistCourseToCloud(target);
+      if (!ok) return;
+    }
     onNotice('Урок удалён из курса.');
   };
 
-  const handleMoveLesson = (lessonId: string, direction: 'up' | 'down') => {
+  const handleMoveLesson = async (lessonId: string, direction: 'up' | 'down') => {
     if (!selectedCourse) return;
     const updated = moveLessonInCourse(selectedCourse.id, lessonId, direction);
     onCoursesChange(updated);
+    const target = updated.find((c) => c.id === selectedCourse.id);
+    if (target && onPersistCourseToCloud) {
+      await onPersistCourseToCloud(target);
+    }
   };
 
   const handleLoadAiLessonToBuilder = useCallback(
@@ -523,9 +579,12 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
       }
       onCoursesChange(courseRes.courses);
       setSelectedCourseId(courseRes.course.id);
+      if (onPersistCourseToCloud) {
+        void onPersistCourseToCloud(courseRes.course);
+      }
       return {course: courseRes.course, courses: courseRes.courses};
     },
-    [courses, creatorId, onCoursesChange, onError, selectedCourse]
+    [courses, creatorId, onCoursesChange, onError, onPersistCourseToCloud, selectedCourse]
   );
 
   const handleEnsureCourseAndLoadLesson = useCallback(
@@ -538,7 +597,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
   );
 
   const handleAddAiLessonDirectly = useCallback(
-    (draft: AiLessonDraft): boolean => {
+    async (draft: AiLessonDraft): Promise<boolean> => {
       onError(null);
       const ensured = ensureCourseExistsForLesson(draft);
       if (!ensured) {
@@ -564,14 +623,18 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
         return false;
       }
       onCoursesChange(res.courses);
+      if (onPersistCourseToCloud) {
+        const ok = await onPersistCourseToCloud(res.course);
+        if (!ok) return false;
+      }
       onNotice(`Урок «${res.lesson.title}» добавлен в курс «${ensured.course.title}».`);
       return true;
     },
-    [ensureCourseExistsForLesson, onCoursesChange, onError, onNotice]
+    [ensureCourseExistsForLesson, onCoursesChange, onError, onNotice, onPersistCourseToCloud]
   );
 
   const handleCreateAiCourseDirectly = useCallback(
-    (draft: AiCourseDraft): boolean => {
+    async (draft: AiCourseDraft): Promise<boolean> => {
       onError(null);
       const courseRes = upsertLearnCourse({
         title: draft.title,
@@ -587,6 +650,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
       }
 
       let latestCourses = courseRes.courses;
+      let latestCourse = courseRes.course;
       let addedCount = 0;
       for (const lesson of draft.lessons) {
         const lessonRes = upsertLessonInCourse(courseRes.course.id, {
@@ -606,6 +670,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
         });
         if (lessonRes.ok) {
           latestCourses = lessonRes.courses;
+          latestCourse = lessonRes.course;
           addedCount += 1;
         }
       }
@@ -613,13 +678,59 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
       onCoursesChange(latestCourses);
       setSelectedCourseId(courseRes.course.id);
       resetLessonForm();
+
+      if (onPersistCourseToCloud) {
+        const ok = await onPersistCourseToCloud(latestCourse);
+        if (!ok) return false;
+      }
+
       onNotice(
         `Курс «${courseRes.course.title}» создан и наполнен (${addedCount} уроков).`
       );
       return true;
     },
-    [creatorId, onCoursesChange, onError, onNotice, resetLessonForm]
+    [creatorId, onCoursesChange, onError, onNotice, onPersistCourseToCloud, resetLessonForm]
   );
+
+  const handleExportCoursesJson = () => {
+    if (courses.length === 0) return;
+    try {
+      const json = JSON.stringify(courses, null, 2);
+      const blob = new Blob([json], {type: 'application/json;charset=utf-8'});
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `chessium-courses-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      onNotice(`Экспортировано курсов: ${courses.length}.`);
+    } catch {
+      onError('Не удалось экспортировать курсы в JSON.');
+    }
+  };
+
+  const handleImportCoursesFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    onError(null);
+    onNotice(null);
+    try {
+      const raw = await file.text();
+      const parsed = parseImportedLearnCoursesJson(raw);
+      if (!parsed.ok) {
+        onError(parsed.error);
+        return;
+      }
+      if (onImportCourses) {
+        await onImportCourses(parsed.courses);
+      }
+    } catch {
+      onError('Не удалось прочитать выбранный JSON-файл.');
+    }
+  };
 
   const handleApplyAiLessonAutofill = useCallback(
     (data: {
@@ -665,10 +776,39 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
         onError={onError}
       />
 
+      {coursesCloudMissingTable && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-start justify-between gap-3 rounded-subcard bg-warning/10 border border-warning/35 px-3.5 py-2.5 text-[12.5px] text-warning"
+        >
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
+            <span>
+              Чтобы курсы с телефона автоматически появлялись на компьютере, выполните SQL-миграцию{' '}
+              <code className="font-mono text-[11.5px] bg-black/25 px-1 py-0.5 rounded">
+                supabase/migrations/202612150001_learn_courses.sql
+              </code>{' '}
+              в Supabase SQL Editor и нажмите «Синхронизировать». Пока курсы сохраняются только в этом браузере.
+            </span>
+          </div>
+          {onSyncLocalCoursesNow && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={isSyncingCourses}
+              onClick={() => void onSyncLocalCoursesNow()}
+            >
+              Проверить снова
+            </Button>
+          )}
+        </div>
+      )}
+
       {/* Row 1: Create Course Form + Courses Catalog */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <Card padding="md" className="xl:col-span-5">
-          <form onSubmit={handleSaveCourse} className="space-y-3.5">
+          <form onSubmit={(e) => void handleSaveCourse(e)} className="space-y-3.5">
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-border-subtle">
               <h2 className="text-[15px] font-semibold text-text-primary">
                 {editingCourseId ? 'Редактирование курса' : 'Новый учебный курс'}
@@ -749,6 +889,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                 type="submit"
                 variant="primary"
                 size="md"
+                loading={isSavingCourse}
                 leftIcon={<Plus className="w-4 h-4" strokeWidth={2} aria-hidden="true" />}
               >
                 {editingCourseId ? 'Сохранить курс' : 'Добавить курс'}
@@ -764,8 +905,52 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                 Курсы в обучении ({courses.length})
               </h2>
               <p className="text-[12px] text-text-muted">
-                Выберите курс, чтобы добавлять и редактировать уроки внутри него.
+                {isCloudEnabled && !coursesCloudMissingTable
+                  ? 'Синхронизируются через облако и видны на всех устройствах.'
+                  : 'Выберите курс, чтобы добавлять и редактировать уроки внутри него.'}
               </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                ref={importCoursesInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(e) => void handleImportCoursesFile(e)}
+              />
+              {isCloudEnabled && onSyncLocalCoursesNow && (
+                <Button
+                  type="button"
+                  variant="subtle"
+                  size="sm"
+                  loading={isSyncingCourses}
+                  leftIcon={<CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />}
+                  onClick={() => void onSyncLocalCoursesNow()}
+                >
+                  Синхронизировать
+                </Button>
+              )}
+              {courses.length > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  leftIcon={<Download className="w-3.5 h-3.5" aria-hidden="true" />}
+                  onClick={handleExportCoursesJson}
+                >
+                  Экспорт
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                leftIcon={<FileUp className="w-3.5 h-3.5" aria-hidden="true" />}
+                onClick={() => importCoursesInputRef.current?.click()}
+              >
+                Импорт
+              </Button>
             </div>
           </div>
 
@@ -856,7 +1041,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                         variant="ghost"
                         size="sm"
                         title={course.isPublished ? 'Скрыть в черновики' : 'Опубликовать'}
-                        onClick={() => handleTogglePublishCourse(course)}
+                        onClick={() => void handleTogglePublishCourse(course)}
                       >
                         {course.isPublished ? (
                           <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
@@ -869,7 +1054,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                           <Button
                             variant="danger"
                             size="sm"
-                            onClick={() => handleDeleteCourse(course.id)}
+                            onClick={() => void handleDeleteCourse(course.id)}
                           >
                             Удалить
                           </Button>
@@ -1029,7 +1214,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
               </div>
 
               {/* Right: Lesson & Steps Form */}
-              <form onSubmit={handleSaveLesson} className="xl:col-span-7 space-y-4">
+              <form onSubmit={(e) => void handleSaveLesson(e)} className="xl:col-span-7 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Input
                     id="crm-lesson-title"
@@ -1191,7 +1376,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border-subtle">
-                  <Button type="submit" variant="primary" size="md">
+                  <Button type="submit" variant="primary" size="md" loading={isSavingLesson}>
                     {editingLessonId ? 'Обновить урок' : 'Сохранить урок в курс'}
                   </Button>
                 </div>
@@ -1256,7 +1441,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                               size="sm"
                               title="Поднять выше"
                               disabled={idx === 0}
-                              onClick={() => handleMoveLesson(lesson.id, 'up')}
+                              onClick={() => void handleMoveLesson(lesson.id, 'up')}
                             >
                               <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
                             </Button>
@@ -1265,7 +1450,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                               size="sm"
                               title="Опустить ниже"
                               disabled={idx === selectedCourse.lessons.length - 1}
-                              onClick={() => handleMoveLesson(lesson.id, 'down')}
+                              onClick={() => void handleMoveLesson(lesson.id, 'down')}
                             >
                               <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
                             </Button>
@@ -1282,7 +1467,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                                 <Button
                                   variant="danger"
                                   size="sm"
-                                  onClick={() => handleDeleteLesson(lesson.id)}
+                                  onClick={() => void handleDeleteLesson(lesson.id)}
                                 >
                                   Удалить
                                 </Button>

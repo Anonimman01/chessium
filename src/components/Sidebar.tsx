@@ -27,6 +27,7 @@ interface SidebarProps {
 const TOP_NAV_ITEMS: NavItemConfig[] = [
   {id: 'home', path: '/', label: 'Главная', icon: 'home', exact: true},
   {id: 'play', path: '/play', label: 'Играть', icon: 'play'},
+  {id: 'learn', path: '/learn', label: 'Обучение', icon: 'learn'},
   {id: 'puzzles', path: '/puzzles', label: 'Задачи', icon: 'puzzles'},
   {id: 'tournaments', path: '/tournaments', label: 'Турниры', icon: 'tournaments'},
   {id: 'analysis', path: '/analysis', label: 'Анализ', icon: 'analysis'},

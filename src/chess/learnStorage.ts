@@ -14,6 +14,7 @@ import {
 
 export const LEARN_PROGRESS_KEY = 'chessium.learn_progress.v1';
 export const LEARN_COURSES_STORAGE_KEY = 'chessium.learn_courses.v1';
+export const LEARN_COURSES_SYNCED_IDS_KEY = 'chessium.learn_courses.synced_ids.v1';
 export const LEARN_COURSES_UPDATED_EVENT = 'chessium:learn-courses-updated';
 
 const VALID_CATEGORIES: ReadonlySet<LearnCategoryId> = new Set([
@@ -323,7 +324,7 @@ function isValidLessonShape(lesson: unknown): lesson is LearnLesson {
   );
 }
 
-function isValidCourseRecord(course: unknown): course is LearnCourseRecord {
+export function isValidLearnCourseRecord(course: unknown): course is LearnCourseRecord {
   if (!course || typeof course !== 'object' || Array.isArray(course)) return false;
   const c = course as Record<string, unknown>;
   return (
@@ -352,7 +353,7 @@ export function loadLearnCourses(
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .filter(isValidCourseRecord)
+      .filter(isValidLearnCourseRecord)
       .map((c) => ({
         ...c,
         levelLabel: typeof c.levelLabel === 'string' ? c.levelLabel : '',
@@ -366,7 +367,7 @@ export function saveLearnCourses(
   courses: LearnCourseRecord[],
   storage: StorageLike | null = getDefaultStorage()
 ): LearnCourseRecord[] {
-  const valid = courses.filter(isValidCourseRecord);
+  const valid = courses.filter(isValidLearnCourseRecord);
   if (storage) {
     try {
       storage.setItem(LEARN_COURSES_STORAGE_KEY, JSON.stringify(valid));
@@ -376,6 +377,89 @@ export function saveLearnCourses(
     }
   }
   return valid;
+}
+
+export function loadSyncedLearnCourseIds(
+  storage: StorageLike | null = getDefaultStorage()
+): Set<string> {
+  if (!storage) return new Set();
+  try {
+    const raw = storage.getItem(LEARN_COURSES_SYNCED_IDS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(
+      parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+export function saveSyncedLearnCourseIds(
+  ids: Iterable<string>,
+  storage: StorageLike | null = getDefaultStorage()
+): void {
+  if (!storage) return;
+  try {
+    const unique = Array.from(
+      new Set(Array.from(ids).map((id) => id.trim()).filter(Boolean))
+    );
+    storage.setItem(LEARN_COURSES_SYNCED_IDS_KEY, JSON.stringify(unique));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function markLearnCoursesSynced(
+  courseIds: Iterable<string>,
+  storage: StorageLike | null = getDefaultStorage()
+): void {
+  const current = loadSyncedLearnCourseIds(storage);
+  for (const id of courseIds) {
+    if (typeof id === 'string' && id.trim()) {
+      current.add(id.trim());
+    }
+  }
+  saveSyncedLearnCourseIds(current, storage);
+}
+
+export function unmarkLearnCourseSynced(
+  courseId: string,
+  storage: StorageLike | null = getDefaultStorage()
+): void {
+  const current = loadSyncedLearnCourseIds(storage);
+  if (current.delete(courseId)) {
+    saveSyncedLearnCourseIds(current, storage);
+  }
+}
+
+export function parseImportedLearnCoursesJson(
+  rawText: string
+): {ok: true; courses: LearnCourseRecord[]} | {ok: false; error: string} {
+  try {
+    const parsed: unknown = JSON.parse(rawText);
+    const items = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object'
+        ? [parsed]
+        : null;
+    if (!items) {
+      return {ok: false, error: 'Файл должен содержать JSON-объект курса или массив курсов.'};
+    }
+    const valid = items
+      .filter(isValidLearnCourseRecord)
+      .map((c) => ({
+        ...c,
+        levelLabel: typeof c.levelLabel === 'string' ? c.levelLabel : '',
+      }));
+    if (valid.length === 0) {
+      return {ok: false, error: 'Не найдено корректных курсов в выбранном JSON-файле.'};
+    }
+    return {ok: true, courses: valid};
+  } catch {
+    return {ok: false, error: 'Некорректный формат JSON-файла.'};
+  }
 }
 
 export function upsertLearnCourse(

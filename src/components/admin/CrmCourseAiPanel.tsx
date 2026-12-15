@@ -72,8 +72,8 @@ interface CrmCourseAiPanelProps {
   currentLessonSteps: EditableStepForAutofill[];
   onLoadLessonDraftToBuilder: (draft: AiLessonDraft) => void;
   onEnsureCourseAndLoadLesson: (draft: AiLessonDraft) => void;
-  onAddLessonDirectly: (draft: AiLessonDraft) => boolean;
-  onCreateFullCourseDirectly: (draft: AiCourseDraft) => boolean;
+  onAddLessonDirectly: (draft: AiLessonDraft) => boolean | Promise<boolean>;
+  onCreateFullCourseDirectly: (draft: AiCourseDraft) => boolean | Promise<boolean>;
   onApplyLessonAutofill: (data: {
     title: string;
     summary: string;
@@ -550,16 +550,19 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
                     size="sm"
                     leftIcon={<BookPlus className="w-3.5 h-3.5" aria-hidden="true" />}
                     onClick={() => {
-                      let countAdded = 0;
-                      generatedLessons.forEach((l, idx) => {
-                        if (!addedLessonIndices.includes(idx) && onAddLessonDirectly(l)) {
-                          countAdded += 1;
-                          setAddedLessonIndices((prev) => [...prev, idx]);
+                      void (async () => {
+                        let countAdded = 0;
+                        for (let idx = 0; idx < generatedLessons.length; idx += 1) {
+                          const l = generatedLessons[idx];
+                          if (!addedLessonIndices.includes(idx) && (await onAddLessonDirectly(l))) {
+                            countAdded += 1;
+                            setAddedLessonIndices((prev) => [...prev, idx]);
+                          }
                         }
-                      });
-                      if (countAdded > 0) {
-                        onNotice(`В курс добавлено уроков: ${countAdded}.`);
-                      }
+                        if (countAdded > 0) {
+                          onNotice(`В курс добавлено уроков: ${countAdded}.`);
+                        }
+                      })();
                     }}
                   >
                     Добавить все в курс
@@ -635,9 +638,11 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
                             )
                           }
                           onClick={() => {
-                            if (onAddLessonDirectly(lesson)) {
-                              setAddedLessonIndices((prev) => [...prev, idx]);
-                            }
+                            void (async () => {
+                              if (await onAddLessonDirectly(lesson)) {
+                                setAddedLessonIndices((prev) => [...prev, idx]);
+                              }
+                            })();
                           }}
                         >
                           {isAdded ? 'Добавлен' : 'Добавить в курс'}
@@ -684,9 +689,11 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
                     )
                   }
                   onClick={() => {
-                    if (onCreateFullCourseDirectly(generatedCourse)) {
-                      setCourseCreated(true);
-                    }
+                    void (async () => {
+                      if (await onCreateFullCourseDirectly(generatedCourse)) {
+                        setCourseCreated(true);
+                      }
+                    })();
                   }}
                 >
                   {courseCreated

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 import type {SupabaseClient} from '@supabase/supabase-js';
-import type {CustomPuzzleRecord} from '../../chess';
+import type {CustomPuzzleRecord, LearnCourseRecord} from '../../chess';
 import {
+  isMissingLearnCoursesTableError,
   saveCustomPuzzleToCloud,
+  saveLearnCourseToCloud,
   translateAdminDbError,
 } from './adminService';
 import type {Database} from './database.types';
@@ -29,6 +31,40 @@ function createCustomPuzzleClientStub(options: {
                     data: {
                       ...payload,
                       created_at: '2026-12-13T00:00:00.000Z',
+                    },
+                    error: null,
+                  };
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+  } as unknown as SupabaseClient<Database>;
+}
+
+function createLearnCourseClientStub(options: {
+  onUpsert?: (payload: Record<string, unknown>) => void;
+  error?: {code?: string; message?: string; details?: string} | null;
+}) {
+  return {
+    from(table: string) {
+      assert.equal(table, 'learn_courses');
+      return {
+        upsert(payload: Record<string, unknown>) {
+          options.onUpsert?.(payload);
+          return {
+            select() {
+              return {
+                async single() {
+                  if (options.error) {
+                    return {data: null, error: options.error};
+                  }
+                  return {
+                    data: {
+                      ...payload,
+                      created_at: '2026-12-15T00:00:00.000Z',
                     },
                     error: null,
                   };
@@ -140,5 +176,59 @@ describe('adminService — custom_puzzles sanitization and DB error translation'
       {'0': ['Qd8#']}
     );
     assert.deepEqual(res.data.alternativeMoves, {0: ['Qd8#']});
+  });
+
+  it('saves learn course to cloud and detects missing learn_courses table error', async () => {
+    const captured: Record<string, unknown>[] = [];
+    const client = createLearnCourseClientStub({
+      onUpsert: (payload) => captured.push(payload),
+    });
+
+    const course: LearnCourseRecord = {
+      id: 'course_test123',
+      title: 'Дебют 4 коней',
+      description: 'Основные ходы и идеи',
+      category: 'openings',
+      levelLabel: 'Начальный',
+      isPublished: true,
+      lessons: [
+        {
+          id: 'lesson_1',
+          category: 'openings',
+          title: 'Первые ходы',
+          summary: 'Развитие коней и слонов',
+          orientation: 'w',
+          steps: [
+            {
+              id: 'step_1',
+              fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+              instruction: 'Займите центр пешкой',
+              hintText: 'Сыграйте e4',
+              expectedMoves: ['e4'],
+              opponentReplySan: 'e5',
+              successNote: 'Отлично!',
+            },
+          ],
+        },
+      ],
+      createdBy: 'admin',
+      createdAt: '2026-12-15T00:00:00.000Z',
+      updatedAt: '2026-12-15T00:00:00.000Z',
+    };
+
+    const res = await saveLearnCourseToCloud(client, course, validUserId);
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0].created_by, validUserId);
+    assert.equal(res.data.title, 'Дебют 4 коней');
+    assert.equal(res.data.lessons.length, 1);
+
+    const missingErr = {
+      code: 'PGRST205',
+      message: "Could not find the table 'public.learn_courses' in the schema cache",
+    };
+    assert.equal(isMissingLearnCoursesTableError(missingErr), true);
+    assert.match(translateAdminDbError(missingErr), /202612150001_learn_courses\.sql/);
   });
 });

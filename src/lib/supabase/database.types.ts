@@ -105,6 +105,45 @@ export interface Database {
         };
         Relationships: [];
       };
+      learn_courses: {
+        Row: {
+          id: string;
+          title: string;
+          description: string;
+          category: 'basics' | 'tactics' | 'openings' | 'endgame';
+          level_label: string;
+          is_published: boolean;
+          lessons: Json;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          title: string;
+          description?: string;
+          category?: 'basics' | 'tactics' | 'openings' | 'endgame';
+          level_label?: string;
+          is_published?: boolean;
+          lessons?: Json;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          title?: string;
+          description?: string;
+          category?: 'basics' | 'tactics' | 'openings' | 'endgame';
+          level_label?: string;
+          is_published?: boolean;
+          lessons?: Json;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       tournaments: {
         Row: {
           id: string;
@@ -606,6 +645,8 @@ export type ProfileRow = Database['public']['Tables']['profiles']['Row'];
 export type ProfileUpdate = Database['public']['Tables']['profiles']['Update'];
 export type CustomPuzzleRow = Database['public']['Tables']['custom_puzzles']['Row'];
 export type CustomPuzzleInsert = Database['public']['Tables']['custom_puzzles']['Insert'];
+export type LearnCourseRow = Database['public']['Tables']['learn_courses']['Row'];
+export type LearnCourseInsert = Database['public']['Tables']['learn_courses']['Insert'];
 export type TournamentRow = Database['public']['Tables']['tournaments']['Row'];
 export type TournamentInsert = Database['public']['Tables']['tournaments']['Insert'];
 export type SavedAnalysisRow = Database['public']['Tables']['saved_analyses']['Row'];

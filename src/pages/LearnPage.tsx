@@ -11,6 +11,7 @@ import {Chess} from 'chess.js';
 import {useNavigate} from 'react-router-dom';
 import {
   LEARN_CATEGORIES,
+  LEARN_COURSES_STORAGE_KEY,
   LEARN_COURSES_UPDATED_EVENT,
   LEARN_PROGRESS_KEY,
   LearnCategoryId,
@@ -20,6 +21,7 @@ import {
   getLearnCategoryLabel,
   loadLearnCourses,
   loadLearnProgress,
+  loadSyncedLearnCourseIds,
   markLearnLessonCompleted,
   saveLearnProgress,
 } from '../chess';
@@ -27,6 +29,8 @@ import {ChessBoard, ChessMovePayload} from '../components/chess';
 import {PageHeader} from '../components/layout';
 import {Button, Card, EmptyState, Tabs} from '../components/ui';
 import {useAdminAccess, useChessiumSettings, useUiPreferences} from '../hooks';
+import {fetchPublishedLearnCourses} from '../lib/supabase/adminService';
+import {isSupabaseConfigured, supabase} from '../lib/supabase/client';
 
 type CategoryFilter = 'all' | LearnCategoryId;
 
@@ -37,26 +41,61 @@ export const LearnPage: React.FC = () => {
   const {uiPrefs} = useUiPreferences();
 
   const [courses, setCourses] = useState<LearnCourseRecord[]>(() => loadLearnCourses());
+  const [loadingCourses, setLoadingCourses] = useState<boolean>(
+    () => isSupabaseConfigured && Boolean(supabase)
+  );
   const [progress, setProgress] = useState<LearnProgressState>(() =>
     loadLearnProgress()
   );
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
 
   useEffect(() => {
-    const syncCourses = () => {
-      setCourses(loadLearnCourses());
+    let cancelled = false;
+
+    const refreshCourses = async () => {
+      const localCourses = loadLearnCourses();
+      if (isSupabaseConfigured && supabase) {
+        const res = await fetchPublishedLearnCourses(supabase);
+        if (cancelled) return;
+        setLoadingCourses(false);
+        if (res.ok) {
+          const cloudCourses = res.data;
+          const cloudIds = new Set(cloudCourses.map((c) => c.id));
+          const syncedIds = loadSyncedLearnCourseIds();
+          const unsyncedLocal = localCourses.filter(
+            (c) => c.isPublished && !cloudIds.has(c.id) && !syncedIds.has(c.id)
+          );
+          setCourses([...unsyncedLocal, ...cloudCourses]);
+          return;
+        }
+      }
+      if (!cancelled) {
+        setLoadingCourses(false);
+        setCourses(localCourses);
+      }
+    };
+
+    void refreshCourses();
+
+    const handleCoursesUpdated = () => {
+      void refreshCourses();
     };
     const handleStorage = (event: StorageEvent) => {
       if (event.key === null || event.key === LEARN_PROGRESS_KEY) {
         setProgress(loadLearnProgress());
       }
-      syncCourses();
+      if (event.key === null || event.key === LEARN_COURSES_STORAGE_KEY) {
+        void refreshCourses();
+      }
     };
     window.addEventListener('storage', handleStorage);
-    window.addEventListener(LEARN_COURSES_UPDATED_EVENT, syncCourses);
+    window.addEventListener(LEARN_COURSES_UPDATED_EVENT, handleCoursesUpdated);
+    window.addEventListener('online', handleCoursesUpdated);
     return () => {
+      cancelled = true;
       window.removeEventListener('storage', handleStorage);
-      window.removeEventListener(LEARN_COURSES_UPDATED_EVENT, syncCourses);
+      window.removeEventListener(LEARN_COURSES_UPDATED_EVENT, handleCoursesUpdated);
+      window.removeEventListener('online', handleCoursesUpdated);
     };
   }, []);
 
@@ -338,7 +377,11 @@ export const LearnPage: React.FC = () => {
         }
       />
 
-      {publishedCourses.length === 0 ? (
+      {loadingCourses && publishedCourses.length === 0 ? (
+        <Card padding="lg">
+          <p className="text-[13.5px] text-text-muted">Загрузка курсов обучения...</p>
+        </Card>
+      ) : publishedCourses.length === 0 ? (
         <Card padding="lg">
           <EmptyState
             icon={<GraduationCap className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
