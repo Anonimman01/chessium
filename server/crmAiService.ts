@@ -1,0 +1,1214 @@
+import {GoogleGenAI} from '@google/genai';
+import {Chess} from 'chess.js';
+import type {LearnCategoryId} from '../src/chess/learnTypes';
+import type {PuzzleDifficulty, PuzzleTopicCategory} from '../src/chess/puzzleTypes';
+
+export interface GeneratedPuzzleDraft {
+  title: string;
+  description: string;
+  fen: string;
+  solutionMoves: string[];
+  alternativeMoves?: Record<number, string[]>;
+  category: PuzzleTopicCategory;
+  difficulty: PuzzleDifficulty;
+  rating: number;
+  themes: string[];
+  hintTheme: string;
+  hintPiece: string;
+}
+
+export interface GeneratedLessonStepDraft {
+  fen: string;
+  instruction: string;
+  hintText: string;
+  expectedMoves: string[];
+  opponentReplySan?: string;
+  successNote: string;
+  hintArrows?: Array<{from: string; to: string; color?: string}>;
+}
+
+export interface GeneratedLessonDraft {
+  category: LearnCategoryId;
+  title: string;
+  summary: string;
+  orientation: 'w' | 'b';
+  steps: GeneratedLessonStepDraft[];
+}
+
+export interface GeneratedCourseDraft {
+  title: string;
+  description: string;
+  category: LearnCategoryId;
+  levelLabel: string;
+  lessons: GeneratedLessonDraft[];
+}
+
+const VALID_PUZZLE_CATEGORIES: ReadonlySet<PuzzleTopicCategory> = new Set([
+  'tactics',
+  'mate1',
+  'mate2',
+  'mate3',
+  'fork',
+  'pin',
+  'discovered_attack',
+  'defense',
+  'endgame',
+]);
+
+const VALID_PUZZLE_DIFFICULTIES: ReadonlySet<PuzzleDifficulty> = new Set([
+  'beginner',
+  'easy',
+  'medium',
+  'hard',
+  'expert',
+]);
+
+const VALID_LEARN_CATEGORIES: ReadonlySet<LearnCategoryId> = new Set([
+  'basics',
+  'tactics',
+  'openings',
+  'endgame',
+]);
+
+const PRIMARY_MODEL = 'gemini-4-hydrogen';
+const FALLBACK_MODEL = 'gemini-3.5-flash-lite';
+const RATE_LIMIT_COOLDOWN_MS = 65_000;
+const INVALID_KEY_COOLDOWN_MS = 10 * 60_000;
+const TRANSIENT_COOLDOWN_MS = 10_000;
+
+export interface AiExecutionMeta {
+  slotIndex: number;
+  totalSlots: number;
+  modelUsed: string;
+  failovers: number;
+}
+
+export interface GeminiPoolStatus {
+  configured: boolean;
+  totalSlots: number;
+  availableSlots: number;
+  cooldownSlots: number;
+}
+
+interface KeySlotState {
+  slotIndex: number;
+  apiKey: string;
+  client: GoogleGenAI;
+  cooldownUntil: number;
+  lastReason: string | null;
+}
+
+const slotStateCache = new Map<string, KeySlotState>();
+
+function parseKeyList(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(/[\n,;]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function collectConfiguredApiKeys(): string[] {
+  const collected: string[] = [];
+  const seen = new Set<string>();
+
+  const pushKeys = (raw: string | undefined) => {
+    for (const key of parseKeyList(raw)) {
+      if (!seen.has(key)) {
+        seen.add(key);
+        collected.push(key);
+      }
+    }
+  };
+
+  pushKeys(process.env.GEMINI_API_KEY);
+  pushKeys(process.env.GEMINI_API_KEYS);
+  for (let i = 1; i <= 10; i += 1) {
+    pushKeys(process.env[`GEMINI_API_KEY_${i}`]);
+  }
+
+  return collected;
+}
+
+function getKeySlots(): KeySlotState[] {
+  const keys = collectConfiguredApiKeys();
+  return keys.map((apiKey, idx) => {
+    const existing = slotStateCache.get(apiKey);
+    if (existing) {
+      existing.slotIndex = idx + 1;
+      return existing;
+    }
+    const created: KeySlotState = {
+      slotIndex: idx + 1,
+      apiKey,
+      client: new GoogleGenAI({
+        apiKey,
+        httpOptions: {headers: {'User-Agent': 'aistudio-build'}},
+      }),
+      cooldownUntil: 0,
+      lastReason: null,
+    };
+    slotStateCache.set(apiKey, created);
+    return created;
+  });
+}
+
+export function getGeminiPoolStatus(): GeminiPoolStatus {
+  const slots = getKeySlots();
+  const now = Date.now();
+  const availableSlots = slots.filter((s) => s.cooldownUntil <= now).length;
+  return {
+    configured: slots.length > 0,
+    totalSlots: slots.length,
+    availableSlots,
+    cooldownSlots: slots.length - availableSlots,
+  };
+}
+
+function classifyGeminiError(err: unknown): {
+  kind: 'rate_limit' | 'auth' | 'transient' | 'bad_request' | 'other';
+  message: string;
+} {
+  const raw = err instanceof Error ? err.message : String(err);
+  const lower = raw.toLowerCase();
+
+  if (
+    lower.includes('resource_exhausted') ||
+    lower.includes('429') ||
+    lower.includes('quota') ||
+    lower.includes('rate limit') ||
+    lower.includes('too many requests')
+  ) {
+    return {kind: 'rate_limit', message: raw};
+  }
+  if (
+    lower.includes('api_key_invalid') ||
+    lower.includes('permission_denied') ||
+    lower.includes('403') ||
+    lower.includes('401') ||
+    lower.includes('unauthorized')
+  ) {
+    return {kind: 'auth', message: raw};
+  }
+  if (
+    lower.includes('503') ||
+    lower.includes('500') ||
+    lower.includes('502') ||
+    lower.includes('504') ||
+    lower.includes('timeout') ||
+    lower.includes('econnreset') ||
+    lower.includes('fetch failed') ||
+    lower.includes('unavailable')
+  ) {
+    return {kind: 'transient', message: raw};
+  }
+  if (lower.includes('400') || lower.includes('invalid_argument')) {
+    return {kind: 'bad_request', message: raw};
+  }
+  return {kind: 'other', message: raw};
+}
+
+function mapGeminiError(err: unknown): {statusCode: number; message: string} {
+  if (err && typeof err === 'object' && 'statusCode' in err && typeof err.statusCode === 'number') {
+    return {
+      statusCode: err.statusCode,
+      message: err instanceof Error ? err.message : 'Ошибка ИИ-сервиса.',
+    };
+  }
+  const classified = classifyGeminiError(err);
+
+  if (classified.kind === 'auth') {
+    return {
+      statusCode: 403,
+      message:
+        'Все настроенные API-ключи Gemini отклонены или недействительны. Проверьте ключи в разделе Settings > Secrets.',
+    };
+  }
+  if (classified.kind === 'rate_limit') {
+    return {
+      statusCode: 429,
+      message:
+        'Лимит запросов исчерпан на всех доступных API-ключах Gemini. Повторите попытку через минуту или добавьте дополнительный ключ (GEMINI_API_KEY_2).',
+    };
+  }
+  if (classified.kind === 'bad_request') {
+    return {
+      statusCode: 400,
+      message: `Некорректный запрос к Gemini API: ${classified.message}`,
+    };
+  }
+  return {
+    statusCode: 502,
+    message: `Не удалось получить ответ от Gemini: ${classified.message}`,
+  };
+}
+
+async function callGeminiJsonWithMeta<T>(params: {
+  input: string;
+  systemInstruction: string;
+  schema: Record<string, unknown>;
+  thinkingLevel?: 'low' | 'medium' | 'high';
+}): Promise<{data: T; meta: AiExecutionMeta}> {
+  const slots = getKeySlots();
+  if (slots.length === 0) {
+    const err = new Error(
+      'API-ключ Gemini (GEMINI_API_KEY) не настроен на сервере. Укажите один или несколько ключей в Settings > Secrets.'
+    ) as Error & {statusCode?: number};
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const now = Date.now();
+  const readySlots = slots.filter((s) => s.cooldownUntil <= now);
+  const coolingSlots = slots
+    .filter((s) => s.cooldownUntil > now)
+    .sort((a, b) => a.cooldownUntil - b.cooldownUntil);
+  const orderedSlots = [...readySlots, ...coolingSlots];
+
+  const modelsToTry = [PRIMARY_MODEL, FALLBACK_MODEL] as const;
+  let lastError: unknown = null;
+  let attempts = 0;
+
+  for (const modelName of modelsToTry) {
+    let sawOnlyRateOrTransient = true;
+
+    for (const slot of orderedSlots) {
+      attempts += 1;
+      try {
+        const interaction = await slot.client.interactions.create({
+          model: modelName,
+          input: params.input,
+          system_instruction: params.systemInstruction,
+          ...(modelName === PRIMARY_MODEL
+            ? {
+                generation_config: {
+                  thinking_level: params.thinkingLevel ?? 'medium',
+                },
+              }
+            : {}),
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: params.schema,
+          },
+          store: false,
+        });
+
+        const text = interaction.output_text?.trim();
+        if (!text) {
+          throw new Error('Модель вернула пустой ответ.');
+        }
+
+        // Clear cooldown on successful response
+        slot.cooldownUntil = 0;
+        slot.lastReason = null;
+
+        return {
+          data: JSON.parse(text) as T,
+          meta: {
+            slotIndex: slot.slotIndex,
+            totalSlots: slots.length,
+            modelUsed: modelName,
+            failovers: attempts - 1,
+          },
+        };
+      } catch (err) {
+        lastError = err;
+        const classified = classifyGeminiError(err);
+
+        if (classified.kind === 'rate_limit') {
+          slot.cooldownUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+          slot.lastReason = 'rate_limit';
+          continue;
+        }
+        if (classified.kind === 'auth') {
+          slot.cooldownUntil = Date.now() + INVALID_KEY_COOLDOWN_MS;
+          slot.lastReason = 'auth';
+          continue;
+        }
+        if (classified.kind === 'transient') {
+          slot.cooldownUntil = Date.now() + TRANSIENT_COOLDOWN_MS;
+          slot.lastReason = 'transient';
+          await new Promise((resolve) => setTimeout(resolve, 350));
+          continue;
+        }
+
+        // For non-retriable request/parse errors on primary model, don't burn remaining keys unnecessarily
+        sawOnlyRateOrTransient = false;
+        break;
+      }
+    }
+
+    if (!sawOnlyRateOrTransient) {
+      break;
+    }
+  }
+
+  throw lastError;
+}
+
+function clampRating(raw: unknown, fallback = 1250): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(400, Math.min(3200, Math.round(n)));
+}
+
+function cleanText(raw: unknown, maxLen: number, fallback = ''): string {
+  if (typeof raw !== 'string') return fallback;
+  return raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+function hasBothKings(chess: Chess): boolean {
+  const board = chess.board();
+  let whiteKings = 0;
+  let blackKings = 0;
+  for (const row of board) {
+    for (const sq of row) {
+      if (sq?.type === 'k') {
+        if (sq.color === 'w') whiteKings += 1;
+        else blackKings += 1;
+      }
+    }
+  }
+  return whiteKings === 1 && blackKings === 1;
+}
+
+function validatePuzzleDraft(
+  raw: Record<string, unknown>,
+  forcedFen?: string
+): {ok: true; puzzle: GeneratedPuzzleDraft} | {ok: false; error: string; legalMovesHint?: string} {
+  const fenRaw = forcedFen ?? (typeof raw.fen === 'string' ? raw.fen.trim() : '');
+  if (!fenRaw) {
+    return {ok: false, error: 'Отсутствует FEN позиции.'};
+  }
+
+  let chess: Chess;
+  try {
+    chess = new Chess(fenRaw);
+  } catch (e) {
+    return {
+      ok: false,
+      error: `Некорректный FEN "${fenRaw}": ${e instanceof Error ? e.message : 'ошибка формата'}`,
+    };
+  }
+
+  if (!hasBothKings(chess)) {
+    return {
+      ok: false,
+      error: `В позиции "${fenRaw}" должны присутствовать ровно один белый и один чёрный король.`,
+    };
+  }
+
+  const rawMoves = Array.isArray(raw.solutionMoves)
+    ? raw.solutionMoves.map((m) => String(m).trim()).filter(Boolean)
+    : [];
+  if (rawMoves.length === 0) {
+    const legal = chess.moves().slice(0, 12).join(', ');
+    return {
+      ok: false,
+      error: 'Массив solutionMoves пуст.',
+      legalMovesHint: `Легальные ходы в FEN: ${legal}`,
+    };
+  }
+
+  // Ensure odd number of plies so puzzle ends on solver's move
+  const trimmedMoves = rawMoves.length % 2 === 0 ? rawMoves.slice(0, -1) : rawMoves;
+  if (trimmedMoves.length === 0 || trimmedMoves.length > 11) {
+    return {
+      ok: false,
+      error: 'solutionMoves должен содержать от 1 до 11 полуходов (нечётное число).',
+    };
+  }
+
+  const canonicalMoves: string[] = [];
+  for (let i = 0; i < trimmedMoves.length; i += 1) {
+    const moveStr = trimmedMoves[i];
+    const legalVerbose = chess.moves({verbose: true});
+    const matched = legalVerbose.find(
+      (m) =>
+        m.san === moveStr ||
+        m.san.replace(/[+#]/g, '') === moveStr.replace(/[+#]/g, '') ||
+        `${m.from}${m.to}${m.promotion ?? ''}` === moveStr
+    );
+    if (!matched) {
+      const legalSample = legalVerbose.map((m) => m.san).slice(0, 14).join(', ');
+      return {
+        ok: false,
+        error: `Ход #${i + 1} "${moveStr}" нелегален в позиции "${chess.fen()}".`,
+        legalMovesHint: `Допустимые ходы на этом шаге: ${legalSample}`,
+      };
+    }
+    const executed = chess.move(matched.san);
+    canonicalMoves.push(executed.san);
+  }
+
+  const rawCategory = String(raw.category ?? 'tactics').trim() as PuzzleTopicCategory;
+  let category: PuzzleTopicCategory = VALID_PUZZLE_CATEGORIES.has(rawCategory)
+    ? rawCategory
+    : 'tactics';
+  if (chess.isCheckmate()) {
+    const fullMoves = Math.ceil(canonicalMoves.length / 2);
+    if (fullMoves === 1) category = 'mate1';
+    else if (fullMoves === 2) category = 'mate2';
+    else if (fullMoves === 3) category = 'mate3';
+  }
+
+  const rawDiff = String(raw.difficulty ?? 'medium').trim() as PuzzleDifficulty;
+  const difficulty: PuzzleDifficulty = VALID_PUZZLE_DIFFICULTIES.has(rawDiff)
+    ? rawDiff
+    : 'medium';
+
+  const title = cleanText(raw.title, 92, 'Тактическая задача');
+  const description = cleanText(
+    raw.description,
+    480,
+    'Найдите сильнейшее продолжение за активную сторону.'
+  );
+  const themes = Array.isArray(raw.themes)
+    ? Array.from(
+        new Set(
+          raw.themes
+            .map((t) => cleanText(t, 40))
+            .filter(Boolean)
+            .slice(0, 6)
+        )
+      )
+    : ['Тактика'];
+
+  const hintTheme = cleanText(
+    raw.hintTheme,
+    240,
+    'Ищите форсирующий ход с созданием двойной угрозы или атаки на короля.'
+  );
+  const hintPiece = cleanText(
+    raw.hintPiece,
+    240,
+    'Обратите внимание на самую активную фигуру вашей стороны.'
+  );
+
+  const normalizedInitialFen = new Chess(fenRaw).fen();
+
+  return {
+    ok: true,
+    puzzle: {
+      title: title.length >= 3 ? title : 'Тактическая задача',
+      description,
+      fen: normalizedInitialFen,
+      solutionMoves: canonicalMoves,
+      category,
+      difficulty,
+      rating: clampRating(raw.rating, 1300),
+      themes: themes.length > 0 ? themes : ['Тактика'],
+      hintTheme,
+      hintPiece,
+    },
+  };
+}
+
+function validateLessonDraft(
+  raw: Record<string, unknown>,
+  fallbackCategory: LearnCategoryId = 'tactics'
+): {ok: true; lesson: GeneratedLessonDraft} | {ok: false; error: string} {
+  const rawCategory = String(raw.category ?? fallbackCategory).trim() as LearnCategoryId;
+  const category: LearnCategoryId = VALID_LEARN_CATEGORIES.has(rawCategory)
+    ? rawCategory
+    : fallbackCategory;
+  const orientation: 'w' | 'b' = raw.orientation === 'b' ? 'b' : 'w';
+  const title = cleanText(raw.title, 115, 'Интерактивный урок');
+  const summary = cleanText(
+    raw.summary,
+    380,
+    'Практический урок по отработке ключевого приёма на доске.'
+  );
+
+  const rawSteps = Array.isArray(raw.steps) ? raw.steps : [];
+  if (rawSteps.length === 0) {
+    return {ok: false, error: `Урок "${title}" не содержит шагов.`};
+  }
+
+  const validatedSteps: GeneratedLessonStepDraft[] = [];
+  for (let i = 0; i < rawSteps.length; i += 1) {
+    const s = (rawSteps[i] ?? {}) as Record<string, unknown>;
+    const fenRaw = typeof s.fen === 'string' ? s.fen.trim() : '';
+    let chess: Chess;
+    try {
+      chess = new Chess(fenRaw);
+    } catch {
+      return {ok: false, error: `Урок "${title}", шаг ${i + 1}: некорректный FEN "${fenRaw}".`};
+    }
+
+    if (!hasBothKings(chess)) {
+      return {
+        ok: false,
+        error: `Урок "${title}", шаг ${i + 1}: в FEN "${fenRaw}" должны быть оба короля.`,
+      };
+    }
+
+    const rawExpected = Array.isArray(s.expectedMoves)
+      ? s.expectedMoves.map((m) => String(m).trim()).filter(Boolean)
+      : [];
+    if (rawExpected.length === 0) {
+      return {
+        ok: false,
+        error: `Урок "${title}", шаг ${i + 1}: не указан expectedMoves.`,
+      };
+    }
+
+    const legalVerbose = chess.moves({verbose: true});
+    const canonicalExpected: string[] = [];
+    let primaryVerbose: (typeof legalVerbose)[number] | null = null;
+
+    for (const candidate of rawExpected) {
+      const matched = legalVerbose.find(
+        (m) =>
+          m.san === candidate ||
+          m.san.replace(/[+#]/g, '') === candidate.replace(/[+#]/g, '') ||
+          `${m.from}${m.to}${m.promotion ?? ''}` === candidate
+      );
+      if (!matched) {
+        const legalSample = legalVerbose.map((m) => m.san).slice(0, 12).join(', ');
+        return {
+          ok: false,
+          error: `Урок "${title}", шаг ${i + 1}: ход "${candidate}" нелегален в FEN "${chess.fen()}". Допустимые ходы: ${legalSample}.`,
+        };
+      }
+      if (!primaryVerbose) primaryVerbose = matched;
+      if (!canonicalExpected.includes(matched.san)) {
+        canonicalExpected.push(matched.san);
+      }
+    }
+
+    let canonicalReply: string | undefined;
+    const replyRaw = typeof s.opponentReplySan === 'string' ? s.opponentReplySan.trim() : '';
+    if (replyRaw && primaryVerbose) {
+      const afterPlayer = new Chess(chess.fen());
+      afterPlayer.move(primaryVerbose.san);
+      if (!afterPlayer.isGameOver()) {
+        const replyLegal = afterPlayer.moves({verbose: true});
+        const matchedReply = replyLegal.find(
+          (m) =>
+            m.san === replyRaw ||
+            m.san.replace(/[+#]/g, '') === replyRaw.replace(/[+#]/g, '') ||
+            `${m.from}${m.to}${m.promotion ?? ''}` === replyRaw
+        );
+        if (!matchedReply) {
+          const legalSample = replyLegal.map((m) => m.san).slice(0, 10).join(', ');
+          return {
+            ok: false,
+            error: `Урок "${title}", шаг ${i + 1}: ответ соперника "${replyRaw}" нелегален после ${primaryVerbose.san}. Допустимые ответы: ${legalSample}.`,
+          };
+        }
+        canonicalReply = matchedReply.san;
+      }
+    }
+
+    validatedSteps.push({
+      fen: chess.fen(),
+      instruction: cleanText(
+        s.instruction,
+        380,
+        'Найдите сильнейший ход в текущей позиции.'
+      ),
+      hintText: cleanText(
+        s.hintText,
+        280,
+        primaryVerbose
+          ? `Обратите внимание на ход фигурой с поля ${primaryVerbose.from}.`
+          : 'Оцените активные возможности ваших фигур.'
+      ),
+      expectedMoves: canonicalExpected,
+      ...(canonicalReply ? {opponentReplySan: canonicalReply} : {}),
+      successNote: cleanText(
+        s.successNote,
+        280,
+        `Отлично! Точный ход — ${canonicalExpected[0]}.`
+      ),
+      ...(primaryVerbose
+        ? {hintArrows: [{from: primaryVerbose.from, to: primaryVerbose.to, color: '#66B85A'}]}
+        : {}),
+    });
+  }
+
+  return {
+    ok: true,
+    lesson: {
+      category,
+      title: title.length >= 2 ? title : 'Интерактивный урок',
+      summary,
+      orientation,
+      steps: validatedSteps,
+    },
+  };
+}
+
+const PUZZLE_OBJECT_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: {type: 'string', description: 'Короткое понятное название задачи на русском (3-80 символов).'},
+    description: {type: 'string', description: 'Задание ученику на русском (что нужно найти в позиции).'},
+    fen: {type: 'string', description: 'Валидная FEN-строка с обоими королями и корректной очередью хода.'},
+    solutionMoves: {
+      type: 'array',
+      items: {type: 'string'},
+      description: 'Точная линия решения в стандартной нотации SAN (нечётная длина: 1, 3 или 5 полуходов; ход решающего, ответ соперника, ход решающего...).',
+    },
+    category: {
+      type: 'string',
+      enum: ['tactics', 'mate1', 'mate2', 'mate3', 'fork', 'pin', 'discovered_attack', 'defense', 'endgame'],
+    },
+    difficulty: {
+      type: 'string',
+      enum: ['beginner', 'easy', 'medium', 'hard', 'expert'],
+    },
+    rating: {type: 'integer', description: 'Рейтинг сложности от 600 до 2600.'},
+    themes: {
+      type: 'array',
+      items: {type: 'string'},
+      description: '2-4 коротких тега на русском (например: Вилка, Слабость 8-й горизонтали).',
+    },
+    hintTheme: {type: 'string', description: 'Подсказка 1 уровня — тактическая идея без прямого ответа.'},
+    hintPiece: {type: 'string', description: 'Подсказка 2 уровня — какая фигура или направление ключевые.'},
+  },
+  required: [
+    'title',
+    'description',
+    'fen',
+    'solutionMoves',
+    'category',
+    'difficulty',
+    'rating',
+    'themes',
+    'hintTheme',
+    'hintPiece',
+  ],
+};
+
+const LESSON_OBJECT_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: {type: 'string', description: 'Название урока на русском.'},
+    summary: {type: 'string', description: 'Краткая теория/описание урока на русском (1-2 предложения).'},
+    orientation: {type: 'string', enum: ['w', 'b']},
+    steps: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          fen: {type: 'string', description: 'Валидная FEN-позиция для данного шага.'},
+          instruction: {type: 'string', description: 'Понятное задание ученику на русском.'},
+          hintText: {type: 'string', description: 'Подсказка для ученика без спойлера точной нотации.'},
+          expectedMoves: {
+            type: 'array',
+            items: {type: 'string'},
+            description: 'Правильный ход (или ходы) в стандартной нотации SAN, легальные в данной FEN.',
+          },
+          opponentReplySan: {
+            type: 'string',
+            description: 'Опциональный ответ соперника в SAN после expectedMoves[0] (пустая строка если не нужен).',
+          },
+          successNote: {type: 'string', description: 'Короткий комментарий после верного хода.'},
+        },
+        required: ['fen', 'instruction', 'hintText', 'expectedMoves', 'successNote'],
+      },
+    },
+  },
+  required: ['title', 'summary', 'orientation', 'steps'],
+};
+
+const PUZZLE_SYSTEM_INSTRUCTION = `Ты — опытный шахматный тренер и методист платформы Chessium.
+Твоя задача — создавать достоверные, 100% легальные по правилам шахмат учебные задачи и тактические позиции.
+Критические правила для шахматной точности:
+1. Всегда проверяй мысленно легальность каждого хода в FEN: наличие обоих королей (ровно 1 белый 'K' и 1 чёрный 'k'), корректный счётчик полей FEN (ровно 6 полей: доска, очередь хода w/b, рокировки, взятие на проходе, полуходы, номер хода), отсутствие невозможных шахов или взятий.
+2. Поле solutionMoves ДОЛЖНО содержать НЕЧЁТНОЕ количество полуходов (1, 3 или 5), чтобы задача заканчивалась ходом решающей стороны.
+3. Все ходы в solutionMoves — в стандартной английской алгебраической нотации SAN (например: Nf3, Qxc7+, O-O, e8=Q#, Qxf7#).
+4. Для тактической задачи делай решение однозначным и форсированным (например, явный мат, выигрыш фигуры вилкой/связкой/рентгеном, прорыв пешки в эндшпиле).
+5. Все тексты для пользователя (title, description, themes, hintTheme, hintPiece) пиши грамотно и живо на русском языке.`;
+
+const LESSON_SYSTEM_INSTRUCTION = `Ты — опытный шахматный тренер-методист платформы Chessium.
+Создавай интерактивные пошаговые шахматные уроки на русском языке.
+Критические правила:
+1. Каждый шаг содержит валидный FEN (ровно 6 полей, оба короля присутствуют, очередь хода соответствует стороне ученика в этом шаге).
+2. Ход в expectedMoves должен быть 100% легальным в указанном FEN и в стандартной английской нотации SAN (e4, Nf3, Bc4, O-O, Qxf7#).
+3. Если указан opponentReplySan, он обязан быть легальным ответом сразу после expectedMoves[0].
+4. В многошаговых уроках (steps.length > 1) каждый следующий шаг логически продолжает предыдущий (или показывает следующую учебную позицию по теме).
+5. Объяснения, инструкции, подсказки и комментарии после успеха пиши ясно, методично и дружелюбно на русском языке.`;
+
+export async function generatePuzzlesWithAi(params: {
+  prompt: string;
+  count?: number;
+  difficulty?: PuzzleDifficulty | string;
+  category?: PuzzleTopicCategory | 'auto' | string;
+  currentFen?: string;
+  useCurrentPosition?: boolean;
+}): Promise<{puzzles: GeneratedPuzzleDraft[]; warnings: string[]; meta: AiExecutionMeta}> {
+  const count = Math.max(1, Math.min(5, Math.floor(params.count ?? 1)));
+  const useCurrentFen = Boolean(params.useCurrentPosition && params.currentFen?.trim());
+  const forcedFen = useCurrentFen ? new Chess(params.currentFen!.trim()).fen() : undefined;
+
+  const userPromptLines = [
+    `Запрос администратора: "${params.prompt.trim()}"`,
+    `Количество задач: ${forcedFen ? 1 : count}.`,
+    params.difficulty ? `Целевая сложность: ${params.difficulty}.` : '',
+    params.category && params.category !== 'auto'
+      ? `Целевая категория: ${params.category}.`
+      : 'Категорию подбери автоматически по сути комбинации.',
+    forcedFen
+      ? `ОБЯЗАТЕЛЬНО используй точную стартовую позицию FEN: "${forcedFen}". Найди в ней сильнейшую тактическую линию или мат.`
+      : 'Создай интересные, чистые, нетривиальные (но корректные) шахматные позиции с чётким форсированным решением.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const responseSchema = {
+    type: 'object',
+    properties: {
+      puzzles: {
+        type: 'array',
+        items: PUZZLE_OBJECT_SCHEMA,
+      },
+    },
+    required: ['puzzles'],
+  };
+
+  let callRes = await callGeminiJsonWithMeta<{puzzles?: Array<Record<string, unknown>>}>({
+    input: userPromptLines,
+    systemInstruction: PUZZLE_SYSTEM_INSTRUCTION,
+    schema: responseSchema,
+    thinkingLevel: 'high',
+  });
+  let rawResponse = callRes.data;
+  let lastMeta = callRes.meta;
+
+  const validated: GeneratedPuzzleDraft[] = [];
+  const warnings: string[] = [];
+  let candidates = Array.isArray(rawResponse.puzzles) ? rawResponse.puzzles : [];
+
+  for (let round = 0; round < 3; round += 1) {
+    const failedFeedback: string[] = [];
+    const roundValid: GeneratedPuzzleDraft[] = [];
+
+    for (let i = 0; i < candidates.length; i += 1) {
+      const check = validatePuzzleDraft(candidates[i] ?? {}, forcedFen);
+      if (check.ok) {
+        roundValid.push(check.puzzle);
+      } else {
+        failedFeedback.push(
+          `Задача #${i + 1}: ${check.error}${check.legalMovesHint ? ` (${check.legalMovesHint})` : ''}`
+        );
+      }
+    }
+
+    validated.push(...roundValid);
+    const remainingNeeded = (forcedFen ? 1 : count) - validated.length;
+    if (remainingNeeded <= 0 || failedFeedback.length === 0 || round === 2) {
+      if (failedFeedback.length > 0 && round === 2) {
+        warnings.push(...failedFeedback);
+      }
+      break;
+    }
+
+    // Self-healing repair pass with exact chess.js diagnostics
+    callRes = await callGeminiJsonWithMeta<{puzzles?: Array<Record<string, unknown>>}>({
+      input: [
+        `Нужно исправить и пересоздать ${remainingNeeded} задач(и) по запросу: "${params.prompt.trim()}".`,
+        forcedFen ? `Используй FEN: "${forcedFen}".` : '',
+        'Предыдущие варианты не прошли строгую шахматную проверку chess.js:',
+        ...failedFeedback,
+        'Пожалуйста, верни новые корректные задачи без ошибок нотации и с легальными ходами.',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      systemInstruction: PUZZLE_SYSTEM_INSTRUCTION,
+      schema: responseSchema,
+      thinkingLevel: 'high',
+    });
+    rawResponse = callRes.data;
+    lastMeta = callRes.meta;
+    candidates = Array.isArray(rawResponse.puzzles) ? rawResponse.puzzles : [];
+  }
+
+  if (validated.length === 0) {
+    throw new Error(
+      `ИИ сгенерировал позиции с ошибками шахматной валидации: ${warnings[0] ?? 'попробуйте уточнить запрос.'}`
+    );
+  }
+
+  return {
+    puzzles: validated.slice(0, forcedFen ? 1 : count),
+    warnings,
+    meta: lastMeta,
+  };
+}
+
+export async function autofillPuzzleWithAi(params: {
+  fen: string;
+  solutionMoves?: string[];
+  pgnContext?: string;
+  notes?: string;
+}): Promise<{puzzle: GeneratedPuzzleDraft; meta: AiExecutionMeta}> {
+  const normalizedFen = new Chess(params.fen.trim()).fen();
+  const hasMoves = Array.isArray(params.solutionMoves) && params.solutionMoves.length > 0;
+  const chessProbe = new Chess(normalizedFen);
+  const legalFirstMoves = chessProbe.moves().slice(0, 20).join(', ');
+
+  const input = [
+    `Позиция FEN: "${normalizedFen}"`,
+    hasMoves
+      ? `Уже записанное решение (не меняй его, используй точно эти ходы): ${JSON.stringify(params.solutionMoves)}`
+      : `Ходы решения ещё не записаны — найди сильнейшую форсированную линию (нечётное число полуходов: 1, 3 или 5). Легальные первые ходы: ${legalFirstMoves}`,
+    params.pgnContext ? `Контекст PGN: ${params.pgnContext.slice(0, 800)}` : '',
+    params.notes ? `Пожелание администратора: ${params.notes}` : '',
+    'Заполни название, описание задания, категорию, сложность, рейтинг, темы и 2 подсказки на русском языке.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const firstCall = await callGeminiJsonWithMeta<Record<string, unknown>>({
+    input,
+    systemInstruction: PUZZLE_SYSTEM_INSTRUCTION,
+    schema: PUZZLE_OBJECT_SCHEMA,
+    thinkingLevel: hasMoves ? 'medium' : 'high',
+  });
+  const raw = firstCall.data;
+
+  if (hasMoves) {
+    raw.solutionMoves = params.solutionMoves;
+  }
+
+  const check = validatePuzzleDraft(raw, normalizedFen);
+  if (check.ok) {
+    return {puzzle: check.puzzle, meta: firstCall.meta};
+  }
+
+  // Repair once if Gemini guessed an illegal line when moves weren't pre-recorded
+  const repairCall = await callGeminiJsonWithMeta<Record<string, unknown>>({
+    input: [
+      input,
+      `Ошибка проверки предыдущего ответа: ${check.error}`,
+      check.legalMovesHint ?? '',
+      'Исправь solutionMoves, чтобы каждый ход был строго легальным.',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    systemInstruction: PUZZLE_SYSTEM_INSTRUCTION,
+    schema: PUZZLE_OBJECT_SCHEMA,
+    thinkingLevel: 'high',
+  });
+  const repaired = repairCall.data;
+
+  if (hasMoves) {
+    repaired.solutionMoves = params.solutionMoves;
+  }
+
+  const recheck = validatePuzzleDraft(repaired, normalizedFen);
+  if (!recheck.ok) {
+    throw new Error(recheck.error);
+  }
+  return {puzzle: recheck.puzzle, meta: repairCall.meta};
+}
+
+export async function generateLessonsWithAi(params: {
+  prompt: string;
+  courseTitle?: string;
+  courseCategory?: LearnCategoryId | string;
+  courseLevel?: string;
+  existingLessonTitles?: string[];
+  lessonCount?: number;
+  stepsPerLesson?: number;
+}): Promise<{lessons: GeneratedLessonDraft[]; warnings: string[]; meta: AiExecutionMeta}> {
+  const lessonCount = Math.max(1, Math.min(4, Math.floor(params.lessonCount ?? 1)));
+  const stepsPerLesson = Math.max(1, Math.min(4, Math.floor(params.stepsPerLesson ?? 2)));
+  const courseCategory: LearnCategoryId =
+    params.courseCategory && VALID_LEARN_CATEGORIES.has(params.courseCategory as LearnCategoryId)
+      ? (params.courseCategory as LearnCategoryId)
+      : 'tactics';
+
+  const schema = {
+    type: 'object',
+    properties: {
+      lessons: {
+        type: 'array',
+        items: LESSON_OBJECT_SCHEMA,
+      },
+    },
+    required: ['lessons'],
+  };
+
+  const baseInput = [
+    `Запрос администратора: "${params.prompt.trim()}"`,
+    params.courseTitle ? `Курс: "${params.courseTitle}" (категория: ${courseCategory}, уровень: ${params.courseLevel || 'не указан'})` : `Категория: ${courseCategory}`,
+    params.existingLessonTitles && params.existingLessonTitles.length > 0
+      ? `В курсе уже есть уроки (не дублируй их): ${params.existingLessonTitles.join('; ')}`
+      : '',
+    `Создай ровно ${lessonCount} интерактивных урока(ов), в каждом по ${stepsPerLesson} шага(ов).`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  let callRes = await callGeminiJsonWithMeta<{lessons?: Array<Record<string, unknown>>}>({
+    input: baseInput,
+    systemInstruction: LESSON_SYSTEM_INSTRUCTION,
+    schema,
+    thinkingLevel: 'high',
+  });
+  let rawResponse = callRes.data;
+  let lastMeta = callRes.meta;
+
+  const validated: GeneratedLessonDraft[] = [];
+  const warnings: string[] = [];
+  let candidates = Array.isArray(rawResponse.lessons) ? rawResponse.lessons : [];
+
+  for (let round = 0; round < 3; round += 1) {
+    const failedFeedback: string[] = [];
+    const roundValid: GeneratedLessonDraft[] = [];
+
+    for (const candidate of candidates) {
+      const res = validateLessonDraft(candidate ?? {}, courseCategory);
+      if (res.ok) {
+        roundValid.push(res.lesson);
+      } else {
+        failedFeedback.push(res.error);
+      }
+    }
+
+    validated.push(...roundValid);
+    const remaining = lessonCount - validated.length;
+    if (remaining <= 0 || failedFeedback.length === 0 || round === 2) {
+      if (failedFeedback.length > 0 && round === 2) {
+        warnings.push(...failedFeedback);
+      }
+      break;
+    }
+
+    callRes = await callGeminiJsonWithMeta<{lessons?: Array<Record<string, unknown>>}>({
+      input: [
+        `Нужно пересоздать ${remaining} урока(ов) по запросу "${params.prompt.trim()}" (по ${stepsPerLesson} шага).`,
+        'Ошибки шахматной проверки chess.js в предыдущем ответе:',
+        ...failedFeedback,
+        'Сгенерируй новые уроки со 100% валидными FEN и легальными ходами SAN.',
+      ].join('\n'),
+      systemInstruction: LESSON_SYSTEM_INSTRUCTION,
+      schema,
+      thinkingLevel: 'high',
+    });
+    rawResponse = callRes.data;
+    lastMeta = callRes.meta;
+    candidates = Array.isArray(rawResponse.lessons) ? rawResponse.lessons : [];
+  }
+
+  if (validated.length === 0) {
+    throw new Error(
+      `ИИ не смог пройти шахматную проверку для шагов урока: ${warnings[0] ?? 'уточните запрос.'}`
+    );
+  }
+
+  return {
+    lessons: validated.slice(0, lessonCount),
+    warnings,
+    meta: lastMeta,
+  };
+}
+
+export async function generateCourseWithAi(params: {
+  prompt: string;
+  category?: LearnCategoryId | 'auto' | string;
+  lessonCount?: number;
+  stepsPerLesson?: number;
+}): Promise<{course: GeneratedCourseDraft; warnings: string[]; meta: AiExecutionMeta}> {
+  const lessonCount = Math.max(2, Math.min(5, Math.floor(params.lessonCount ?? 3)));
+  const stepsPerLesson = Math.max(1, Math.min(3, Math.floor(params.stepsPerLesson ?? 2)));
+
+  const schema = {
+    type: 'object',
+    properties: {
+      title: {type: 'string', description: 'Название курса на русском.'},
+      description: {type: 'string', description: 'Краткое описание курса на русском.'},
+      category: {type: 'string', enum: ['basics', 'tactics', 'openings', 'endgame']},
+      levelLabel: {type: 'string', description: 'Уровень курса, например: Начальный, Средний, 1100–1500.'},
+      lessons: {
+        type: 'array',
+        items: LESSON_OBJECT_SCHEMA,
+      },
+    },
+    required: ['title', 'description', 'category', 'levelLabel', 'lessons'],
+  };
+
+  const baseInput = [
+    `Запрос администратора на создание учебного курса: "${params.prompt.trim()}"`,
+    params.category && params.category !== 'auto'
+      ? `Категория курса: ${params.category}`
+      : 'Выбери подходящую категорию: basics, tactics, openings или endgame.',
+    `Курс должен содержать ${lessonCount} последовательных интерактивных урока(ов), в каждом по ${stepsPerLesson} шага(ов).`,
+  ].join('\n');
+
+  const courseCall = await callGeminiJsonWithMeta<Record<string, unknown>>({
+    input: baseInput,
+    systemInstruction: LESSON_SYSTEM_INSTRUCTION,
+    schema,
+    thinkingLevel: 'high',
+  });
+  const rawCourse = courseCall.data;
+  let lastMeta = courseCall.meta;
+
+  const rawCategory = String(rawCourse.category ?? 'tactics').trim() as LearnCategoryId;
+  const requestedCategory =
+    params.category && VALID_LEARN_CATEGORIES.has(params.category as LearnCategoryId)
+      ? (params.category as LearnCategoryId)
+      : null;
+  const resolvedCategory: LearnCategoryId = requestedCategory
+    ? requestedCategory
+    : VALID_LEARN_CATEGORIES.has(rawCategory)
+      ? rawCategory
+      : 'tactics';
+
+  const validatedLessons: GeneratedLessonDraft[] = [];
+  const warnings: string[] = [];
+  const failedFeedback: string[] = [];
+
+  const rawLessons = Array.isArray(rawCourse.lessons) ? rawCourse.lessons : [];
+  for (const l of rawLessons) {
+    const check = validateLessonDraft((l ?? {}) as Record<string, unknown>, resolvedCategory);
+    if (check.ok) {
+      validatedLessons.push(check.lesson);
+    } else {
+      failedFeedback.push(check.error);
+    }
+  }
+
+  if (validatedLessons.length < lessonCount && failedFeedback.length > 0) {
+    const missing = lessonCount - validatedLessons.length;
+    try {
+      const repairRes = await generateLessonsWithAi({
+        prompt: `${params.prompt.trim()}. Исправь ошибки: ${failedFeedback.join('; ')}`,
+        courseTitle: cleanText(rawCourse.title, 95, 'Учебный курс'),
+        courseCategory: resolvedCategory,
+        courseLevel: cleanText(rawCourse.levelLabel, 50, 'Начальный'),
+        existingLessonTitles: validatedLessons.map((l) => l.title),
+        lessonCount: missing,
+        stepsPerLesson,
+      });
+      validatedLessons.push(...repairRes.lessons);
+      warnings.push(...repairRes.warnings);
+      lastMeta = repairRes.meta;
+    } catch (e) {
+      warnings.push(e instanceof Error ? e.message : 'Не все уроки прошли проверку.');
+    }
+  }
+
+  if (validatedLessons.length === 0) {
+    throw new Error(
+      `Не удалось сгенерировать валидные уроки для курса: ${warnings[0] ?? failedFeedback[0] ?? 'попробуйте уточнить тему.'}`
+    );
+  }
+
+  return {
+    course: {
+      title: cleanText(rawCourse.title, 95, 'Новый учебный курс'),
+      description: cleanText(
+        rawCourse.description,
+        380,
+        'Практический интерактивный курс для отработки ключевых шахматных приёмов.'
+      ),
+      category: resolvedCategory,
+      levelLabel: cleanText(rawCourse.levelLabel, 55, 'Начальный'),
+      lessons: validatedLessons.slice(0, lessonCount),
+    },
+    warnings,
+    meta: lastMeta,
+  };
+}
+
+export async function autofillLessonTextsWithAi(params: {
+  courseTitle?: string;
+  courseCategory?: LearnCategoryId | string;
+  orientation: 'w' | 'b';
+  steps: Array<{
+    fen: string;
+    expectedMoves: string[];
+    opponentReplySan?: string;
+    instruction?: string;
+  }>;
+  notes?: string;
+}): Promise<{
+  title: string;
+  summary: string;
+  steps: Array<{instruction: string; hintText: string; successNote: string}>;
+  meta: AiExecutionMeta;
+}> {
+  if (!Array.isArray(params.steps) || params.steps.length === 0) {
+    throw new Error('Добавьте хотя бы один шаг с позицией и ходом на доске.');
+  }
+
+  const stepDescriptions = params.steps.map((s, idx) => {
+    return `Шаг ${idx + 1}: FEN="${s.fen}", правильные ходы=${JSON.stringify(s.expectedMoves)}, ответ соперника="${s.opponentReplySan ?? ''}", текущий черновик задания="${s.instruction ?? ''}"`;
+  });
+
+  const schema = {
+    type: 'object',
+    properties: {
+      title: {type: 'string', description: 'Название урока на русском.'},
+      summary: {type: 'string', description: 'Краткая теория/описание урока на русском.'},
+      steps: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            instruction: {type: 'string', description: 'Задание ученику на данном шаге.'},
+            hintText: {type: 'string', description: 'Подсказка без прямого спойлера нотации.'},
+            successNote: {type: 'string', description: 'Комментарий после верного хода.'},
+          },
+          required: ['instruction', 'hintText', 'successNote'],
+        },
+      },
+    },
+    required: ['title', 'summary', 'steps'],
+  };
+
+  const callRes = await callGeminiJsonWithMeta<{
+    title: string;
+    summary: string;
+    steps: Array<{instruction: string; hintText: string; successNote: string}>;
+  }>({
+    input: [
+      params.courseTitle ? `Курс: "${params.courseTitle}" (${params.courseCategory ?? 'tactics'})` : '',
+      `Сторона ученика: ${params.orientation === 'w' ? 'белые' : 'чёрные'}.`,
+      ...stepDescriptions,
+      params.notes ? `Пожелание администратора: ${params.notes}` : '',
+      `Сгенерируй название урока, краткую теорию и тексты ровно для ${params.steps.length} шага(ов).`,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    systemInstruction: LESSON_SYSTEM_INSTRUCTION,
+    schema,
+    thinkingLevel: 'medium',
+  });
+  const result = callRes.data;
+
+  return {
+    title: cleanText(result.title, 115, 'Урок по тактике'),
+    summary: cleanText(result.summary, 380, 'Отработка точных ходов в типовой позиции.'),
+    steps: params.steps.map((_, idx) => {
+      const item = result.steps?.[idx];
+      return {
+        instruction: cleanText(
+          item?.instruction,
+          380,
+          'Найдите сильнейший ход в позиции.'
+        ),
+        hintText: cleanText(
+          item?.hintText,
+          280,
+          'Обратите внимание на активные фигуры и незащищённые цели.'
+        ),
+        successNote: cleanText(
+          item?.successNote,
+          280,
+          'Верно! Это сильнейшее продолжение.'
+        ),
+      };
+    }),
+    meta: callRes.meta,
+  };
+}
+
+export {mapGeminiError};

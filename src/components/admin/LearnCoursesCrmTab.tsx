@@ -34,6 +34,8 @@ import {
 import {ChessBoard, ChessMovePayload} from '../chess';
 import {Badge, Button, Card, EmptyState, Input, Select} from '../ui';
 import {useChessiumSettings, useUiPreferences} from '../../hooks';
+import type {AiCourseDraft, AiLessonDraft} from '../../lib/crmAiClient';
+import {CrmCourseAiPanel} from './CrmCourseAiPanel';
 
 const STANDARD_FEN = new Chess().fen();
 
@@ -466,8 +468,156 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
     onCoursesChange(updated);
   };
 
+  const handleLoadAiLessonToBuilder = useCallback((draft: AiLessonDraft) => {
+    onError(null);
+    setEditingLessonId(null);
+    setLessonTitle(draft.title);
+    setLessonSummary(draft.summary);
+    setLessonOrientation(draft.orientation);
+    const editableSteps: EditableStepDraft[] = draft.steps.map((s, idx) => ({
+      id: `step_${Date.now().toString(36)}_${idx}`,
+      fen: s.fen,
+      instruction: s.instruction,
+      hintText: s.hintText,
+      hintArrows: s.hintArrows ?? [],
+      expectedMoves: s.expectedMoves,
+      expectedMovesText: s.expectedMoves.join(', '),
+      opponentReplySan: s.opponentReplySan ?? '',
+      successNote: s.successNote,
+    }));
+    setSteps(editableSteps);
+    setActiveStepIdx(0);
+    setFenDraftInput(editableSteps[0]?.fen ?? STANDARD_FEN);
+    setRecordMode('expected');
+  }, [onError]);
+
+  const handleAddAiLessonDirectly = useCallback(
+    (draft: AiLessonDraft): boolean => {
+      if (!selectedCourse) {
+        onError('Сначала выберите или создайте курс.');
+        return false;
+      }
+      onError(null);
+      const res = upsertLessonInCourse(selectedCourse.id, {
+        category: selectedCourse.category,
+        title: draft.title,
+        summary: draft.summary,
+        orientation: draft.orientation,
+        steps: draft.steps.map((s) => ({
+          fen: s.fen,
+          instruction: s.instruction,
+          hintText: s.hintText,
+          hintArrows: s.hintArrows,
+          expectedMoves: s.expectedMoves,
+          opponentReplySan: s.opponentReplySan,
+          successNote: s.successNote,
+        })),
+      });
+      if (!res.ok) {
+        onError(res.error);
+        return false;
+      }
+      onCoursesChange(res.courses);
+      onNotice(`Урок «${res.lesson.title}» добавлен в курс «${selectedCourse.title}».`);
+      return true;
+    },
+    [selectedCourse, onCoursesChange, onError, onNotice]
+  );
+
+  const handleCreateAiCourseDirectly = useCallback(
+    (draft: AiCourseDraft): boolean => {
+      onError(null);
+      const courseRes = upsertLearnCourse({
+        title: draft.title,
+        description: draft.description,
+        category: draft.category,
+        levelLabel: draft.levelLabel,
+        isPublished: true,
+        createdBy: creatorId ?? null,
+      });
+      if (!courseRes.ok) {
+        onError(courseRes.error);
+        return false;
+      }
+
+      let latestCourses = courseRes.courses;
+      let addedCount = 0;
+      for (const lesson of draft.lessons) {
+        const lessonRes = upsertLessonInCourse(courseRes.course.id, {
+          category: draft.category,
+          title: lesson.title,
+          summary: lesson.summary,
+          orientation: lesson.orientation,
+          steps: lesson.steps.map((s) => ({
+            fen: s.fen,
+            instruction: s.instruction,
+            hintText: s.hintText,
+            hintArrows: s.hintArrows,
+            expectedMoves: s.expectedMoves,
+            opponentReplySan: s.opponentReplySan,
+            successNote: s.successNote,
+          })),
+        });
+        if (lessonRes.ok) {
+          latestCourses = lessonRes.courses;
+          addedCount += 1;
+        }
+      }
+
+      onCoursesChange(latestCourses);
+      setSelectedCourseId(courseRes.course.id);
+      resetLessonForm();
+      onNotice(
+        `Курс «${courseRes.course.title}» создан и наполнен (${addedCount} уроков).`
+      );
+      return true;
+    },
+    [creatorId, onCoursesChange, onError, onNotice, resetLessonForm]
+  );
+
+  const handleApplyAiLessonAutofill = useCallback(
+    (data: {
+      title: string;
+      summary: string;
+      steps: Array<{instruction: string; hintText: string; successNote: string}>;
+    }) => {
+      setLessonTitle(data.title);
+      setLessonSummary(data.summary);
+      setSteps((prev) =>
+        prev.map((step, idx) => {
+          const patch = data.steps[idx];
+          if (!patch) return step;
+          return {
+            ...step,
+            instruction: patch.instruction,
+            hintText: patch.hintText,
+            successNote: patch.successNote,
+          };
+        })
+      );
+    },
+    []
+  );
+
   return (
     <div className="space-y-5">
+      <CrmCourseAiPanel
+        selectedCourse={selectedCourse}
+        currentLessonOrientation={lessonOrientation}
+        currentLessonSteps={steps.map((s) => ({
+          fen: s.fen,
+          expectedMoves: s.expectedMoves,
+          opponentReplySan: s.opponentReplySan,
+          instruction: s.instruction,
+        }))}
+        onLoadLessonDraftToBuilder={handleLoadAiLessonToBuilder}
+        onAddLessonDirectly={handleAddAiLessonDirectly}
+        onCreateFullCourseDirectly={handleCreateAiCourseDirectly}
+        onApplyLessonAutofill={handleApplyAiLessonAutofill}
+        onNotice={onNotice}
+        onError={onError}
+      />
+
       {/* Row 1: Create Course Form + Courses Catalog */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <Card padding="md" className="xl:col-span-5">

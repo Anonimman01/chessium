@@ -1,0 +1,166 @@
+import type {LearnCategoryId} from '../chess/learnTypes';
+import type {PuzzleDifficulty, PuzzleTopicCategory} from '../chess/puzzleTypes';
+
+export interface AiPuzzleDraft {
+  title: string;
+  description: string;
+  fen: string;
+  solutionMoves: string[];
+  alternativeMoves?: Record<number, string[]>;
+  category: PuzzleTopicCategory;
+  difficulty: PuzzleDifficulty;
+  rating: number;
+  themes: string[];
+  hintTheme: string;
+  hintPiece: string;
+}
+
+export interface AiLessonStepDraft {
+  fen: string;
+  instruction: string;
+  hintText: string;
+  expectedMoves: string[];
+  opponentReplySan?: string;
+  successNote: string;
+  hintArrows?: Array<{from: string; to: string; color?: string}>;
+}
+
+export interface AiLessonDraft {
+  category: LearnCategoryId;
+  title: string;
+  summary: string;
+  orientation: 'w' | 'b';
+  steps: AiLessonStepDraft[];
+}
+
+export interface AiExecutionMeta {
+  slotIndex: number;
+  totalSlots: number;
+  modelUsed: string;
+  failovers: number;
+}
+
+export interface GeminiPoolStatus {
+  configured: boolean;
+  totalSlots: number;
+  availableSlots: number;
+  cooldownSlots: number;
+}
+
+export function formatAiMetaNote(meta?: AiExecutionMeta): string {
+  if (!meta) return '';
+  if (meta.failovers > 0) {
+    return ` (резервный API-канал #${meta.slotIndex}/${meta.totalSlots} · ${meta.modelUsed})`;
+  }
+  if (meta.totalSlots > 1) {
+    return ` (API-канал #${meta.slotIndex}/${meta.totalSlots})`;
+  }
+  return '';
+}
+
+export async function fetchCrmAiPoolStatus(): Promise<GeminiPoolStatus | null> {
+  try {
+    const response = await fetch('/api/crm/ai/status');
+    if (!response.ok) return null;
+    return (await response.json()) as GeminiPoolStatus;
+  } catch {
+    return null;
+  }
+}
+
+export interface AiCourseDraft {
+  title: string;
+  description: string;
+  category: LearnCategoryId;
+  levelLabel: string;
+  lessons: AiLessonDraft[];
+}
+
+async function postCrmAi<TReq extends object, TRes>(
+  endpoint: string,
+  payload: TReq
+): Promise<TRes> {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  });
+
+  let data: Record<string, unknown> | null = null;
+  try {
+    data = (await response.json()) as Record<string, unknown>;
+  } catch {
+    data = null;
+  }
+
+  if (!response.ok) {
+    const errMsg =
+      data && typeof data.error === 'string'
+        ? data.error
+        : `Ошибка сервера (${response.status}).`;
+    throw new Error(errMsg);
+  }
+
+  return data as TRes;
+}
+
+export async function generatePuzzlesWithGemini(params: {
+  prompt: string;
+  count?: number;
+  difficulty?: PuzzleDifficulty;
+  category?: PuzzleTopicCategory | 'auto';
+  currentFen?: string;
+  useCurrentPosition?: boolean;
+}): Promise<{puzzles: AiPuzzleDraft[]; warnings: string[]; meta?: AiExecutionMeta}> {
+  return postCrmAi('/api/crm/ai/generate-puzzles', params);
+}
+
+export async function autofillPuzzleWithGemini(params: {
+  fen: string;
+  solutionMoves?: string[];
+  pgnContext?: string;
+  notes?: string;
+}): Promise<{puzzle: AiPuzzleDraft; meta?: AiExecutionMeta}> {
+  return postCrmAi('/api/crm/ai/autofill-puzzle', params);
+}
+
+export async function generateLessonsWithGemini(params: {
+  prompt: string;
+  courseTitle?: string;
+  courseCategory?: LearnCategoryId;
+  courseLevel?: string;
+  existingLessonTitles?: string[];
+  lessonCount?: number;
+  stepsPerLesson?: number;
+}): Promise<{lessons: AiLessonDraft[]; warnings: string[]; meta?: AiExecutionMeta}> {
+  return postCrmAi('/api/crm/ai/generate-lessons', params);
+}
+
+export async function generateCourseWithGemini(params: {
+  prompt: string;
+  category?: LearnCategoryId | 'auto';
+  lessonCount?: number;
+  stepsPerLesson?: number;
+}): Promise<{course: AiCourseDraft; warnings: string[]; meta?: AiExecutionMeta}> {
+  return postCrmAi('/api/crm/ai/generate-course', params);
+}
+
+export async function autofillLessonWithGemini(params: {
+  courseTitle?: string;
+  courseCategory?: LearnCategoryId;
+  orientation: 'w' | 'b';
+  steps: Array<{
+    fen: string;
+    expectedMoves: string[];
+    opponentReplySan?: string;
+    instruction?: string;
+  }>;
+  notes?: string;
+}): Promise<{
+  title: string;
+  summary: string;
+  steps: Array<{instruction: string; hintText: string; successNote: string}>;
+  meta?: AiExecutionMeta;
+}> {
+  return postCrmAi('/api/crm/ai/autofill-lesson', params);
+}

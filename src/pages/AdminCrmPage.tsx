@@ -55,13 +55,14 @@ import {
   upsertLocalCustomPuzzle,
   validateFenString,
 } from '../chess';
-import {LearnCoursesCrmTab} from '../components/admin';
+import {CrmPuzzleAiPanel, LearnCoursesCrmTab} from '../components/admin';
 import {ChessBoard, ChessMovePayload} from '../components/chess';
 import {PageHeader} from '../components/layout';
 import {CreateTournamentDialog} from '../components/tournaments';
 import {Badge, Button, Card, EmptyState, Input, Select, Tabs} from '../components/ui';
 import {useAuth} from '../contexts/AuthContext';
 import {useAdminAccess, useChessiumSettings} from '../hooks';
+import type {AiPuzzleDraft} from '../lib/crmAiClient';
 import {
   createSharedTournament,
   deleteCustomPuzzleFromCloud,
@@ -444,6 +445,78 @@ export const AdminCrmPage: React.FC = () => {
     setEditingPuzzleId(null);
   };
 
+  const handleApplyAiPuzzleDraft = useCallback((draft: AiPuzzleDraft) => {
+    setErrorBanner(null);
+    const turn = draft.fen.split(/\s+/)[1] === 'b' ? 'b' : 'w';
+    setEditingPuzzleId(null);
+    setPuzzleFen(draft.fen);
+    setSolutionMoves(draft.solutionMoves);
+    setBoardOrientation(turn);
+    setTitle(draft.title);
+    setDescription(draft.description);
+    setCategory(draft.category);
+    setDifficulty(draft.difficulty);
+    setRating(String(draft.rating));
+    setThemesText(draft.themes.join(', '));
+    setHintTheme(draft.hintTheme);
+    setHintPiece(draft.hintPiece);
+    setAltFirstMovesText('');
+    setPreservedAltMoves({});
+    setIsPublished(true);
+    setStage('record');
+  }, []);
+
+  const handleSaveAiPuzzleDraftDirectly = useCallback(
+    async (draft: AiPuzzleDraft): Promise<boolean> => {
+      setErrorBanner(null);
+      const built = buildCustomPuzzleDefinition({
+        title: draft.title,
+        description: draft.description,
+        fen: draft.fen,
+        solutionMoves: draft.solutionMoves,
+        ...(draft.alternativeMoves ? {alternativeMoves: draft.alternativeMoves} : {}),
+        category: draft.category,
+        difficulty: draft.difficulty,
+        rating: draft.rating,
+        themes: draft.themes,
+        hintTheme: draft.hintTheme,
+        hintPiece: draft.hintPiece,
+      });
+
+      if (!built.ok) {
+        setErrorBanner(built.error);
+        return false;
+      }
+
+      const nowIso = new Date().toISOString();
+      const record: CustomPuzzleRecord = {
+        ...built.puzzle,
+        isPublished: true,
+        sourcePgn: null,
+        createdBy: user?.id ?? null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      if (isSupabaseConfigured && supabase && user) {
+        const res = await saveCustomPuzzleToCloud(supabase, record, user.id);
+        if (!res.ok) {
+          setErrorBanner(res.error);
+          return false;
+        }
+        setCustomPuzzles((prev) => [res.data, ...prev.filter((item) => item.id !== res.data.id)]);
+        window.dispatchEvent(new Event(CUSTOM_PUZZLES_UPDATED_EVENT));
+      } else {
+        const updated = upsertLocalCustomPuzzle(record);
+        setCustomPuzzles(updated);
+      }
+
+      setNotice(`Задача «${record.title}» сохранена и опубликована.`);
+      return true;
+    },
+    [isSupabaseConfigured, user]
+  );
+
   const handleEditCustomPuzzle = (record: CustomPuzzleRecord) => {
     setErrorBanner(null);
     setNotice(null);
@@ -767,6 +840,16 @@ export const AdminCrmPage: React.FC = () => {
 
       {activeTab === 'puzzles' ? (
         <div className="space-y-5">
+          <CrmPuzzleAiPanel
+            activeBoardFen={activeBoardFen}
+            recordedMoves={solutionMoves}
+            pgnContext={pgnGames[selectedGameIndex] ?? rawPgnInput}
+            onApplyDraftToBuilder={handleApplyAiPuzzleDraft}
+            onSaveDraftDirectly={handleSaveAiPuzzleDraftDirectly}
+            onNotice={setNotice}
+            onError={setErrorBanner}
+          />
+
           {/* PGN / FEN Importer */}
           <Card padding="md" className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
