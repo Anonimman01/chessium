@@ -1,4 +1,4 @@
-import React, {useCallback, useMemo, useState} from 'react';
+import React, {useCallback, useMemo, useRef, useState} from 'react';
 import {Chess} from 'chess.js';
 import {
   ArrowDown,
@@ -107,8 +107,17 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
   const [fenDraftInput, setFenDraftInput] = useState(STANDARD_FEN);
   const [recordMode, setRecordMode] = useState<'expected' | 'reply'>('expected');
   const [confirmDeleteLessonId, setConfirmDeleteLessonId] = useState<string | null>(null);
+  const lessonBuilderRef = useRef<HTMLDivElement>(null);
 
   const currentStep = steps[activeStepIdx] ?? steps[0];
+
+  const scrollToLessonBuilder = useCallback(() => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        lessonBuilderRef.current?.scrollIntoView({behavior: 'smooth', block: 'start'});
+      });
+    });
+  }, []);
 
   const resetCourseForm = () => {
     setEditingCourseId(null);
@@ -468,38 +477,75 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
     onCoursesChange(updated);
   };
 
-  const handleLoadAiLessonToBuilder = useCallback((draft: AiLessonDraft) => {
-    onError(null);
-    setEditingLessonId(null);
-    setLessonTitle(draft.title);
-    setLessonSummary(draft.summary);
-    setLessonOrientation(draft.orientation);
-    const editableSteps: EditableStepDraft[] = draft.steps.map((s, idx) => ({
-      id: `step_${Date.now().toString(36)}_${idx}`,
-      fen: s.fen,
-      instruction: s.instruction,
-      hintText: s.hintText,
-      hintArrows: s.hintArrows ?? [],
-      expectedMoves: s.expectedMoves,
-      expectedMovesText: s.expectedMoves.join(', '),
-      opponentReplySan: s.opponentReplySan ?? '',
-      successNote: s.successNote,
-    }));
-    setSteps(editableSteps);
-    setActiveStepIdx(0);
-    setFenDraftInput(editableSteps[0]?.fen ?? STANDARD_FEN);
-    setRecordMode('expected');
-  }, [onError]);
+  const handleLoadAiLessonToBuilder = useCallback(
+    (draft: AiLessonDraft) => {
+      onError(null);
+      setEditingLessonId(null);
+      setLessonTitle(draft.title);
+      setLessonSummary(draft.summary);
+      setLessonOrientation(draft.orientation);
+      const editableSteps: EditableStepDraft[] = draft.steps.map((s, idx) => ({
+        id: `step_${Date.now().toString(36)}_${idx}`,
+        fen: s.fen,
+        instruction: s.instruction,
+        hintText: s.hintText,
+        hintArrows: s.hintArrows ?? [],
+        expectedMoves: s.expectedMoves,
+        expectedMovesText: s.expectedMoves.join(', '),
+        opponentReplySan: s.opponentReplySan ?? '',
+        successNote: s.successNote,
+      }));
+      setSteps(editableSteps);
+      setActiveStepIdx(0);
+      setFenDraftInput(editableSteps[0]?.fen ?? STANDARD_FEN);
+      setRecordMode('expected');
+      scrollToLessonBuilder();
+    },
+    [onError, scrollToLessonBuilder]
+  );
+
+  const ensureCourseExistsForLesson = useCallback(
+    (draft: AiLessonDraft): {course: LearnCourseRecord; courses: LearnCourseRecord[]} | null => {
+      if (selectedCourse) {
+        return {course: selectedCourse, courses};
+      }
+      const courseRes = upsertLearnCourse({
+        title: draft.title,
+        description: draft.summary,
+        category: draft.category,
+        levelLabel: 'Начальный',
+        isPublished: true,
+        createdBy: creatorId ?? null,
+      });
+      if (!courseRes.ok) {
+        onError(courseRes.error);
+        return null;
+      }
+      onCoursesChange(courseRes.courses);
+      setSelectedCourseId(courseRes.course.id);
+      return {course: courseRes.course, courses: courseRes.courses};
+    },
+    [courses, creatorId, onCoursesChange, onError, selectedCourse]
+  );
+
+  const handleEnsureCourseAndLoadLesson = useCallback(
+    (draft: AiLessonDraft) => {
+      const ensured = ensureCourseExistsForLesson(draft);
+      if (!ensured) return;
+      handleLoadAiLessonToBuilder(draft);
+    },
+    [ensureCourseExistsForLesson, handleLoadAiLessonToBuilder]
+  );
 
   const handleAddAiLessonDirectly = useCallback(
     (draft: AiLessonDraft): boolean => {
-      if (!selectedCourse) {
-        onError('Сначала выберите или создайте курс.');
+      onError(null);
+      const ensured = ensureCourseExistsForLesson(draft);
+      if (!ensured) {
         return false;
       }
-      onError(null);
-      const res = upsertLessonInCourse(selectedCourse.id, {
-        category: selectedCourse.category,
+      const res = upsertLessonInCourse(ensured.course.id, {
+        category: ensured.course.category,
         title: draft.title,
         summary: draft.summary,
         orientation: draft.orientation,
@@ -518,10 +564,10 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
         return false;
       }
       onCoursesChange(res.courses);
-      onNotice(`Урок «${res.lesson.title}» добавлен в курс «${selectedCourse.title}».`);
+      onNotice(`Урок «${res.lesson.title}» добавлен в курс «${ensured.course.title}».`);
       return true;
     },
-    [selectedCourse, onCoursesChange, onError, onNotice]
+    [ensureCourseExistsForLesson, onCoursesChange, onError, onNotice]
   );
 
   const handleCreateAiCourseDirectly = useCallback(
@@ -611,6 +657,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
           instruction: s.instruction,
         }))}
         onLoadLessonDraftToBuilder={handleLoadAiLessonToBuilder}
+        onEnsureCourseAndLoadLesson={handleEnsureCourseAndLoadLesson}
         onAddLessonDirectly={handleAddAiLessonDirectly}
         onCreateFullCourseDirectly={handleCreateAiCourseDirectly}
         onApplyLessonAutofill={handleApplyAiLessonAutofill}
@@ -855,7 +902,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
 
       {/* Row 2: Lesson Builder inside Selected Course */}
       {selectedCourse && (
-        <div className="space-y-5">
+        <div ref={lessonBuilderRef} className="space-y-5 scroll-mt-4">
           <Card padding="md" className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-subtle">
               <div>

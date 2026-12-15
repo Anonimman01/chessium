@@ -58,9 +58,17 @@ export function formatAiMetaNote(meta?: AiExecutionMeta): string {
   return '';
 }
 
+function resolveAiApiUrl(path: string): string {
+  const base =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? ((import.meta.env.VITE_AI_SERVER_URL as string | undefined) ?? '').trim().replace(/\/+$/, '')
+      : '';
+  return base ? `${base}${path}` : path;
+}
+
 export async function fetchCrmAiPoolStatus(): Promise<GeminiPoolStatus | null> {
   try {
-    const response = await fetch('/api/crm/ai/status');
+    const response = await fetch(resolveAiApiUrl('/api/crm/ai/status'));
     if (!response.ok) return null;
     return (await response.json()) as GeminiPoolStatus;
   } catch {
@@ -80,7 +88,7 @@ async function postCrmAi<TReq extends object, TRes>(
   endpoint: string,
   payload: TReq
 ): Promise<TRes> {
-  const response = await fetch(endpoint, {
+  const response = await fetch(resolveAiApiUrl(endpoint), {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(payload),
@@ -94,6 +102,11 @@ async function postCrmAi<TReq extends object, TRes>(
   }
 
   if (!response.ok) {
+    if (response.status === 405 && !data?.error) {
+      throw new Error(
+        'Ошибка сервера (405): POST-запрос к /api/crm/ai попал на статический хостинг вместо Node.js сервера.'
+      );
+    }
     const errMsg =
       data && typeof data.error === 'string'
         ? data.error

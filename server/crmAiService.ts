@@ -529,7 +529,26 @@ function validateLessonDraft(
   const validatedSteps: GeneratedLessonStepDraft[] = [];
   for (let i = 0; i < rawSteps.length; i += 1) {
     const s = (rawSteps[i] ?? {}) as Record<string, unknown>;
-    const fenRaw = typeof s.fen === 'string' ? s.fen.trim() : '';
+    let fenRaw = typeof s.fen === 'string' ? s.fen.trim() : '';
+
+    if (i > 0 && s.sequentialFromPreviousStep === true) {
+      const prev = validatedSteps[i - 1];
+      if (prev && prev.expectedMoves[0]) {
+        try {
+          const seqChess = new Chess(prev.fen);
+          const mv1 = seqChess.move(prev.expectedMoves[0]);
+          if (mv1) {
+            if (prev.opponentReplySan) {
+              seqChess.move(prev.opponentReplySan);
+            }
+            fenRaw = seqChess.fen();
+          }
+        } catch {
+          // fall back to provided s.fen
+        }
+      }
+    }
+
     let chess: Chess;
     try {
       chess = new Chess(fenRaw);
@@ -686,6 +705,11 @@ const PUZZLE_OBJECT_SCHEMA = {
 const LESSON_OBJECT_SCHEMA = {
   type: 'object',
   properties: {
+    category: {
+      type: 'string',
+      enum: ['basics', 'tactics', 'openings', 'endgame'],
+      description: 'Раздел обучения: basics, tactics, openings или endgame.',
+    },
     title: {type: 'string', description: 'Название урока на русском.'},
     summary: {type: 'string', description: 'Краткая теория/описание урока на русском (1-2 предложения).'},
     orientation: {type: 'string', enum: ['w', 'b']},
@@ -694,6 +718,11 @@ const LESSON_OBJECT_SCHEMA = {
       items: {
         type: 'object',
         properties: {
+          sequentialFromPreviousStep: {
+            type: 'boolean',
+            description:
+              'Укажи true для шагов 2, 3, ..., если позиция получается сразу после expectedMoves[0] и opponentReplySan предыдущего шага.',
+          },
           fen: {type: 'string', description: 'Валидная FEN-позиция для данного шага.'},
           instruction: {type: 'string', description: 'Понятное задание ученику на русском.'},
           hintText: {type: 'string', description: 'Подсказка для ученика без спойлера точной нотации.'},
@@ -712,7 +741,7 @@ const LESSON_OBJECT_SCHEMA = {
       },
     },
   },
-  required: ['title', 'summary', 'orientation', 'steps'],
+  required: ['category', 'title', 'summary', 'orientation', 'steps'],
 };
 
 const PUZZLE_SYSTEM_INSTRUCTION = `Ты — опытный шахматный тренер и методист платформы Chessium.
@@ -728,10 +757,10 @@ const LESSON_SYSTEM_INSTRUCTION = `Ты — опытный шахматный т
 Создавай интерактивные пошаговые шахматные уроки на русском языке.
 Критические правила:
 1. Каждый шаг содержит валидный FEN (ровно 6 полей, оба короля присутствуют, очередь хода соответствует стороне ученика в этом шаге).
-2. Ход в expectedMoves должен быть 100% легальным в указанном FEN и в стандартной английской нотации SAN (e4, Nf3, Bc4, O-O, Qxf7#).
-3. Если указан opponentReplySan, он обязан быть легальным ответом сразу после expectedMoves[0].
-4. В многошаговых уроках (steps.length > 1) каждый следующий шаг логически продолжает предыдущий (или показывает следующую учебную позицию по теме).
-5. Объяснения, инструкции, подсказки и комментарии после успеха пиши ясно, методично и дружелюбно на русском языке.`;
+2. Для дебютных уроков и последовательных комбинаций начинай с точного FEN (для начальной позиции: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1") и ставь sequentialFromPreviousStep: true на последующих шагах (шаг 2, 3, 4...), чтобы позиция точно следовала за ходом ученика и ответом соперника.
+3. Ход в expectedMoves должен быть 100% легальным в указанном FEN и в стандартной английской нотации SAN (e4, Nf3, Bc4, Nc3, Bb5, O-O, Qxf7#).
+4. Если указан opponentReplySan, он обязан быть легальным ответом сразу после expectedMoves[0].
+5. Объяснения, инструкции, подсказки и комментарии после успеха пиши ясно, методично и подробно на русском языке, объясняя смысл каждого хода.`;
 
 export async function generatePuzzlesWithAi(params: {
   prompt: string;
@@ -917,11 +946,12 @@ export async function generateLessonsWithAi(params: {
   stepsPerLesson?: number;
 }): Promise<{lessons: GeneratedLessonDraft[]; warnings: string[]; meta: AiExecutionMeta}> {
   const lessonCount = Math.max(1, Math.min(4, Math.floor(params.lessonCount ?? 1)));
-  const stepsPerLesson = Math.max(1, Math.min(4, Math.floor(params.stepsPerLesson ?? 2)));
-  const courseCategory: LearnCategoryId =
+  const stepsPerLesson = Math.max(1, Math.min(6, Math.floor(params.stepsPerLesson ?? 3)));
+  const explicitCourseCategory: LearnCategoryId | null =
     params.courseCategory && VALID_LEARN_CATEGORIES.has(params.courseCategory as LearnCategoryId)
       ? (params.courseCategory as LearnCategoryId)
-      : 'tactics';
+      : null;
+  const courseCategory: LearnCategoryId = explicitCourseCategory ?? 'tactics';
 
   const schema = {
     type: 'object',
@@ -936,7 +966,11 @@ export async function generateLessonsWithAi(params: {
 
   const baseInput = [
     `Запрос администратора: "${params.prompt.trim()}"`,
-    params.courseTitle ? `Курс: "${params.courseTitle}" (категория: ${courseCategory}, уровень: ${params.courseLevel || 'не указан'})` : `Категория: ${courseCategory}`,
+    params.courseTitle
+      ? `Курс: "${params.courseTitle}" (категория: ${courseCategory}, уровень: ${params.courseLevel || 'не указан'})`
+      : explicitCourseCategory
+        ? `Категория: ${explicitCourseCategory}`
+        : 'Выбери подходящую категорию урока: basics, tactics, openings или endgame.',
     params.existingLessonTitles && params.existingLessonTitles.length > 0
       ? `В курсе уже есть уроки (не дублируй их): ${params.existingLessonTitles.join('; ')}`
       : '',
@@ -1016,7 +1050,7 @@ export async function generateCourseWithAi(params: {
   stepsPerLesson?: number;
 }): Promise<{course: GeneratedCourseDraft; warnings: string[]; meta: AiExecutionMeta}> {
   const lessonCount = Math.max(2, Math.min(5, Math.floor(params.lessonCount ?? 3)));
-  const stepsPerLesson = Math.max(1, Math.min(3, Math.floor(params.stepsPerLesson ?? 2)));
+  const stepsPerLesson = Math.max(1, Math.min(6, Math.floor(params.stepsPerLesson ?? 3)));
 
   const schema = {
     type: 'object',

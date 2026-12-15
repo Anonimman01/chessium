@@ -28,11 +28,17 @@ import {Badge, Button, Card, Select} from '../ui';
 
 type AssistantMode = 'lessons' | 'course';
 
-const LESSON_PRESETS = [
-  {label: 'Вилки конём', prompt: 'Урок про двойной удар (вилку) конём с двумя практическими позициями'},
-  {label: 'Связка и атака', prompt: 'Использование полной и неполной связки для выигрыша фигуры'},
-  {label: 'Открытый шах', prompt: 'Приём открытого шаха и вскрытого нападения в миттельшпиле'},
-  {label: 'Пешечный эндшпиль', prompt: 'Ключевые поля и оппозиция в пешечном эндшпиле'},
+const LESSON_PRESETS: Array<{label: string; prompt: string; steps?: number}> = [
+  {
+    label: 'Дебют 4 коней',
+    prompt:
+      'Урок по дебюту четырёх коней (1. e4 e5 2. Nf3 Nc6 3. Nc3 Nf6 4. Bb5) с объяснением смысла каждого развивающего хода',
+    steps: 4,
+  },
+  {label: 'Вилки конём', prompt: 'Урок про двойной удар (вилку) конём с двумя практическими позициями', steps: 2},
+  {label: 'Связка и атака', prompt: 'Использование полной и неполной связки для выигрыша фигуры', steps: 2},
+  {label: 'Открытый шах', prompt: 'Приём открытого шаха и вскрытого нападения в миттельшпиле', steps: 2},
+  {label: 'Пешечный эндшпиль', prompt: 'Ключевые поля и оппозиция в пешечном эндшпиле', steps: 3},
 ];
 
 const COURSE_PRESETS = [
@@ -65,6 +71,7 @@ interface CrmCourseAiPanelProps {
   currentLessonOrientation: 'w' | 'b';
   currentLessonSteps: EditableStepForAutofill[];
   onLoadLessonDraftToBuilder: (draft: AiLessonDraft) => void;
+  onEnsureCourseAndLoadLesson: (draft: AiLessonDraft) => void;
   onAddLessonDirectly: (draft: AiLessonDraft) => boolean;
   onCreateFullCourseDirectly: (draft: AiCourseDraft) => boolean;
   onApplyLessonAutofill: (data: {
@@ -81,6 +88,7 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
   currentLessonOrientation,
   currentLessonSteps,
   onLoadLessonDraftToBuilder,
+  onEnsureCourseAndLoadLesson,
   onAddLessonDirectly,
   onCreateFullCourseDirectly,
   onApplyLessonAutofill,
@@ -88,13 +96,12 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
   onError,
 }) => {
   const [expanded, setExpanded] = useState(true);
-  const [mode, setMode] = useState<AssistantMode>(() =>
-    selectedCourse ? 'lessons' : 'course'
-  );
+  const [mode, setMode] = useState<AssistantMode>('lessons');
   const [prompt, setPrompt] = useState('');
   const [lessonCount, setLessonCount] = useState(1);
-  const [stepsPerLesson, setStepsPerLesson] = useState(2);
+  const [stepsPerLesson, setStepsPerLesson] = useState(3);
   const [courseCategory, setCourseCategory] = useState<LearnCategoryId | 'auto'>('auto');
+  const [autoFillBuilder, setAutoFillBuilder] = useState(true);
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [isAutofilling, setIsAutofilling] = useState(false);
@@ -111,7 +118,15 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
     });
   }, []);
 
-  const effectiveMode: AssistantMode = !selectedCourse ? 'course' : mode;
+  const effectiveMode: AssistantMode = mode;
+
+  const openLessonInBuilder = (lesson: AiLessonDraft) => {
+    if (selectedCourse) {
+      onLoadLessonDraftToBuilder(lesson);
+    } else {
+      onEnsureCourseAndLoadLesson(lesson);
+    }
+  };
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,7 +135,7 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
       onError(
         effectiveMode === 'course'
           ? 'Опишите тему курса для Gemini (например: «Курс по эндшпилю для начинающих»).'
-          : 'Опишите тему урока для Gemini (например: «Урок по коневым вилкам»).'
+          : 'Опишите тему урока для Gemini (например: «Сделай урок по дебюту 4 коней»).'
       );
       return;
     }
@@ -131,14 +146,18 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
     setWarnings([]);
 
     try {
-      if (effectiveMode === 'lessons' && selectedCourse) {
+      if (effectiveMode === 'lessons') {
         setAddedLessonIndices([]);
         const res = await generateLessonsWithGemini({
           prompt: cleaned,
-          courseTitle: selectedCourse.title,
-          courseCategory: selectedCourse.category,
-          courseLevel: selectedCourse.levelLabel,
-          existingLessonTitles: selectedCourse.lessons.map((l) => l.title),
+          ...(selectedCourse
+            ? {
+                courseTitle: selectedCourse.title,
+                courseCategory: selectedCourse.category,
+                courseLevel: selectedCourse.levelLabel,
+                existingLessonTitles: selectedCourse.lessons.map((l) => l.title),
+              }
+            : {}),
           lessonCount,
           stepsPerLesson,
         });
@@ -148,11 +167,20 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
         void fetchCrmAiPoolStatus().then((status) => {
           if (status) setPoolStatus(status);
         });
-        onNotice(
-          `Gemini подготовил ${res.lessons.length} ${
-            res.lessons.length === 1 ? 'урок' : 'урока'
-          } с проверкой позиций и ходов${formatAiMetaNote(res.meta)}.`
-        );
+
+        if (lessonCount === 1 && autoFillBuilder && res.lessons[0]) {
+          const firstLesson = res.lessons[0];
+          openLessonInBuilder(firstLesson);
+          onNotice(
+            `Gemini сгенерировал урок «${firstLesson.title}» и сразу заполнил поля и шаги конструктора${formatAiMetaNote(res.meta)}. Проверьте шаги и нажмите «Сохранить урок в курс».`
+          );
+        } else {
+          onNotice(
+            `Gemini подготовил ${res.lessons.length} ${
+              res.lessons.length === 1 ? 'урок' : 'урока'
+            } с проверкой позиций и ходов${formatAiMetaNote(res.meta)}.`
+          );
+        }
       } else {
         setCourseCreated(false);
         const res = await generateCourseWithGemini({
@@ -229,7 +257,7 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
               )}
             </div>
             <p className="text-[12px] text-text-muted">
-              Создавайте целые курсы или пошаговые уроки по текстовому запросу, либо автозаполняйте описания по доске.
+              Напишите промт (например, «урок по дебюту 4 коней») — Gemini создаст шаги и сразу заполнит поля конструктора.
             </p>
           </div>
         </div>
@@ -270,19 +298,19 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
         <div className="space-y-3 pt-2 border-t border-border-subtle">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              {selectedCourse && (
-                <button
-                  type="button"
-                  onClick={() => setMode('lessons')}
-                  className={`px-3 py-1.5 rounded-control text-[12px] font-medium transition-colors cursor-pointer ${
-                    effectiveMode === 'lessons'
-                      ? 'bg-accent text-[#0C0D10]'
-                      : 'bg-sidebar text-text-secondary hover:text-text-primary border border-border-subtle'
-                  }`}
-                >
-                  Уроки в курс «{selectedCourse.title}»
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setMode('lessons')}
+                className={`px-3 py-1.5 rounded-control text-[12px] font-medium transition-colors cursor-pointer ${
+                  effectiveMode === 'lessons'
+                    ? 'bg-accent text-[#0C0D10]'
+                    : 'bg-sidebar text-text-secondary hover:text-text-primary border border-border-subtle'
+                }`}
+              >
+                {selectedCourse
+                  ? `Урок в курс «${selectedCourse.title}»`
+                  : 'Сделать урок по промту'}
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -306,7 +334,11 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
                   <button
                     key={p.label}
                     type="button"
-                    onClick={() => setPrompt(p.prompt)}
+                    onClick={() => {
+                      setPrompt(p.prompt);
+                      if (p.steps) setStepsPerLesson(p.steps);
+                      setLessonCount(1);
+                    }}
                     className="px-2.5 py-1 rounded-control text-[12px] font-medium bg-sidebar border border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-strong transition-colors cursor-pointer"
                   >
                     {p.label}
@@ -347,7 +379,7 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
                   placeholder={
                     effectiveMode === 'course'
                       ? 'Например: Курс по ладейным окончаниям для уровня 1200–1500'
-                      : 'Например: Урок на связку слоном и атаку пункта f7'
+                      : 'Например: Сделай урок по дебюту 4 коней'
                   }
                   maxLength={320}
                   className="w-full h-[36px] rounded-control bg-sidebar border border-border-subtle px-3 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent"
@@ -401,11 +433,31 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
                   <option value="1">1 шаг</option>
                   <option value="2">2 шага</option>
                   <option value="3">3 шага</option>
+                  <option value="4">4 шага</option>
+                  <option value="5">5 шагов</option>
+                  <option value="6">6 шагов</option>
                 </Select>
               </div>
             </div>
 
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {effectiveMode === 'lessons' && lessonCount === 1 ? (
+                <label className="flex items-center gap-2 text-[12.5px] text-text-secondary cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={autoFillBuilder}
+                    onChange={(e) => setAutoFillBuilder(e.target.checked)}
+                    className="w-4 h-4 accent-accent cursor-pointer"
+                  />
+                  <span>
+                    Сразу заполнить поля конструктора
+                    {!selectedCourse ? ' (создаст курс автоматически)' : ''}
+                  </span>
+                </label>
+              ) : (
+                <span />
+              )}
+
               <Button
                 type="submit"
                 variant="primary"
@@ -417,7 +469,9 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
                   ? 'Генерация и проверка...'
                   : effectiveMode === 'course'
                     ? 'Сгенерировать курс'
-                    : 'Сгенерировать уроки'}
+                    : lessonCount === 1
+                      ? 'Сгенерировать и заполнить урок'
+                      : 'Сгенерировать уроки'}
               </Button>
             </div>
           </form>
@@ -429,11 +483,13 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
           )}
 
           {/* Generated Lessons Preview */}
-          {generatedLessons.length > 0 && selectedCourse && (
+          {generatedLessons.length > 0 && (
             <div className="space-y-2.5 pt-2 border-t border-border-subtle">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[12.5px] font-medium text-text-secondary">
-                  Готовые уроки для курса «{selectedCourse.title}»: {generatedLessons.length}
+                  {selectedCourse
+                    ? `Готовые уроки для курса «${selectedCourse.title}»: ${generatedLessons.length}`
+                    : `Готовые уроки: ${generatedLessons.length}`}
                 </span>
                 {generatedLessons.length > 1 && (
                   <Button
@@ -502,8 +558,8 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
                           variant="secondary"
                           size="sm"
                           onClick={() => {
-                            onLoadLessonDraftToBuilder(lesson);
-                            onNotice(`Урок «${lesson.title}» открыт в конструкторе.`);
+                            openLessonInBuilder(lesson);
+                            onNotice(`Урок «${lesson.title}» загружен в конструктор.`);
                           }}
                         >
                           В конструктор

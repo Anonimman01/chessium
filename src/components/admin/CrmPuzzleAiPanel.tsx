@@ -87,6 +87,7 @@ export const CrmPuzzleAiPanel: React.FC<CrmPuzzleAiPanelProps> = ({
   const [difficulty, setDifficulty] = useState<PuzzleDifficulty>('medium');
   const [category, setCategory] = useState<PuzzleTopicCategory | 'auto'>('auto');
   const [useCurrentPosition, setUseCurrentPosition] = useState(false);
+  const [autoFillBuilder, setAutoFillBuilder] = useState(true);
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [isAutofilling, setIsAutofilling] = useState(false);
@@ -131,11 +132,20 @@ export const CrmPuzzleAiPanel: React.FC<CrmPuzzleAiPanelProps> = ({
       void fetchCrmAiPoolStatus().then((status) => {
         if (status) setPoolStatus(status);
       });
-      onNotice(
-        `Gemini подготовил ${res.puzzles.length} ${
-          res.puzzles.length === 1 ? 'задачу' : 'задачи'
-        } с проверкой легальности ходов${formatAiMetaNote(res.meta)}.`
-      );
+
+      const isSingleMode = useCurrentPosition || count === 1;
+      if (isSingleMode && autoFillBuilder && res.puzzles[0]) {
+        onApplyDraftToBuilder(res.puzzles[0]);
+        onNotice(
+          `Gemini сгенерировал задачу «${res.puzzles[0].title}» и сразу заполнил поля и доску конструктора${formatAiMetaNote(res.meta)}.`
+        );
+      } else {
+        onNotice(
+          `Gemini подготовил ${res.puzzles.length} ${
+            res.puzzles.length === 1 ? 'задачу' : 'задачи'
+          } с проверкой легальности ходов${formatAiMetaNote(res.meta)}.`
+        );
+      }
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Не удалось сгенерировать задачи через Gemini.');
     } finally {
@@ -345,15 +355,29 @@ export const CrmPuzzleAiPanel: React.FC<CrmPuzzleAiPanelProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <label className="flex items-center gap-2 text-[12.5px] text-text-secondary cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={useCurrentPosition}
-                  onChange={(e) => setUseCurrentPosition(e.target.checked)}
-                  className="w-4 h-4 accent-accent cursor-pointer"
-                />
-                <span>Использовать текущую позицию на доске</span>
-              </label>
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="flex items-center gap-2 text-[12.5px] text-text-secondary cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={useCurrentPosition}
+                    onChange={(e) => setUseCurrentPosition(e.target.checked)}
+                    className="w-4 h-4 accent-accent cursor-pointer"
+                  />
+                  <span>Использовать текущую позицию на доске</span>
+                </label>
+
+                {(useCurrentPosition || count === 1) && (
+                  <label className="flex items-center gap-2 text-[12.5px] text-text-secondary cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={autoFillBuilder}
+                      onChange={(e) => setAutoFillBuilder(e.target.checked)}
+                      className="w-4 h-4 accent-accent cursor-pointer"
+                    />
+                    <span>Сразу заполнить конструктор</span>
+                  </label>
+                )}
+              </div>
 
               <Button
                 type="submit"
@@ -362,7 +386,11 @@ export const CrmPuzzleAiPanel: React.FC<CrmPuzzleAiPanelProps> = ({
                 loading={isGenerating}
                 leftIcon={<Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
               >
-                {isGenerating ? 'Генерация и проверка...' : 'Сгенерировать задачи'}
+                {isGenerating
+                  ? 'Генерация и проверка...'
+                  : useCurrentPosition || count === 1
+                    ? 'Сгенерировать и заполнить'
+                    : 'Сгенерировать задачи'}
               </Button>
             </div>
           </form>
