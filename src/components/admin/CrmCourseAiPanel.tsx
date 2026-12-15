@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {
   BookPlus,
   Check,
@@ -104,6 +104,7 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
   const [autoFillBuilder, setAutoFillBuilder] = useState(true);
 
   const [isGenerating, setIsGenerating] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [isAutofilling, setIsAutofilling] = useState(false);
   const [generatedLessons, setGeneratedLessons] = useState<AiLessonDraft[]>([]);
   const [addedLessonIndices, setAddedLessonIndices] = useState<number[]>([]);
@@ -111,12 +112,25 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
   const [courseCreated, setCourseCreated] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [poolStatus, setPoolStatus] = useState<GeminiPoolStatus | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     void fetchCrmAiPoolStatus().then((status) => {
       if (status) setPoolStatus(status);
     });
   }, []);
+
+  useEffect(() => {
+    if (!isGenerating) {
+      setElapsedSec(0);
+      return;
+    }
+    const start = Date.now();
+    const id = setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - start) / 1000));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [isGenerating]);
 
   const effectiveMode: AssistantMode = mode;
 
@@ -126,6 +140,11 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
     } else {
       onEnsureCourseAndLoadLesson(lesson);
     }
+  };
+
+  const handleCancelGenerate = () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
   };
 
   const handleGenerate = async (e: React.FormEvent) => {
@@ -140,6 +159,10 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
       return;
     }
 
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     onError(null);
     onNotice(null);
     setIsGenerating(true);
@@ -148,19 +171,22 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
     try {
       if (effectiveMode === 'lessons') {
         setAddedLessonIndices([]);
-        const res = await generateLessonsWithGemini({
-          prompt: cleaned,
-          ...(selectedCourse
-            ? {
-                courseTitle: selectedCourse.title,
-                courseCategory: selectedCourse.category,
-                courseLevel: selectedCourse.levelLabel,
-                existingLessonTitles: selectedCourse.lessons.map((l) => l.title),
-              }
-            : {}),
-          lessonCount,
-          stepsPerLesson,
-        });
+        const res = await generateLessonsWithGemini(
+          {
+            prompt: cleaned,
+            ...(selectedCourse
+              ? {
+                  courseTitle: selectedCourse.title,
+                  courseCategory: selectedCourse.category,
+                  courseLevel: selectedCourse.levelLabel,
+                  existingLessonTitles: selectedCourse.lessons.map((l) => l.title),
+                }
+              : {}),
+            lessonCount,
+            stepsPerLesson,
+          },
+          controller.signal
+        );
         setGeneratedLessons(res.lessons);
         setGeneratedCourse(null);
         setWarnings(res.warnings ?? []);
@@ -183,12 +209,15 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
         }
       } else {
         setCourseCreated(false);
-        const res = await generateCourseWithGemini({
-          prompt: cleaned,
-          category: courseCategory,
-          lessonCount: Math.max(2, lessonCount),
-          stepsPerLesson,
-        });
+        const res = await generateCourseWithGemini(
+          {
+            prompt: cleaned,
+            category: courseCategory,
+            lessonCount: Math.max(2, lessonCount),
+            stepsPerLesson,
+          },
+          controller.signal
+        );
         setGeneratedCourse(res.course);
         setGeneratedLessons([]);
         setWarnings(res.warnings ?? []);
@@ -200,8 +229,15 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
         );
       }
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Ошибка генерации через Gemini.');
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        onNotice('Генерация отменена.');
+      } else {
+        onError(err instanceof Error ? err.message : 'Ошибка генерации через Gemini.');
+      }
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setIsGenerating(false);
     }
   };
@@ -436,6 +472,10 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
                   <option value="4">4 шага</option>
                   <option value="5">5 шагов</option>
                   <option value="6">6 шагов</option>
+                  <option value="7">7 шагов</option>
+                  <option value="8">8 шагов</option>
+                  <option value="9">9 шагов</option>
+                  <option value="10">10 шагов</option>
                 </Select>
               </div>
             </div>
@@ -458,21 +498,33 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
                 <span />
               )}
 
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                loading={isGenerating}
-                leftIcon={<Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
-              >
-                {isGenerating
-                  ? 'Генерация и проверка...'
-                  : effectiveMode === 'course'
-                    ? 'Сгенерировать курс'
-                    : lessonCount === 1
-                      ? 'Сгенерировать и заполнить урок'
-                      : 'Сгенерировать уроки'}
-              </Button>
+              <div className="flex items-center gap-2">
+                {isGenerating && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleCancelGenerate}
+                  >
+                    Отмена
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  loading={isGenerating}
+                  leftIcon={<Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
+                >
+                  {isGenerating
+                    ? `Генерация и проверка...${elapsedSec > 0 ? ` (${elapsedSec}с)` : ''}`
+                    : effectiveMode === 'course'
+                      ? 'Сгенерировать курс'
+                      : lessonCount === 1
+                        ? 'Сгенерировать и заполнить урок'
+                        : 'Сгенерировать уроки'}
+                </Button>
+              </div>
             </div>
           </form>
 
@@ -529,7 +581,13 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
                             {lesson.title}
                           </span>
                           <Badge variant="default">
-                            {lesson.orientation === 'w' ? 'Белые' : 'Чёрные'} · {lesson.steps.length} шага
+                            {lesson.orientation === 'w' ? 'Белые' : 'Чёрные'} ·{' '}
+                            {lesson.steps.length}{' '}
+                            {lesson.steps.length === 1
+                              ? 'шаг'
+                              : lesson.steps.length >= 2 && lesson.steps.length <= 4
+                                ? 'шага'
+                                : 'шагов'}
                           </Badge>
                         </div>
                         <p className="text-[12px] text-text-secondary">{lesson.summary}</p>

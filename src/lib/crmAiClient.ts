@@ -86,13 +86,44 @@ export interface AiCourseDraft {
 
 async function postCrmAi<TReq extends object, TRes>(
   endpoint: string,
-  payload: TReq
+  payload: TReq,
+  externalSignal?: AbortSignal
 ): Promise<TRes> {
-  const response = await fetch(resolveAiApiUrl(endpoint), {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(payload),
-  });
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 55_000);
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timeoutId);
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, {once: true});
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(resolveAiApiUrl(endpoint), {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (timedOut) {
+      throw new Error(
+        'Превышено время ожидания ответа от Gemini (55 сек). Попробуйте уменьшить количество шагов или повторить запрос.'
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
 
   const rawText = await response.text().catch(() => '');
   let data: Record<string, unknown> | null = null;
@@ -124,63 +155,78 @@ async function postCrmAi<TReq extends object, TRes>(
   return (data ?? {}) as TRes;
 }
 
-export async function generatePuzzlesWithGemini(params: {
-  prompt: string;
-  count?: number;
-  difficulty?: PuzzleDifficulty;
-  category?: PuzzleTopicCategory | 'auto';
-  currentFen?: string;
-  useCurrentPosition?: boolean;
-}): Promise<{puzzles: AiPuzzleDraft[]; warnings: string[]; meta?: AiExecutionMeta}> {
-  return postCrmAi('/api/crm/ai/generate-puzzles', params);
+export async function generatePuzzlesWithGemini(
+  params: {
+    prompt: string;
+    count?: number;
+    difficulty?: PuzzleDifficulty;
+    category?: PuzzleTopicCategory | 'auto';
+    currentFen?: string;
+    useCurrentPosition?: boolean;
+  },
+  signal?: AbortSignal
+): Promise<{puzzles: AiPuzzleDraft[]; warnings: string[]; meta?: AiExecutionMeta}> {
+  return postCrmAi('/api/crm/ai/generate-puzzles', params, signal);
 }
 
-export async function autofillPuzzleWithGemini(params: {
-  fen: string;
-  solutionMoves?: string[];
-  pgnContext?: string;
-  notes?: string;
-}): Promise<{puzzle: AiPuzzleDraft; meta?: AiExecutionMeta}> {
-  return postCrmAi('/api/crm/ai/autofill-puzzle', params);
-}
-
-export async function generateLessonsWithGemini(params: {
-  prompt: string;
-  courseTitle?: string;
-  courseCategory?: LearnCategoryId;
-  courseLevel?: string;
-  existingLessonTitles?: string[];
-  lessonCount?: number;
-  stepsPerLesson?: number;
-}): Promise<{lessons: AiLessonDraft[]; warnings: string[]; meta?: AiExecutionMeta}> {
-  return postCrmAi('/api/crm/ai/generate-lessons', params);
-}
-
-export async function generateCourseWithGemini(params: {
-  prompt: string;
-  category?: LearnCategoryId | 'auto';
-  lessonCount?: number;
-  stepsPerLesson?: number;
-}): Promise<{course: AiCourseDraft; warnings: string[]; meta?: AiExecutionMeta}> {
-  return postCrmAi('/api/crm/ai/generate-course', params);
-}
-
-export async function autofillLessonWithGemini(params: {
-  courseTitle?: string;
-  courseCategory?: LearnCategoryId;
-  orientation: 'w' | 'b';
-  steps: Array<{
+export async function autofillPuzzleWithGemini(
+  params: {
     fen: string;
-    expectedMoves: string[];
-    opponentReplySan?: string;
-    instruction?: string;
-  }>;
-  notes?: string;
-}): Promise<{
+    solutionMoves?: string[];
+    pgnContext?: string;
+    notes?: string;
+  },
+  signal?: AbortSignal
+): Promise<{puzzle: AiPuzzleDraft; meta?: AiExecutionMeta}> {
+  return postCrmAi('/api/crm/ai/autofill-puzzle', params, signal);
+}
+
+export async function generateLessonsWithGemini(
+  params: {
+    prompt: string;
+    courseTitle?: string;
+    courseCategory?: LearnCategoryId;
+    courseLevel?: string;
+    existingLessonTitles?: string[];
+    lessonCount?: number;
+    stepsPerLesson?: number;
+  },
+  signal?: AbortSignal
+): Promise<{lessons: AiLessonDraft[]; warnings: string[]; meta?: AiExecutionMeta}> {
+  return postCrmAi('/api/crm/ai/generate-lessons', params, signal);
+}
+
+export async function generateCourseWithGemini(
+  params: {
+    prompt: string;
+    category?: LearnCategoryId | 'auto';
+    lessonCount?: number;
+    stepsPerLesson?: number;
+  },
+  signal?: AbortSignal
+): Promise<{course: AiCourseDraft; warnings: string[]; meta?: AiExecutionMeta}> {
+  return postCrmAi('/api/crm/ai/generate-course', params, signal);
+}
+
+export async function autofillLessonWithGemini(
+  params: {
+    courseTitle?: string;
+    courseCategory?: LearnCategoryId;
+    orientation: 'w' | 'b';
+    steps: Array<{
+      fen: string;
+      expectedMoves: string[];
+      opponentReplySan?: string;
+      instruction?: string;
+    }>;
+    notes?: string;
+  },
+  signal?: AbortSignal
+): Promise<{
   title: string;
   summary: string;
   steps: Array<{instruction: string; hintText: string; successNote: string}>;
   meta?: AiExecutionMeta;
 }> {
-  return postCrmAi('/api/crm/ai/autofill-lesson', params);
+  return postCrmAi('/api/crm/ai/autofill-lesson', params, signal);
 }

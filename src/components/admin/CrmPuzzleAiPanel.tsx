@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {
   Check,
   ChevronDown,
@@ -90,6 +90,7 @@ export const CrmPuzzleAiPanel: React.FC<CrmPuzzleAiPanelProps> = ({
   const [autoFillBuilder, setAutoFillBuilder] = useState(true);
 
   const [isGenerating, setIsGenerating] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [isAutofilling, setIsAutofilling] = useState(false);
   const [isBatchSaving, setIsBatchSaving] = useState(false);
   const [savingIdx, setSavingIdx] = useState<number | null>(null);
@@ -97,12 +98,30 @@ export const CrmPuzzleAiPanel: React.FC<CrmPuzzleAiPanelProps> = ({
   const [drafts, setDrafts] = useState<AiPuzzleDraft[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [poolStatus, setPoolStatus] = useState<GeminiPoolStatus | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     void fetchCrmAiPoolStatus().then((status) => {
       if (status) setPoolStatus(status);
     });
   }, []);
+
+  useEffect(() => {
+    if (!isGenerating) {
+      setElapsedSec(0);
+      return;
+    }
+    const start = Date.now();
+    const id = setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - start) / 1000));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [isGenerating]);
+
+  const handleCancelGenerate = () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+  };
 
   const handleGenerate = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -112,6 +131,10 @@ export const CrmPuzzleAiPanel: React.FC<CrmPuzzleAiPanelProps> = ({
       return;
     }
 
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     onError(null);
     onNotice(null);
     setIsGenerating(true);
@@ -119,14 +142,17 @@ export const CrmPuzzleAiPanel: React.FC<CrmPuzzleAiPanelProps> = ({
     setWarnings([]);
 
     try {
-      const res = await generatePuzzlesWithGemini({
-        prompt: cleaned,
-        count: useCurrentPosition ? 1 : count,
-        difficulty,
-        category,
-        currentFen: useCurrentPosition ? activeBoardFen : undefined,
-        useCurrentPosition,
-      });
+      const res = await generatePuzzlesWithGemini(
+        {
+          prompt: cleaned,
+          count: useCurrentPosition ? 1 : count,
+          difficulty,
+          category,
+          currentFen: useCurrentPosition ? activeBoardFen : undefined,
+          useCurrentPosition,
+        },
+        controller.signal
+      );
       setDrafts(res.puzzles);
       setWarnings(res.warnings ?? []);
       void fetchCrmAiPoolStatus().then((status) => {
@@ -147,8 +173,15 @@ export const CrmPuzzleAiPanel: React.FC<CrmPuzzleAiPanelProps> = ({
         );
       }
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Не удалось сгенерировать задачи через Gemini.');
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        onNotice('Генерация отменена.');
+      } else {
+        onError(err instanceof Error ? err.message : 'Не удалось сгенерировать задачи через Gemini.');
+      }
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setIsGenerating(false);
     }
   };
@@ -379,19 +412,31 @@ export const CrmPuzzleAiPanel: React.FC<CrmPuzzleAiPanelProps> = ({
                 )}
               </div>
 
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                loading={isGenerating}
-                leftIcon={<Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
-              >
-                {isGenerating
-                  ? 'Генерация и проверка...'
-                  : useCurrentPosition || count === 1
-                    ? 'Сгенерировать и заполнить'
-                    : 'Сгенерировать задачи'}
-              </Button>
+              <div className="flex items-center gap-2">
+                {isGenerating && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleCancelGenerate}
+                  >
+                    Отмена
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  loading={isGenerating}
+                  leftIcon={<Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
+                >
+                  {isGenerating
+                    ? `Генерация и проверка...${elapsedSec > 0 ? ` (${elapsedSec}с)` : ''}`
+                    : useCurrentPosition || count === 1
+                      ? 'Сгенерировать и заполнить'
+                      : 'Сгенерировать задачи'}
+                </Button>
+              </div>
             </div>
           </form>
 

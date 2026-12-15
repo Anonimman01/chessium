@@ -196,6 +196,8 @@ function classifyGeminiError(err: unknown): {
     lower.includes('502') ||
     lower.includes('504') ||
     lower.includes('timeout') ||
+    lower.includes('таймаут') ||
+    lower.includes('aborted') ||
     lower.includes('econnreset') ||
     lower.includes('fetch failed') ||
     lower.includes('unavailable')
@@ -249,6 +251,20 @@ function mapGeminiError(err: unknown): {statusCode: number; message: string} {
   };
 }
 
+async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Таймаут запроса (${label}, ${Math.round(ms / 1000)}с).`));
+    }, ms);
+  });
+  try {
+    return await Promise.race([promise, timeoutPromise]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function callGeminiJsonWithMeta<T>(params: {
   input: string;
   systemInstruction: string;
@@ -277,28 +293,34 @@ async function callGeminiJsonWithMeta<T>(params: {
 
   for (const modelName of modelsToTry) {
     let sawOnlyRateOrTransient = true;
+    let transientFailuresOnModel = 0;
+    const perCallTimeoutMs = modelName === PRIMARY_MODEL ? 22_000 : 15_000;
 
     for (const slot of orderedSlots) {
       attempts += 1;
       try {
-        const interaction = await slot.client.interactions.create({
-          model: modelName,
-          input: params.input,
-          system_instruction: params.systemInstruction,
-          ...(modelName === PRIMARY_MODEL
-            ? {
-                generation_config: {
-                  thinking_level: params.thinkingLevel ?? 'medium',
-                },
-              }
-            : {}),
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: params.schema,
-          },
-          store: false,
-        });
+        const interaction = await withTimeout(
+          slot.client.interactions.create({
+            model: modelName,
+            input: params.input,
+            system_instruction: params.systemInstruction,
+            ...(modelName === PRIMARY_MODEL
+              ? {
+                  generation_config: {
+                    thinking_level: params.thinkingLevel ?? 'medium',
+                  },
+                }
+              : {}),
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: params.schema,
+            },
+            store: false,
+          }),
+          perCallTimeoutMs,
+          modelName
+        );
 
         const text = interaction.output_text?.trim();
         if (!text) {
@@ -335,7 +357,11 @@ async function callGeminiJsonWithMeta<T>(params: {
         if (classified.kind === 'transient') {
           slot.cooldownUntil = Date.now() + TRANSIENT_COOLDOWN_MS;
           slot.lastReason = 'transient';
-          await new Promise((resolve) => setTimeout(resolve, 350));
+          transientFailuresOnModel += 1;
+          if (modelName === PRIMARY_MODEL && transientFailuresOnModel >= 2) {
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 200));
           continue;
         }
 
@@ -535,9 +561,10 @@ function validateLessonDraft(
   const validatedSteps: GeneratedLessonStepDraft[] = [];
   for (let i = 0; i < rawSteps.length; i += 1) {
     const s = (rawSteps[i] ?? {}) as Record<string, unknown>;
-    let fenRaw = typeof s.fen === 'string' ? s.fen.trim() : '';
+    const rawFenInput = typeof s.fen === 'string' ? s.fen.trim() : '';
 
-    if (i > 0 && s.sequentialFromPreviousStep === true) {
+    let seqFen: string | null = null;
+    if (i > 0) {
       const prev = validatedSteps[i - 1];
       if (prev && prev.expectedMoves[0]) {
         try {
@@ -547,26 +574,12 @@ function validateLessonDraft(
             if (prev.opponentReplySan) {
               seqChess.move(prev.opponentReplySan);
             }
-            fenRaw = seqChess.fen();
+            seqFen = seqChess.fen();
           }
         } catch {
-          // fall back to provided s.fen
+          seqFen = null;
         }
       }
-    }
-
-    let chess: Chess;
-    try {
-      chess = new Chess(fenRaw);
-    } catch {
-      return {ok: false, error: `Урок "${title}", шаг ${i + 1}: некорректный FEN "${fenRaw}".`};
-    }
-
-    if (!hasBothKings(chess)) {
-      return {
-        ok: false,
-        error: `Урок "${title}", шаг ${i + 1}: в FEN "${fenRaw}" должны быть оба короля.`,
-      };
     }
 
     const rawExpected = Array.isArray(s.expectedMoves)
@@ -579,29 +592,79 @@ function validateLessonDraft(
       };
     }
 
-    const legalVerbose = chess.moves({verbose: true});
-    const canonicalExpected: string[] = [];
-    let primaryVerbose: (typeof legalVerbose)[number] | null = null;
-
-    for (const candidate of rawExpected) {
-      const matched = legalVerbose.find(
-        (m) =>
-          m.san === candidate ||
-          m.san.replace(/[+#]/g, '') === candidate.replace(/[+#]/g, '') ||
-          `${m.from}${m.to}${m.promotion ?? ''}` === candidate
-      );
-      if (!matched) {
-        const legalSample = legalVerbose.map((m) => m.san).slice(0, 12).join(', ');
-        return {
-          ok: false,
-          error: `Урок "${title}", шаг ${i + 1}: ход "${candidate}" нелегален в FEN "${chess.fen()}". Допустимые ходы: ${legalSample}.`,
-        };
-      }
-      if (!primaryVerbose) primaryVerbose = matched;
-      if (!canonicalExpected.includes(matched.san)) {
-        canonicalExpected.push(matched.san);
-      }
+    const candidateFens: string[] = [];
+    if (s.sequentialFromPreviousStep === true && seqFen) {
+      candidateFens.push(seqFen);
     }
+    if (rawFenInput) {
+      candidateFens.push(rawFenInput);
+    }
+    if (seqFen && !candidateFens.includes(seqFen)) {
+      candidateFens.push(seqFen);
+    }
+
+    let chess: Chess | null = null;
+    let legalVerbose: ReturnType<Chess['moves']> extends never ? never : ReturnType<Chess['moves']> = [];
+    let canonicalExpected: string[] = [];
+    let primaryVerbose: {from: string; to: string; san: string; promotion?: string} | null = null;
+    let lastAttemptError = '';
+
+    for (const candidateFen of candidateFens) {
+      let probe: Chess;
+      try {
+        probe = new Chess(candidateFen);
+      } catch {
+        lastAttemptError = `некорректный FEN "${candidateFen}"`;
+        continue;
+      }
+
+      if (!hasBothKings(probe)) {
+        lastAttemptError = `в FEN "${candidateFen}" должны быть оба короля`;
+        continue;
+      }
+
+      const movesVerbose = probe.moves({verbose: true});
+      const matchedExpected: string[] = [];
+      let firstMatched: (typeof movesVerbose)[number] | null = null;
+      let missingCandidate: string | null = null;
+
+      for (const candidate of rawExpected) {
+        const matched = movesVerbose.find(
+          (m) =>
+            m.san === candidate ||
+            m.san.replace(/[+#]/g, '') === candidate.replace(/[+#]/g, '') ||
+            `${m.from}${m.to}${m.promotion ?? ''}` === candidate
+        );
+        if (!matched) {
+          missingCandidate = candidate;
+          break;
+        }
+        if (!firstMatched) firstMatched = matched;
+        if (!matchedExpected.includes(matched.san)) {
+          matchedExpected.push(matched.san);
+        }
+      }
+
+      if (missingCandidate || matchedExpected.length === 0 || !firstMatched) {
+        const legalSample = movesVerbose.map((m) => m.san).slice(0, 12).join(', ');
+        lastAttemptError = `ход "${missingCandidate ?? rawExpected[0]}" нелегален в FEN "${probe.fen()}". Допустимые ходы: ${legalSample}`;
+        continue;
+      }
+
+      chess = probe;
+      legalVerbose = movesVerbose;
+      canonicalExpected = matchedExpected;
+      primaryVerbose = firstMatched;
+      break;
+    }
+
+    if (!chess || !primaryVerbose || canonicalExpected.length === 0) {
+      return {
+        ok: false,
+        error: `Урок "${title}", шаг ${i + 1}: ${lastAttemptError || `некорректный FEN "${rawFenInput}".`}`,
+      };
+    }
+    void legalVerbose;
 
     let canonicalReply: string | undefined;
     const replyRaw = typeof s.opponentReplySan === 'string' ? s.opponentReplySan.trim() : '';
@@ -809,7 +872,7 @@ export async function generatePuzzlesWithAi(params: {
     input: userPromptLines,
     systemInstruction: PUZZLE_SYSTEM_INSTRUCTION,
     schema: responseSchema,
-    thinkingLevel: 'high',
+    thinkingLevel: 'medium',
   });
   let rawResponse = callRes.data;
   let lastMeta = callRes.meta;
@@ -818,7 +881,7 @@ export async function generatePuzzlesWithAi(params: {
   const warnings: string[] = [];
   let candidates = Array.isArray(rawResponse.puzzles) ? rawResponse.puzzles : [];
 
-  for (let round = 0; round < 3; round += 1) {
+  for (let round = 0; round < 2; round += 1) {
     const failedFeedback: string[] = [];
     const roundValid: GeneratedPuzzleDraft[] = [];
 
@@ -835,8 +898,8 @@ export async function generatePuzzlesWithAi(params: {
 
     validated.push(...roundValid);
     const remainingNeeded = (forcedFen ? 1 : count) - validated.length;
-    if (remainingNeeded <= 0 || failedFeedback.length === 0 || round === 2) {
-      if (failedFeedback.length > 0 && round === 2) {
+    if (remainingNeeded <= 0 || failedFeedback.length === 0 || round === 1) {
+      if (failedFeedback.length > 0 && round === 1) {
         warnings.push(...failedFeedback);
       }
       break;
@@ -855,7 +918,7 @@ export async function generatePuzzlesWithAi(params: {
         .join('\n'),
       systemInstruction: PUZZLE_SYSTEM_INSTRUCTION,
       schema: responseSchema,
-      thinkingLevel: 'high',
+      thinkingLevel: 'low',
     });
     rawResponse = callRes.data;
     lastMeta = callRes.meta;
@@ -952,7 +1015,7 @@ export async function generateLessonsWithAi(params: {
   stepsPerLesson?: number;
 }): Promise<{lessons: GeneratedLessonDraft[]; warnings: string[]; meta: AiExecutionMeta}> {
   const lessonCount = Math.max(1, Math.min(4, Math.floor(params.lessonCount ?? 1)));
-  const stepsPerLesson = Math.max(1, Math.min(6, Math.floor(params.stepsPerLesson ?? 3)));
+  const stepsPerLesson = Math.max(1, Math.min(10, Math.floor(params.stepsPerLesson ?? 3)));
   const explicitCourseCategory: LearnCategoryId | null =
     params.courseCategory && VALID_LEARN_CATEGORIES.has(params.courseCategory as LearnCategoryId)
       ? (params.courseCategory as LearnCategoryId)
@@ -989,7 +1052,7 @@ export async function generateLessonsWithAi(params: {
     input: baseInput,
     systemInstruction: LESSON_SYSTEM_INSTRUCTION,
     schema,
-    thinkingLevel: 'high',
+    thinkingLevel: stepsPerLesson >= 4 ? 'low' : 'medium',
   });
   let rawResponse = callRes.data;
   let lastMeta = callRes.meta;
@@ -998,7 +1061,7 @@ export async function generateLessonsWithAi(params: {
   const warnings: string[] = [];
   let candidates = Array.isArray(rawResponse.lessons) ? rawResponse.lessons : [];
 
-  for (let round = 0; round < 3; round += 1) {
+  for (let round = 0; round < 2; round += 1) {
     const failedFeedback: string[] = [];
     const roundValid: GeneratedLessonDraft[] = [];
 
@@ -1013,8 +1076,8 @@ export async function generateLessonsWithAi(params: {
 
     validated.push(...roundValid);
     const remaining = lessonCount - validated.length;
-    if (remaining <= 0 || failedFeedback.length === 0 || round === 2) {
-      if (failedFeedback.length > 0 && round === 2) {
+    if (remaining <= 0 || failedFeedback.length === 0 || round === 1) {
+      if (failedFeedback.length > 0 && round === 1) {
         warnings.push(...failedFeedback);
       }
       break;
@@ -1029,7 +1092,7 @@ export async function generateLessonsWithAi(params: {
       ].join('\n'),
       systemInstruction: LESSON_SYSTEM_INSTRUCTION,
       schema,
-      thinkingLevel: 'high',
+      thinkingLevel: 'low',
     });
     rawResponse = callRes.data;
     lastMeta = callRes.meta;
@@ -1056,7 +1119,7 @@ export async function generateCourseWithAi(params: {
   stepsPerLesson?: number;
 }): Promise<{course: GeneratedCourseDraft; warnings: string[]; meta: AiExecutionMeta}> {
   const lessonCount = Math.max(2, Math.min(5, Math.floor(params.lessonCount ?? 3)));
-  const stepsPerLesson = Math.max(1, Math.min(6, Math.floor(params.stepsPerLesson ?? 3)));
+  const stepsPerLesson = Math.max(1, Math.min(10, Math.floor(params.stepsPerLesson ?? 3)));
 
   const schema = {
     type: 'object',
@@ -1085,7 +1148,7 @@ export async function generateCourseWithAi(params: {
     input: baseInput,
     systemInstruction: LESSON_SYSTEM_INSTRUCTION,
     schema,
-    thinkingLevel: 'high',
+    thinkingLevel: 'low',
   });
   const rawCourse = courseCall.data;
   let lastMeta = courseCall.meta;
