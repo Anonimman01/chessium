@@ -242,6 +242,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
   const parsed = useMemo(() => parseFenPosition(fen), [fen]);
   const squares = useMemo(() => getBoardSquares(orientation), [orientation]);
+  const isBoardLockedByPosition =
+    mode === 'play'
+      ? parsed.isGameOver
+      : parsed.isCheckmate || parsed.isStalemate;
 
   const isConfirmActive = Boolean(
     confirmMove && mode === 'play' && !disabled && parsed.valid && !parsed.isGameOver
@@ -284,10 +288,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
   // Clear pending promotion if board becomes disabled or game ends
   useEffect(() => {
-    if (disabled || !parsed.valid || parsed.isGameOver) {
+    if (disabled || !parsed.valid || isBoardLockedByPosition) {
       setPendingPromotion(null);
     }
-  }, [disabled, parsed.valid, parsed.isGameOver]);
+  }, [disabled, parsed.valid, isBoardLockedByPosition]);
 
   // Cancel pending confirmation or clear annotations via Escape key
   useEffect(() => {
@@ -401,12 +405,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
   const canInteractWithPiece = useCallback(
     (piece?: BoardPiece) => {
-      if (disabled || !piece || !parsed.valid || parsed.isGameOver) return false;
+      if (disabled || !piece || !parsed.valid || isBoardLockedByPosition) return false;
       if (piece.color !== parsed.turn) return false;
       if (allowedColor && piece.color !== allowedColor) return false;
       return true;
     },
-    [disabled, parsed.valid, parsed.isGameOver, parsed.turn, allowedColor]
+    [disabled, parsed.valid, isBoardLockedByPosition, parsed.turn, allowedColor]
   );
 
   const confirmPendingMove = useCallback(() => {

@@ -148,22 +148,32 @@ export const LearnPage: React.FC = () => {
   const [showHint, setShowHint] = useState(false);
   const [stepState, setStepState] = useState<'active' | 'wrong' | 'solved'>('active');
   const [wrongMoveLabel, setWrongMoveLabel] = useState<string | null>(null);
+  const [isWaitingReply, setIsWaitingReply] = useState(false);
   const replyTimerRef = useRef<number | null>(null);
+  const skipStepSyncIdRef = useRef<string | null>(null);
 
   const clearReplyTimer = useCallback(() => {
     if (replyTimerRef.current !== null && typeof window !== 'undefined') {
       window.clearTimeout(replyTimerRef.current);
       replyTimerRef.current = null;
     }
+    setIsWaitingReply(false);
   }, []);
+
+  useEffect(() => clearReplyTimer, [clearReplyTimer]);
 
   // Clamp step index when lesson changes
   useEffect(() => {
+    skipStepSyncIdRef.current = null;
     setStepIndex(0);
   }, [activeLesson?.id]);
 
   // Sync board with current active step
   useEffect(() => {
+    if (activeStep && skipStepSyncIdRef.current === activeStep.id) {
+      skipStepSyncIdRef.current = null;
+      return;
+    }
     clearReplyTimer();
     if (!activeStep) return;
     setBoardFen(activeStep.fen);
@@ -171,7 +181,6 @@ export const LearnPage: React.FC = () => {
     setShowHint(false);
     setStepState('active');
     setWrongMoveLabel(null);
-    return clearReplyTimer;
   }, [activeLesson?.id, activeStep, clearReplyTimer]);
 
   const completedSet = useMemo(
@@ -235,8 +244,20 @@ export const LearnPage: React.FC = () => {
     [activeCourse]
   );
 
+  const nextStep = useMemo(() => {
+    if (!activeLesson || stepIndex >= activeLesson.steps.length - 1) return null;
+    return activeLesson.steps[stepIndex + 1] ?? null;
+  }, [activeLesson, stepIndex]);
+
+  const canContinueDirectly = useMemo(() => {
+    if (stepState !== 'solved' || isWaitingReply || !nextStep) return false;
+    const key = (fen: string) => fen.trim().split(/\s+/).slice(0, 4).join(' ');
+    return key(nextStep.fen) === key(boardFen);
+  }, [stepState, isWaitingReply, nextStep, boardFen]);
+
   const handleResetStep = () => {
     if (!activeStep) return;
+    skipStepSyncIdRef.current = null;
     clearReplyTimer();
     setBoardFen(activeStep.fen);
     setLastMove(null);
@@ -246,7 +267,13 @@ export const LearnPage: React.FC = () => {
 
   const handleBoardMove = useCallback(
     (payload: ChessMovePayload) => {
-      if (!activeStep || !activeLesson || stepState === 'solved') return;
+      if (!activeStep || !activeLesson || isWaitingReply) return;
+      if (stepState === 'solved' && !canContinueDirectly) return;
+
+      const targetIndex = canContinueDirectly ? stepIndex + 1 : stepIndex;
+      const targetStep = activeLesson.steps[targetIndex];
+      if (!targetStep) return;
+
       try {
         const chess = new Chess(boardFen);
         const move = chess.move({
@@ -256,8 +283,18 @@ export const LearnPage: React.FC = () => {
         });
         if (!move) return;
 
-        const isExpected = activeStep.expectedMoves.includes(move.san);
+        if (canContinueDirectly) {
+          skipStepSyncIdRef.current = targetStep.id;
+          setStepIndex(targetIndex);
+          setShowHint(false);
+        }
+
+        const isExpected = targetStep.expectedMoves.includes(move.san);
         if (!isExpected) {
+          if (canContinueDirectly) {
+            setBoardFen(targetStep.fen);
+            setLastMove(null);
+          }
           setWrongMoveLabel(move.san);
           setStepState('wrong');
           return;
@@ -268,11 +305,13 @@ export const LearnPage: React.FC = () => {
         setLastMove({from: move.from, to: move.to});
         setStepState('solved');
 
-        if (activeStep.opponentReplySan && typeof window !== 'undefined') {
-          const replySan = activeStep.opponentReplySan;
+        if (targetStep.opponentReplySan && typeof window !== 'undefined') {
+          const replySan = targetStep.opponentReplySan;
           const nextFenSnapshot = chess.fen();
           clearReplyTimer();
+          setIsWaitingReply(true);
           replyTimerRef.current = window.setTimeout(() => {
+            replyTimerRef.current = null;
             try {
               const replyChess = new Chess(nextFenSnapshot);
               const reply = replyChess.move(replySan);
@@ -282,11 +321,13 @@ export const LearnPage: React.FC = () => {
               }
             } catch {
               // ignore invalid reply fallback
+            } finally {
+              setIsWaitingReply(false);
             }
           }, 380);
         }
 
-        const isLastStep = stepIndex >= activeLesson.steps.length - 1;
+        const isLastStep = targetIndex >= activeLesson.steps.length - 1;
         if (isLastStep) {
           setProgress((prev) =>
             markLearnLessonCompleted(prev, activeLesson.id, activeCourse?.id ?? null)
@@ -300,7 +341,9 @@ export const LearnPage: React.FC = () => {
       activeStep,
       activeLesson,
       activeCourse?.id,
+      isWaitingReply,
       stepState,
+      canContinueDirectly,
       boardFen,
       stepIndex,
       clearReplyTimer,
@@ -527,7 +570,7 @@ export const LearnPage: React.FC = () => {
                         fen={boardFen}
                         orientation={activeLesson.orientation}
                         mode="puzzle"
-                        disabled={stepState === 'solved'}
+                        disabled={isWaitingReply || (stepState === 'solved' && !canContinueDirectly)}
                         lastMove={lastMove}
                         hintArrows={showHint ? activeStep.hintArrows ?? null : null}
                         boardTheme={settings.boardTheme}
@@ -608,6 +651,13 @@ export const LearnPage: React.FC = () => {
                             <p className="text-[13px] text-text-secondary leading-relaxed">
                               {activeStep.successNote}
                             </p>
+                            {!isLastStepInLesson && (
+                              <p className="text-[12px] text-success-text/90">
+                                {canContinueDirectly
+                                  ? 'Можете сделать следующий ход прямо на доске или нажать «Следующий шаг».'
+                                  : 'Нажмите «Следующий шаг», чтобы перейти к новому заданию.'}
+                              </p>
+                            )}
                           </div>
                         )}
 
