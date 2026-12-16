@@ -142,18 +142,19 @@ export interface FullGameAnalysisReport {
   source: 'server' | 'wasm';
 }
 
+export type AnalysisDepthOption = 14 | 16 | 18;
+
 export const SERVER_BUSY_QUEUE_THRESHOLD = 2;
 export const SERVER_BUSY_WAIT_SECONDS_THRESHOLD = 10;
 
 // Shared analysis targets kept consistent across live position view and full-game review.
-// Note: Current Oracle worker clamps /analyze-position movetimeMs to [40, 3000]
-// and /analyze-game movetimeMs to [50, 400] with hardcoded depth: 14, multiPv: 1.
-export const POSITION_ANALYSIS_DEPTH = 14;
+export const POSITION_ANALYSIS_DEPTH = 16;
 export const POSITION_SERVER_MOVETIME_MS = 2800;
-export const GAME_ANALYSIS_DEPTH = 14;
+export const GAME_ANALYSIS_DEPTH = 16;
+export const GAME_ANALYSIS_MULTIPV = 3;
 export const GAME_ANALYSIS_SERVER_MOVETIME_MS = 400;
-export const POSITION_WASM_SAFETY_MS = 15000;
-export const GAME_WASM_SAFETY_MS = 15000;
+export const POSITION_WASM_SAFETY_MS = 20000;
+export const GAME_WASM_SAFETY_MS = 28000;
 
 export function getConfiguredStockfishServerUrl(): string | null {
   const raw =
@@ -470,7 +471,7 @@ export function evalToWhiteWinPct(evalObj: PositionEvaluation): number {
 }
 
 export function classifyWinPctLoss(winPctLoss: number): MoveClassification {
-  if (winPctLoss <= 2.0) return 'best';
+  if (winPctLoss <= 0.35) return 'best';
   if (winPctLoss <= 5.5) return 'good';
   if (winPctLoss <= 10.5) return 'inaccuracy';
   if (winPctLoss <= 20.0) return 'mistake';
@@ -659,6 +660,7 @@ export function buildFullGameReportFromEvaluations(
     evalBefore: PositionEvaluation | null;
     evalAfter: PositionEvaluation | null;
     depthAfter: number;
+    isBook?: boolean;
   }>,
   totalPlies: number,
   source: 'server' | 'wasm'
@@ -723,7 +725,9 @@ export function buildFullGameReportFromEvaluations(
         (item.color === 'w' ? secondLine.mateWhite > 0 : secondLine.mateWhite < 0);
 
       isOnlyMateLine = firstIsMoverMate && !secondIsMoverMate;
-      isGreatMove = isOnlyMateLine || winGap >= 18 || cpGap >= 220;
+      isGreatMove =
+        isOnlyMateLine ||
+        (!item.isBook && item.ply >= 6 && (winGap >= 15 || cpGap >= 180));
     }
 
     const beforeMateForMover =
@@ -761,6 +765,8 @@ export function buildFullGameReportFromEvaluations(
     let classification: MoveClassification;
     if (isBestPlayed) {
       classification = isGreatMove ? 'great' : 'best';
+    } else if (item.isBook && !afterMateForOpponent && winPctLoss <= 4.0) {
+      classification = winPctLoss <= 0.35 ? 'best' : 'good';
     } else if (missedForcedMate || missedWinningChance) {
       classification = 'miss';
     } else {
@@ -1049,7 +1055,12 @@ class StockfishWasmManager {
       const movetimeMs = useMovetime
         ? Math.max(40, Math.min(15000, Math.floor(options.movetimeMs!)))
         : null;
-      const safetyTimeoutMs = movetimeMs !== null ? movetimeMs + 2500 : POSITION_WASM_SAFETY_MS;
+      const safetyTimeoutMs =
+        movetimeMs !== null
+          ? movetimeMs + 2500
+          : maxDepth >= 16
+            ? GAME_WASM_SAFETY_MS
+            : POSITION_WASM_SAFETY_MS;
 
       if (this.lastMultiPv !== multiPv) {
         worker.postMessage(`setoption name MultiPV value ${multiPv}`);
@@ -1489,6 +1500,7 @@ export async function analyzeGameWithRemoteStream(
     signal?: AbortSignal;
     movetimeMs?: number;
     depth?: number;
+    multiPv?: number;
     fixedDepth?: boolean;
   }
 ): Promise<
@@ -1509,6 +1521,7 @@ export async function analyzeGameWithRemoteStream(
         fens,
         movetimeMs: callbacks.movetimeMs ?? GAME_ANALYSIS_SERVER_MOVETIME_MS,
         depth: callbacks.depth ?? GAME_ANALYSIS_DEPTH,
+        multiPv: Math.max(1, Math.min(3, callbacks.multiPv ?? GAME_ANALYSIS_MULTIPV)),
         fixedDepth: callbacks.fixedDepth === true,
       }),
       signal: callbacks.signal,

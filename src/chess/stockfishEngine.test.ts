@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  GAME_ANALYSIS_MULTIPV,
   buildFullGameReportFromEvaluations,
   buildPositionEvaluationFromUciMap,
   centipawnsToWhiteAdvantagePct,
@@ -302,4 +303,74 @@ test('buildFullGameReportFromEvaluations classifies great and miss moves with Ru
   assert.equal(report.byPly[4]?.classification, 'blunder');
   assert.equal(report.byPly[4]?.reason, 'Допущен мат в 2');
 });
+
+test('MultiPV=3 config, strict Win% best threshold, tactical great move, and opening book protection', () => {
+  assert.equal(GAME_ANALYSIS_MULTIPV, 3);
+  assert.equal(classifyWinPctLoss(0.35), 'best');
+  assert.equal(classifyWinPctLoss(1.5), 'good');
+
+  const makeEval = (
+    cp: number,
+    topLines: Array<{san: string; scorePawns: number; evalLabel: string}>
+  ) => ({
+    valid: true,
+    turn: 'w' as const,
+    scorePawns: cp / 100,
+    evalLabel: `${cp / 100}`,
+    whiteAdvantagePct: centipawnsToWhiteAdvantagePct(cp, null),
+    mateIn: null,
+    isGameOver: false,
+    topLines: topLines.map((l) => ({
+      san: l.san,
+      from: 'e2',
+      to: 'e4',
+      evalLabel: l.evalLabel,
+      scorePawns: l.scorePawns,
+      pvSan: [l.san],
+    })),
+  });
+
+  const report = buildFullGameReportFromEvaluations(
+    [
+      {
+        ply: 2,
+        fenBefore: STANDARD_INITIAL_FEN,
+        fenAfter: 'fen-book',
+        san: 'e5',
+        color: 'b',
+        isBook: true,
+        evalBefore: makeEval(30, [
+          {san: 'c5', scorePawns: 0.2, evalLabel: '+0.2'},
+          {san: 'e5', scorePawns: 0.3, evalLabel: '+0.3'},
+        ]),
+        evalAfter: makeEval(45, []),
+        depthAfter: 16,
+      },
+      {
+        ply: 7,
+        fenBefore: 'fen-mid',
+        fenAfter: 'fen-tactic',
+        san: 'Nxf7',
+        color: 'w',
+        isBook: false,
+        evalBefore: makeEval(240, [
+          {san: 'Nxf7', scorePawns: 2.4, evalLabel: '+2.4'},
+          {san: 'Qe2', scorePawns: 0.2, evalLabel: '+0.2'},
+          {san: 'd4', scorePawns: 0.0, evalLabel: '0.0'},
+        ]),
+        evalAfter: makeEval(240, []),
+        depthAfter: 16,
+      },
+    ],
+    7,
+    'server'
+  );
+
+  // Opening book move stays 'good'/'best' even if #2 line
+  assert.equal(report.byPly[2]?.classification, 'good');
+  // At ply >= 6 with MultiPV >= 2 and large gap, #1 move is marked 'great'
+  assert.equal(report.byPly[7]?.classification, 'great');
+  assert.equal(report.byPly[7]?.reason, 'Единственный сильный ход');
+});
+
 

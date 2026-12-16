@@ -1,0 +1,470 @@
+Windows PowerShell
+(C) Корпорация Майкрософт (Microsoft Corporation). Все права защищены.
+
+Установите последнюю версию PowerShell для новых функций и улучшения! https://aka.ms/PSWindows
+
+PS C:\Users\user> ssh -i "C:\Users\user\Downloads\ssh-key-2026-12-13.key" ubuntu@147.15.135.249
+Welcome to Ubuntu 24.04.5 LTS (GNU/Linux 7.0.0-1013-oracle x86_64)
+
+ * Documentation:  https://help.ubuntu.com
+ * Management:     https://landscape.canonical.com
+ * Support:        https://ubuntu.com/pro
+
+This system has been minimized by removing packages and content that are
+not required on a system that users do not log into.
+
+To restore this content, you can run the 'unminimize' command.
+Last login: Sun Dec 13 11:53:10 2026 from 144.124.199.212
+ubuntu@my-vnic:~$ ls -la
+total 44
+drwxr-x--- 7 ubuntu ubuntu 4096 Dec 13 13:40 .
+drwxr-xr-x 4 root   root   4096 Dec 13 11:21 ..
+-rw------- 1 ubuntu ubuntu 3080 Dec 13 14:18 .bash_history
+-rw-r--r-- 1 ubuntu ubuntu  220 Mar 31  2024 .bash_logout
+-rw-r--r-- 1 ubuntu ubuntu 3771 Mar 31  2024 .bashrc
+drwx------ 2 ubuntu ubuntu 4096 Dec 13 11:23 .cache
+drwxrwxr-x 4 ubuntu ubuntu 4096 Dec 13 11:56 .npm
+drwxrwxr-x 5 ubuntu ubuntu 4096 Dec 13 12:00 .pm2
+-rw-r--r-- 1 ubuntu ubuntu  807 Mar 31  2024 .profile
+drwx------ 2 ubuntu ubuntu 4096 Dec 13 11:21 .ssh
+-rw-r--r-- 1 ubuntu ubuntu    0 Dec 13 11:25 .sudo_as_admin_successful
+drwxrwxr-x 8 ubuntu ubuntu 4096 Dec 13 12:00 chessium
+ubuntu@my-vnic:~$ cd ~/chessium
+pm2 list
+git pull
+npm install
+┌────┬──────────────────┬──────────┬──────┬───────────┬──────────┬──────────┐
+│ id │ name             │ mode     │ ↺    │ status    │ cpu      │ memory   │
+├────┼──────────────────┼──────────┼──────┼───────────┼──────────┼──────────┤
+│ 0  │ chessium-game    │ fork     │ 0    │ online    │ 0%       │ 29.3mb   │
+└────┴──────────────────┴──────────┴──────┴───────────┴──────────┴──────────┘
+host metrics | cpu: 0.2% | ram usage: 31.1% | ens3: ⇓ 0mb/s ⇑ 2kb/s
+remote: Enumerating objects: 1032, done.
+remote: Counting objects: 100% (1032/1032), done.
+remote: Compressing objects: 100% (878/878), done.
+remote: Total 898 (delta 580), reused 0 (delta 0), pack-reused 0 (from 0)
+Receiving objects: 100% (898/898), 8.71 MiB | 8.90 MiB/s, done.
+Resolving deltas: 100% (580/580), completed with 90 local objects.
+From https://github.com/Anonimman01/chessium
+   f527360..92434f6  main       -> origin/main
+Updating f527360..92434f6
+Fast-forward
+ .env.example                                                                |   13 +-
+ api/admin/online-users.ts                                                   |  103 +
+ api/crm/ai/[action].ts                                                      |  194 ++
+ bun.lock                                                                    |  741 +++++-
+ dev-dist/sw.js                                                              |  116 +
+ dev-dist/workbox-afac4cd2.js                                                | 4556 +++++++++++++++++++++++++++++++++++
+ index.html                                                                  |    7 +
+ package.json                                                                |    9 +-
+ public/apple-touch-icon.png                                                 |  Bin 0 -> 4658 bytes
+ public/assets/aistudio/Paste_December_14__2026_-_6_47PM_6d123e1c            |   15 +
+ public/assets/aistudio/Screenshot_20261215_182539_7b698aca.jpg              |  Bin 0 -> 293222 bytes
+ public/assets/aistudio/Screenshot_20261215_183728_3a49699c.jpg              |  Bin 0 -> 213937 bytes
+ public/assets/aistudio/Screenshot_20261215_194440_06473cc5.jpg              |  Bin 0 -> 221591 bytes
+ public/assets/aistudio/Screenshot_20261215_194444_47ed84c5.jpg              |  Bin 0 -> 244793 bytes
+ public/assets/aistudio/Screenshot_20261215_201719_09bd53a9.jpg              |  Bin 0 -> 7805 bytes
+ public/assets/aistudio/Screenshot_20261215_215537_1c48e036.jpg              |  Bin 0 -> 225653 bytes
+ public/assets/aistudio/Screenshot_20261216_000503_f3c64cc6.jpg              |  Bin 0 -> 336019 bytes
+ public/assets/aistudio/Screenshot_20261216_174155_71fa2678.jpg              |  Bin 0 -> 165650 bytes
+ public/assets/aistudio/Screenshot_20261216_174225_3ead1257.jpg              |  Bin 0 -> 199503 bytes
+ public/assets/aistudio/Screenshot_20261216_182608_aa09fc10.jpg              |  Bin 0 -> 290859 bytes
+ public/assets/aistudio/Screenshot_20261216_182612_2c98ef57.jpg              |  Bin 0 -> 321101 bytes
+ public/assets/aistudio/______________2026-12-13_205642_3a4be0e7.png         |  Bin 0 -> 870 bytes
+ public/assets/aistudio/______________2026-12-13_205659_4a1a5036.png         |  Bin 0 -> 10473 bytes
+ public/assets/aistudio/______________2026-12-16_214021_4a538225.png         |  Bin 0 -> 98657 bytes
+ public/assets/aistudio/______________2026-12-16_221613_1d4e86ad.png         |  Bin 0 -> 108713 bytes
+ .../assets/aistudio/_______________Chessium___________________9275459b.png  |  Bin 0 -> 1405270 bytes
+ public/assets/aistudio/_____________________________d557c76a.png            |  Bin 0 -> 1272669 bytes
+ public/assets/aistudio/image_04ce5852.png                                   |  Bin 0 -> 37787 bytes
+ public/assets/aistudio/image_13b574a1.png                                   |  Bin 0 -> 40031 bytes
+ public/assets/aistudio/image_171d8d77.png                                   |  Bin 0 -> 236294 bytes
+ public/assets/aistudio/image_1de56ddc.png                                   |  Bin 0 -> 149843 bytes
+ public/assets/aistudio/image_2672e76c.png                                   |  Bin 0 -> 307539 bytes
+ public/assets/aistudio/image_28121685.png                                   |  Bin 0 -> 22665 bytes
+ public/assets/aistudio/image_3354669b.png                                   |  Bin 0 -> 46359 bytes
+ public/assets/aistudio/image_3511772f.png                                   |  Bin 0 -> 59383 bytes
+ public/assets/aistudio/image_355dac19.png                                   |  Bin 0 -> 44018 bytes
+ public/assets/aistudio/image_3ea8de92.png                                   |  Bin 0 -> 2490 bytes
+ public/assets/aistudio/image_4bee08a8.png                                   |  Bin 0 -> 44780 bytes
+ public/assets/aistudio/image_671295a5.png                                   |  Bin 0 -> 60351 bytes
+ public/assets/aistudio/image_6c8733ea.png                                   |  Bin 0 -> 126185 bytes
+ public/assets/aistudio/image_70780418.png                                   |  Bin 0 -> 130341 bytes
+ public/assets/aistudio/image_7608ed9b.png                                   |  Bin 0 -> 215101 bytes
+ public/assets/aistudio/image_7b1a11d3.png                                   |  Bin 0 -> 80758 bytes
+ public/assets/aistudio/image_93ec10d0.png                                   |  Bin 0 -> 91101 bytes
+ public/assets/aistudio/image_9a3ea733.png                                   |  Bin 0 -> 120113 bytes
+ public/assets/aistudio/image_9c15fd30.png                                   |  Bin 0 -> 5131 bytes
+ public/assets/aistudio/image_a1812343.png                                   |  Bin 0 -> 132880 bytes
+ public/assets/aistudio/image_a3408629.png                                   |  Bin 0 -> 19096 bytes
+ public/assets/aistudio/image_a7f97e5f.png                                   |  Bin 0 -> 103317 bytes
+ public/assets/aistudio/image_b5036392.png                                   |  Bin 0 -> 26075 bytes
+ public/assets/aistudio/image_b5cd7111.png                                   |  Bin 0 -> 213539 bytes
+ public/assets/aistudio/image_b75a7b05.png                                   |  Bin 0 -> 200641 bytes
+ public/assets/aistudio/image_bc515493.png                                   |  Bin 0 -> 87525 bytes
+ public/assets/aistudio/image_bcb82e8a.png                                   |  Bin 0 -> 48552 bytes
+ public/assets/aistudio/image_bdc00ee7.png                                   |  Bin 0 -> 56686 bytes
+ public/assets/aistudio/image_c4447cf4.png                                   |  Bin 0 -> 109772 bytes
+ public/assets/aistudio/image_c5aa58f8.png                                   |  Bin 0 -> 74094 bytes
+ public/assets/aistudio/image_c8f5517a.png                                   |  Bin 0 -> 5945 bytes
+ public/assets/aistudio/image_d3418547.png                                   |  Bin 0 -> 5001 bytes
+ public/assets/aistudio/image_db71775d.png                                   |  Bin 0 -> 25476 bytes
+ public/assets/aistudio/image_fc0aa248.png                                   |  Bin 0 -> 17600 bytes
+ public/assets/aistudio/image_fcc464c1.png                                   |  Bin 0 -> 34810 bytes
+ public/assets/aistudio/image_fda80ab7.png                                   |  Bin 0 -> 10156 bytes
+ public/assets/aistudio/knight_jump_f60f73b8.gif                             |  Bin 0 -> 445351 bytes
+ public/assets/aistudio/photo_5267115835191403899_y_07e22289.jpg             |  Bin 0 -> 74773 bytes
+ public/assets/aistudio/photo_5267115835191403900_y_bc42a108.jpg             |  Bin 0 -> 74082 bytes
+ public/assets/aistudio/photo_5267115835191403901_y_a68ffa25.jpg             |  Bin 0 -> 87881 bytes
+ public/icon.svg                                                             |   22 +
+ public/pwa-192x192.png                                                      |  Bin 0 -> 5001 bytes
+ public/pwa-512x512.png                                                      |  Bin 0 -> 13405 bytes
+ public/pwa-maskable-512x512.png                                             |  Bin 0 -> 4332 bytes
+ server.ts                                                                   |  318 ++-
+ server/crmAiService.test.ts                                                 |  171 ++
+ server/crmAiService.ts                                                      | 1787 ++++++++++++++
+ server/game-server.ts                                                       |   28 +-
+ server/gameRoomManager.test.ts                                              |  250 +-
+ server/gameRoomManager.ts                                                   |  451 +++-
+ server/pushService.test.ts                                                  |   87 +
+ server/pushService.ts                                                       |  522 ++++
+ server/stockfish-worker.ts                                                  |  235 +-
+ src/App.tsx                                                                 |   55 +-
+ src/chess/achievementsLogic.test.ts                                         |  169 ++
+ src/chess/achievementsLogic.ts                                              |  174 ++
+ src/chess/analysisDatabase.ts                                               |   90 +
+ src/chess/analysisEvaluator.ts                                              |   58 +-
+ src/chess/index.ts                                                          |   11 +
+ src/chess/learnCurriculum.test.ts                                           |  187 ++
+ src/chess/learnCurriculum.ts                                                |   31 +
+ src/chess/learnLineParser.ts                                                |  243 ++
+ src/chess/learnStorage.ts                                                   |  614 +++++
+ src/chess/learnTypes.ts                                                     |   84 +
+ src/chess/material.test.ts                                                  |   71 +
+ src/chess/material.ts                                                       |  134 ++
+ src/chess/openings.test.ts                                                  |   68 +
+ src/chess/puzzleBuilder.test.ts                                             |  187 ++
+ src/chess/puzzleBuilder.ts                                                  |  531 ++++
+ src/chess/puzzleLogic.test.ts                                               |   53 +
+ src/chess/puzzleLogic.ts                                                    |  189 +-
+ src/chess/puzzleTypes.ts                                                    |    2 +
+ src/chess/ratingLogic.ts                                                    |    4 +-
+ src/chess/ratingTypes.ts                                                    |    7 +-
+ src/chess/recentGames.test.ts                                               |  219 ++
+ src/chess/recentGames.ts                                                    |  276 +++
+ src/chess/settingsStorage.test.ts                                           |   11 +
+ src/chess/settingsStorage.ts                                                |    3 +
+ src/chess/settingsTypes.ts                                                  |   48 +-
+ src/chess/stockfishEngine.test.ts                                           |  246 +-
+ src/chess/stockfishEngine.ts                                                |  845 ++++++-
+ src/chess/tournamentTypes.ts                                                |    2 +-
+ src/chess/uiPreferences.test.ts                                             |   53 +
+ src/chess/uiPreferences.ts                                                  |  143 ++
+ src/components/AnalyzeBannerCard.tsx                                        |   10 +-
+ src/components/HeroBanner.tsx                                               |   16 +-
+ src/components/MobileMoreMenu.tsx                                           |  131 +-
+ src/components/OnlinePlayersCard.tsx                                        |    6 +-
+ src/components/QuickStartCard.tsx                                           |   14 +-
+ src/components/RatingCard.tsx                                               |   84 +-
+ src/components/RecentGamesCard.tsx                                          |  156 +-
+ src/components/Sidebar.tsx                                                  |  127 +-
+ src/components/SidebarIcons.tsx                                             |   30 +
+ src/components/TopBar.tsx                                                   |  557 +++--
+ src/components/TournamentCard.tsx                                           |    6 +-
+ src/components/admin/CrmCourseAiPanel.tsx                                   |  732 ++++++
+ src/components/admin/CrmPuzzleAiPanel.tsx                                   |  544 +++++
+ src/components/admin/LearnCoursesCrmTab.tsx                                 | 1881 +++++++++++++++
+ src/components/admin/UsersPresenceCrmTab.tsx                                |  380 +++
+ src/components/admin/index.ts                                               |    6 +
+ src/components/analysis/AnalysisDatabasePanel.tsx                           |    8 +-
+ src/components/analysis/AnalysisMovesTab.tsx                                |  209 +-
+ src/components/analysis/EvaluationBar.tsx                                   |    4 +-
+ src/components/analysis/EvaluationGraph.tsx                                 |  198 ++
+ src/components/analysis/GameAnalysisProgressView.tsx                        |  124 +
+ src/components/analysis/GameComparisonPanel.tsx                             |  267 ++
+ src/components/analysis/MoveReviewCard.tsx                                  |  175 ++
+ src/components/analysis/index.ts                                            |    5 +
+ src/components/analysis/moveClassificationMeta.ts                           |  104 +
+ src/components/chess/ChessBoard.tsx                                         |  415 +++-
+ src/components/chess/ChessPiece.tsx                                         |   17 +-
+ src/components/chess/ChessSquare.tsx                                        |  130 +-
+ src/components/chess/MaterialStrip.tsx                                      |  142 ++
+ src/components/chess/PromotionDialog.tsx                                    |   17 +-
+ src/components/chess/chess-board.types.ts                                   |   46 +
+ src/components/chess/index.ts                                               |    4 +
+ src/components/chess/pieces/ChessPieceSetSvg.tsx                            |  317 +++
+ src/components/layout/NavIcon.tsx                                           |    4 +
+ src/components/layout/PageHeader.tsx                                        |   45 +-
+ src/components/layout/navigation.test.ts                                    |   16 +-
+ src/components/layout/navigation.ts                                         |   14 +-
+ src/components/play/GameControlsPanel.tsx                                   |    2 +-
+ src/components/play/GameResultModal.tsx                                     |  163 +-
+ src/components/play/MoveHistoryPanel.tsx                                    |   30 +-
+ src/components/play/PlayerClockBar.tsx                                      |   90 +-
+ src/components/play/index.ts                                                |    6 +-
+ src/components/profile/ProfileAchievements.tsx                              |  228 +-
+ src/components/profile/ProfileGameViewerModal.tsx                           |  470 ++++
+ src/components/profile/ProfileHeader.tsx                                    |   95 +-
+ src/components/profile/ProfileRatingSection.tsx                             |    6 +-
+ src/components/profile/ProfileRecentGames.tsx                               |  447 +++-
+ src/components/profile/ProfileStatsSection.tsx                              |   45 +-
+ src/components/profile/index.ts                                             |    1 +
+ src/components/puzzles/PuzzleBoardPanel.tsx                                 |   53 +-
+ src/components/puzzles/PuzzleInfoPanel.tsx                                  |   18 +-
+ src/components/pwa/OfflineIndicator.tsx                                     |   20 +
+ src/components/pwa/PWAInstallButton.tsx                                     |  154 ++
+ src/components/pwa/index.ts                                                 |    3 +
+ src/components/rating/LeaderboardTable.tsx                                  |   80 +-
+ src/components/rating/RatingHistoryChart.tsx                                |  455 ++--
+ src/components/rating/RatingProfileCard.tsx                                 |  181 +-
+ src/components/rating/RatingStatsCard.tsx                                   |  106 +-
+ src/components/tournaments/CreateTournamentDialog.tsx                       |   10 +-
+ src/components/tournaments/TournamentCard.tsx                               |    2 +-
+ src/components/tournaments/TournamentDetails.tsx                            |  138 +-
+ src/components/tournaments/TournamentEmptyState.tsx                         |   28 +-
+ src/components/tournaments/TournamentFilters.tsx                            |    3 +-
+ src/components/tournaments/TournamentHeader.tsx                             |    9 +-
+ src/components/tournaments/TournamentParticipants.tsx                       |   22 +-
+ src/components/tournaments/TournamentStandings.tsx                          |  277 ++-
+ src/components/ui/Button.tsx                                                |    7 +-
+ src/components/ui/Card.tsx                                                  |    6 +-
+ src/components/ui/Tabs.tsx                                                  |   10 +-
+ src/contexts/AuthContext.tsx                                                |   54 +-
+ src/hooks/index.ts                                                          |   26 +-
+ src/hooks/useAdminAccess.ts                                                 |   25 +
+ src/hooks/useBotChessGame.ts                                                |  554 +++++
+ src/hooks/useHybridStockfishAnalysis.ts                                     |  280 ++-
+ src/hooks/useLocalChessGame.ts                                              |    6 +-
+ src/hooks/useOnlineChessGame.ts                                             |  792 +++++-
+ src/hooks/useOnlineStatus.ts                                                |   24 +
+ src/hooks/usePWAInstall.ts                                                  |   63 +
+ src/hooks/usePlayerProfile.ts                                               |   50 +-
+ src/hooks/usePresenceHeartbeat.ts                                           |  234 ++
+ src/hooks/usePushNotifications.ts                                           |  131 +
+ src/hooks/usePuzzleSession.ts                                               |  224 +-
+ src/hooks/useUiPreferences.ts                                               |   73 +
+ src/index.css                                                               |   27 +
+ src/lib/crmAiClient.ts                                                      |  232 ++
+ src/lib/supabase/adminService.test.ts                                       |  352 +++
+ src/lib/supabase/adminService.ts                                            | 1166 +++++++++
+ src/lib/supabase/analysisService.ts                                         |   39 +-
+ src/lib/supabase/authValidation.test.ts                                     |    1 +
+ src/lib/supabase/database.types.ts                                          |  429 ++++
+ src/lib/supabase/devTeamService.test.ts                                     |  152 ++
+ src/lib/supabase/devTeamService.ts                                          |  163 ++
+ src/lib/supabase/profileService.ts                                          |  218 +-
+ src/lib/supabase/ratingService.test.ts                                      |  273 +++
+ src/lib/supabase/ratingService.ts                                           |  578 +++++
+ src/lib/supabase/recentGamesService.ts                                      |  369 +++
+ src/lib/supabase/sessionGuard.ts                                            |  101 +
+ src/lib/supabase/syncAndMigration.test.ts                                   |    1 +
+ src/main.tsx                                                                |   24 +
+ src/pages/AdminCrmPage.tsx                                                  | 1876 +++++++++++++++
+ src/pages/AnalysisPage.tsx                                                  | 1556 +++++++++---
+ src/pages/FriendsPage.tsx                                                   |  384 ++-
+ src/pages/HomePage.tsx                                                      |   18 +-
+ src/pages/LearnPage.tsx                                                     | 1852 ++++++++++++++
+ src/pages/MessagesPage.tsx                                                  |  938 +++++++-
+ src/pages/PlayPage.tsx                                                      | 2444 ++++++++++++++++---
+ src/pages/PlayerProfilePage.tsx                                             |  675 ++++++
+ src/pages/ProfilePage.tsx                                                   |  340 ++-
+ src/pages/PuzzlesPage.tsx                                                   |  823 ++++++-
+ src/pages/RatingPage.tsx                                                    |  394 ++-
+ src/pages/SettingsPage.tsx                                                  |  796 ++++--
+ src/pages/TournamentsPage.tsx                                               |  261 +-
+ src/pages/auth/LoginPage.tsx                                                |    1 +
+ src/pages/auth/RegisterPage.tsx                                             |   15 +-
+ src/sw.ts                                                                   |  202 ++
+ src/utils/dashboardLogic.ts                                                 |    2 +
+ src/utils/presenceHelpers.test.ts                                           |  132 +
+ src/utils/presenceHelpers.ts                                                |  267 ++
+ src/utils/pushNotifications.ts                                              |  439 ++++
+ src/utils/socialStorage.ts                                                  |   96 +
+ supabase/README.md                                                          |    8 +
+ supabase/migrations/202612130005_admin_crm_puzzles_tournaments.sql          |  442 ++++
+ supabase/migrations/202612130006_online_ratings_and_leaderboard.sql         |  357 +++
+ supabase/migrations/202612130007_devteam_updates.sql                        |   41 +
+ supabase/migrations/202612130008_devteam_admin_strict.sql                   |   23 +
+ supabase/migrations/202612140001_supabase_linter_fixes.sql                  |   99 +
+ supabase/migrations/202612140002_recent_played_games_5d.sql                 |  123 +
+ supabase/migrations/202612150001_learn_courses.sql                          |   97 +
+ supabase/migrations/202612150002_fix_is_admin_and_rls_grants.sql            |   38 +
+ supabase/migrations/202612160001_tournament_online_match_rpc.sql            |  362 +++
+ supabase/migrations/202612160002_admin_users_presence.sql                   |   83 +
+ tsconfig.json                                                               |    2 +-
+ vercel.json                                                                 |    7 +-
+ vite.config.ts                                                              |   49 +
+ 245 files changed, 43529 insertions(+), 2913 deletions(-)
+ create mode 100644 api/admin/online-users.ts
+ create mode 100644 api/crm/ai/[action].ts
+ create mode 100644 dev-dist/sw.js
+ create mode 100644 dev-dist/workbox-afac4cd2.js
+ create mode 100644 public/apple-touch-icon.png
+ create mode 100644 public/assets/aistudio/Paste_December_14__2026_-_6_47PM_6d123e1c
+ create mode 100644 public/assets/aistudio/Screenshot_20261215_182539_7b698aca.jpg
+ create mode 100644 public/assets/aistudio/Screenshot_20261215_183728_3a49699c.jpg
+ create mode 100644 public/assets/aistudio/Screenshot_20261215_194440_06473cc5.jpg
+ create mode 100644 public/assets/aistudio/Screenshot_20261215_194444_47ed84c5.jpg
+ create mode 100644 public/assets/aistudio/Screenshot_20261215_201719_09bd53a9.jpg
+ create mode 100644 public/assets/aistudio/Screenshot_20261215_215537_1c48e036.jpg
+ create mode 100644 public/assets/aistudio/Screenshot_20261216_000503_f3c64cc6.jpg
+ create mode 100644 public/assets/aistudio/Screenshot_20261216_174155_71fa2678.jpg
+ create mode 100644 public/assets/aistudio/Screenshot_20261216_174225_3ead1257.jpg
+ create mode 100644 public/assets/aistudio/Screenshot_20261216_182608_aa09fc10.jpg
+ create mode 100644 public/assets/aistudio/Screenshot_20261216_182612_2c98ef57.jpg
+ create mode 100644 public/assets/aistudio/______________2026-12-13_205642_3a4be0e7.png
+ create mode 100644 public/assets/aistudio/______________2026-12-13_205659_4a1a5036.png
+ create mode 100644 public/assets/aistudio/______________2026-12-16_214021_4a538225.png
+ create mode 100644 public/assets/aistudio/______________2026-12-16_221613_1d4e86ad.png
+ create mode 100644 public/assets/aistudio/_______________Chessium___________________9275459b.png
+ create mode 100644 public/assets/aistudio/_____________________________d557c76a.png
+ create mode 100644 public/assets/aistudio/image_04ce5852.png
+ create mode 100644 public/assets/aistudio/image_13b574a1.png
+ create mode 100644 public/assets/aistudio/image_171d8d77.png
+ create mode 100644 public/assets/aistudio/image_1de56ddc.png
+ create mode 100644 public/assets/aistudio/image_2672e76c.png
+ create mode 100644 public/assets/aistudio/image_28121685.png
+ create mode 100644 public/assets/aistudio/image_3354669b.png
+ create mode 100644 public/assets/aistudio/image_3511772f.png
+ create mode 100644 public/assets/aistudio/image_355dac19.png
+ create mode 100644 public/assets/aistudio/image_3ea8de92.png
+ create mode 100644 public/assets/aistudio/image_4bee08a8.png
+ create mode 100644 public/assets/aistudio/image_671295a5.png
+ create mode 100644 public/assets/aistudio/image_6c8733ea.png
+ create mode 100644 public/assets/aistudio/image_70780418.png
+ create mode 100644 public/assets/aistudio/image_7608ed9b.png
+ create mode 100644 public/assets/aistudio/image_7b1a11d3.png
+ create mode 100644 public/assets/aistudio/image_93ec10d0.png
+ create mode 100644 public/assets/aistudio/image_9a3ea733.png
+ create mode 100644 public/assets/aistudio/image_9c15fd30.png
+ create mode 100644 public/assets/aistudio/image_a1812343.png
+ create mode 100644 public/assets/aistudio/image_a3408629.png
+ create mode 100644 public/assets/aistudio/image_a7f97e5f.png
+ create mode 100644 public/assets/aistudio/image_b5036392.png
+ create mode 100644 public/assets/aistudio/image_b5cd7111.png
+ create mode 100644 public/assets/aistudio/image_b75a7b05.png
+ create mode 100644 public/assets/aistudio/image_bc515493.png
+ create mode 100644 public/assets/aistudio/image_bcb82e8a.png
+ create mode 100644 public/assets/aistudio/image_bdc00ee7.png
+ create mode 100644 public/assets/aistudio/image_c4447cf4.png
+ create mode 100644 public/assets/aistudio/image_c5aa58f8.png
+ create mode 100644 public/assets/aistudio/image_c8f5517a.png
+ create mode 100644 public/assets/aistudio/image_d3418547.png
+ create mode 100644 public/assets/aistudio/image_db71775d.png
+ create mode 100644 public/assets/aistudio/image_fc0aa248.png
+ create mode 100644 public/assets/aistudio/image_fcc464c1.png
+ create mode 100644 public/assets/aistudio/image_fda80ab7.png
+ create mode 100644 public/assets/aistudio/knight_jump_f60f73b8.gif
+ create mode 100644 public/assets/aistudio/photo_5267115835191403899_y_07e22289.jpg
+ create mode 100644 public/assets/aistudio/photo_5267115835191403900_y_bc42a108.jpg
+ create mode 100644 public/assets/aistudio/photo_5267115835191403901_y_a68ffa25.jpg
+ create mode 100644 public/icon.svg
+ create mode 100644 public/pwa-192x192.png
+ create mode 100644 public/pwa-512x512.png
+ create mode 100644 public/pwa-maskable-512x512.png
+ create mode 100644 server/crmAiService.test.ts
+ create mode 100644 server/crmAiService.ts
+ create mode 100644 server/pushService.test.ts
+ create mode 100644 server/pushService.ts
+ create mode 100644 src/chess/achievementsLogic.test.ts
+ create mode 100644 src/chess/achievementsLogic.ts
+ create mode 100644 src/chess/learnCurriculum.test.ts
+ create mode 100644 src/chess/learnCurriculum.ts
+ create mode 100644 src/chess/learnLineParser.ts
+ create mode 100644 src/chess/learnStorage.ts
+ create mode 100644 src/chess/learnTypes.ts
+ create mode 100644 src/chess/material.test.ts
+ create mode 100644 src/chess/material.ts
+ create mode 100644 src/chess/openings.test.ts
+ create mode 100644 src/chess/puzzleBuilder.test.ts
+ create mode 100644 src/chess/puzzleBuilder.ts
+ create mode 100644 src/chess/recentGames.test.ts
+ create mode 100644 src/chess/recentGames.ts
+ create mode 100644 src/chess/uiPreferences.test.ts
+ create mode 100644 src/chess/uiPreferences.ts
+ create mode 100644 src/components/admin/CrmCourseAiPanel.tsx
+ create mode 100644 src/components/admin/CrmPuzzleAiPanel.tsx
+ create mode 100644 src/components/admin/LearnCoursesCrmTab.tsx
+ create mode 100644 src/components/admin/UsersPresenceCrmTab.tsx
+ create mode 100644 src/components/admin/index.ts
+ create mode 100644 src/components/analysis/EvaluationGraph.tsx
+ create mode 100644 src/components/analysis/GameAnalysisProgressView.tsx
+ create mode 100644 src/components/analysis/GameComparisonPanel.tsx
+ create mode 100644 src/components/analysis/MoveReviewCard.tsx
+ create mode 100644 src/components/analysis/moveClassificationMeta.ts
+ create mode 100644 src/components/chess/MaterialStrip.tsx
+ create mode 100644 src/components/chess/pieces/ChessPieceSetSvg.tsx
+ create mode 100644 src/components/profile/ProfileGameViewerModal.tsx
+ create mode 100644 src/components/pwa/OfflineIndicator.tsx
+ create mode 100644 src/components/pwa/PWAInstallButton.tsx
+ create mode 100644 src/components/pwa/index.ts
+ create mode 100644 src/hooks/useAdminAccess.ts
+ create mode 100644 src/hooks/useBotChessGame.ts
+ create mode 100644 src/hooks/useOnlineStatus.ts
+ create mode 100644 src/hooks/usePWAInstall.ts
+ create mode 100644 src/hooks/usePresenceHeartbeat.ts
+ create mode 100644 src/hooks/usePushNotifications.ts
+ create mode 100644 src/hooks/useUiPreferences.ts
+ create mode 100644 src/lib/crmAiClient.ts
+ create mode 100644 src/lib/supabase/adminService.test.ts
+ create mode 100644 src/lib/supabase/adminService.ts
+ create mode 100644 src/lib/supabase/devTeamService.test.ts
+ create mode 100644 src/lib/supabase/devTeamService.ts
+ create mode 100644 src/lib/supabase/ratingService.test.ts
+ create mode 100644 src/lib/supabase/ratingService.ts
+ create mode 100644 src/lib/supabase/recentGamesService.ts
+ create mode 100644 src/lib/supabase/sessionGuard.ts
+ create mode 100644 src/pages/AdminCrmPage.tsx
+ create mode 100644 src/pages/LearnPage.tsx
+ create mode 100644 src/pages/PlayerProfilePage.tsx
+ create mode 100644 src/sw.ts
+ create mode 100644 src/utils/presenceHelpers.test.ts
+ create mode 100644 src/utils/presenceHelpers.ts
+ create mode 100644 src/utils/pushNotifications.ts
+ create mode 100644 src/utils/socialStorage.ts
+ create mode 100644 supabase/migrations/202612130005_admin_crm_puzzles_tournaments.sql
+ create mode 100644 supabase/migrations/202612130006_online_ratings_and_leaderboard.sql
+ create mode 100644 supabase/migrations/202612130007_devteam_updates.sql
+ create mode 100644 supabase/migrations/202612130008_devteam_admin_strict.sql
+ create mode 100644 supabase/migrations/202612140001_supabase_linter_fixes.sql
+ create mode 100644 supabase/migrations/202612140002_recent_played_games_5d.sql
+ create mode 100644 supabase/migrations/202612150001_learn_courses.sql
+ create mode 100644 supabase/migrations/202612150002_fix_is_admin_and_rls_grants.sql
+ create mode 100644 supabase/migrations/202612160001_tournament_online_match_rpc.sql
+ create mode 100644 supabase/migrations/202612160002_admin_users_presence.sql
+npm error code ERESOLVE
+npm error ERESOLVE could not resolve
+npm error
+npm error While resolving: vite@8.4.2
+npm error Found: esbuild@0.25.12
+npm error node_modules/esbuild
+npm error   dev esbuild@"^0.25.0" from the root project
+npm error
+npm error Could not resolve dependency:
+npm error peerOptional esbuild@"^0.27.0 || ^0.28.0" from vite@8.4.2
+npm error node_modules/vite
+npm error   vite@"^8.3.0" from the root project
+npm error   peer vite@"^5.2.0 || ^6 || ^7 || ^8" from @tailwindcss/vite@4.3.5
+npm error   node_modules/@tailwindcss/vite
+npm error     @tailwindcss/vite@"^4.3.3" from the root project
+npm error   2 more (@vitejs/plugin-react, vite-plugin-pwa)
+npm error
+npm error Conflicting peer dependency: esbuild@0.28.2
+npm error node_modules/esbuild
+npm error   peerOptional esbuild@"^0.27.0 || ^0.28.0" from vite@8.4.2
+npm error   node_modules/vite
+npm error     vite@"^8.3.0" from the root project
+npm error     peer vite@"^5.2.0 || ^6 || ^7 || ^8" from @tailwindcss/vite@4.3.5
+npm error     node_modules/@tailwindcss/vite
+npm error       @tailwindcss/vite@"^4.3.3" from the root project
+npm error     2 more (@vitejs/plugin-react, vite-plugin-pwa)
+npm error
+npm error Fix the upstream dependency conflict, or retry
+npm error this command with --force or --legacy-peer-deps
+npm error to accept an incorrect (and potentially broken) dependency resolution.
+npm error
+npm error
+npm error For a full report see:
+npm error /home/ubuntu/.npm/_logs/2026-12-16T18_13_02_276Z-eresolve-report.txt
+npm error A complete log of this run can be found in: /home/ubuntu/.npm/_logs/2026-12-16T18_13_02_276Z-debug-0.log
+ubuntu@my-vnic:~/chessium$

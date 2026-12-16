@@ -43,10 +43,13 @@ app.get('/api/admin/online-users', async (req, res) => {
   });
 });
 
+const GAME_SERVER_BUILD = '2026-12-16';
+
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'chessium-game-server',
+    build: GAME_SERVER_BUILD,
     capabilities: ['tournament_match'],
     ...manager.getStats(),
   });
@@ -56,6 +59,7 @@ app.get('/', (_req, res) => {
   res.json({
     ok: true,
     service: 'chessium-game-server',
+    build: GAME_SERVER_BUILD,
     wsPath: '/ws',
     capabilities: ['tournament_match'],
     ...manager.getStats(),
@@ -63,6 +67,17 @@ app.get('/', (_req, res) => {
 });
 
 httpServer.listen(PORT, '0.0.0.0', () => {
-  console.log(`[Chessium Game Server] Listening on 0.0.0.0:${PORT} (ws path: /ws)`);
+  console.log(
+    `[Chessium Game Server] Listening on 0.0.0.0:${PORT} (ws path: /ws, build: ${GAME_SERVER_BUILD})`
+  );
 });
+
+const shutdown = () => {
+  httpServer.close(() => {
+    process.exit(0);
+  });
+};
+
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
 

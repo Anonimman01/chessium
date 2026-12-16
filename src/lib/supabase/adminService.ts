@@ -1076,28 +1076,35 @@ export async function fetchAdminLiveWsUsers(
 
   const endpointUrl = resolveOnlineUsersApiUrl();
 
-  try {
-    let res = await fetch(endpointUrl, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/json',
-      },
-      cache: 'no-store',
-    });
+  const requestHeaders = {
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/json',
+  };
 
-    if (res.status === 404 && endpointUrl !== '/api/admin/online-users') {
+  try {
+    let res: Response | null = null;
+    try {
+      res = await fetch(endpointUrl, {
+        method: 'GET',
+        headers: requestHeaders,
+        cache: 'no-store',
+      });
+    } catch {
+      res = null;
+    }
+
+    if (
+      endpointUrl !== '/api/admin/online-users' &&
+      (!res || res.status === 404)
+    ) {
       res = await fetch('/api/admin/online-users', {
         method: 'GET',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json',
-        },
+        headers: requestHeaders,
         cache: 'no-store',
       });
     }
 
-    if (res.status === 404) {
+    if (!res || res.status === 404) {
       return {
         ok: true,
         onlineUsers: [],

@@ -455,6 +455,8 @@ export const AnalysisPage: React.FC = () => {
     isEvaluatingPosition,
     engineMode,
     setEngineMode,
+    analysisDepth,
+    setAnalysisDepth,
     hasRemoteServer,
     queuePrompt,
     engineError,
@@ -2058,10 +2060,12 @@ export const AnalysisPage: React.FC = () => {
                       engineSource={engineSource}
                       engineDepth={engineDepth}
                       engineMode={engineMode}
+                      analysisDepth={analysisDepth}
                       hasRemoteServer={hasRemoteServer}
                       isEvaluating={isEvaluatingPosition}
                       queuePrompt={queuePrompt}
                       onChangeEngineMode={setEngineMode}
+                      onChangeAnalysisDepth={setAnalysisDepth}
                       onSwitchToFasterWasm={switchToFasterWasm}
                       onLoadFen={handleLoadFen}
                     />

@@ -1,15 +1,17 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   ActiveEngineBackend,
+  AnalysisDepthOption,
   EnginePositionResult,
   EngineSourceMode,
   FullGameAnalysisReport,
-  GAME_ANALYSIS_DEPTH,
+  GAME_ANALYSIS_MULTIPV,
   GAME_ANALYSIS_SERVER_MOVETIME_MS,
   MoveRecord,
-  POSITION_ANALYSIS_DEPTH,
+  OPENING_BOOK_CATALOG,
   POSITION_SERVER_MOVETIME_MS,
   PositionEvaluation,
+  STANDARD_INITIAL_FEN,
   analyzeGameWithRemoteStream,
   analyzePositionOnServer,
   buildFullGameReportFromEvaluations,
@@ -48,6 +50,8 @@ export interface UseHybridStockfishAnalysisResult {
   isEvaluatingPosition: boolean;
   engineMode: EngineSourceMode;
   setEngineMode: (mode: EngineSourceMode) => void;
+  analysisDepth: AnalysisDepthOption;
+  setAnalysisDepth: (depth: AnalysisDepthOption) => void;
   hasRemoteServer: boolean;
   queuePrompt: ServerQueuePrompt | null;
   engineError: string | null;
@@ -71,6 +75,9 @@ export function useHybridStockfishAnalysis(
   const hasRemoteServer = Boolean(serverUrl);
 
   const [engineMode, setEngineMode] = useState<EngineSourceMode>('auto');
+  const [analysisDepth, setAnalysisDepth] = useState<AnalysisDepthOption>(() =>
+    serverUrl ? 16 : 14
+  );
   const [liveEval, setLiveEval] = useState<{
     fen: string;
     evaluation: PositionEvaluation;
@@ -188,11 +195,11 @@ export function useHybridStockfishAnalysis(
 
     const cached = getCachedPositionResult(
       targetFen,
-      3,
+      GAME_ANALYSIS_MULTIPV,
       engineMode,
       gameReport?.source ?? null
     );
-    if (cached && cached.depth >= POSITION_ANALYSIS_DEPTH) {
+    if (cached && cached.depth >= analysisDepth) {
       setLiveEval({
         fen: targetFen,
         evaluation: cached.evaluation,
@@ -203,13 +210,13 @@ export function useHybridStockfishAnalysis(
       return;
     }
 
-    // If a full-game report already analyzed this exact position at decent depth
+    // If a full-game report already analyzed this exact position at target depth
     // and we are not forced onto another backend, keep that stable result instead
     // of spawning a competing live search with jumping depth.
     if (
       engineMode === 'auto' &&
       reportMatchForTarget &&
-      reportMatchForTarget.depth >= GAME_ANALYSIS_DEPTH
+      reportMatchForTarget.depth >= analysisDepth
     ) {
       setLiveEval({
         fen: targetFen,
@@ -233,8 +240,8 @@ export function useHybridStockfishAnalysis(
       try {
         // Fixed depth search (no short movetime cut-off) for stable, repeatable results
         const res = await stockfishWasm.analyzeFen(targetFen, {
-          depth: POSITION_ANALYSIS_DEPTH,
-          multiPv: 3,
+          depth: analysisDepth,
+          multiPv: GAME_ANALYSIS_MULTIPV,
           signal: controller.signal,
           onUpdate: (partial) => {
             if (cancelled || controller.signal.aborted) return;
@@ -287,8 +294,8 @@ export function useHybridStockfishAnalysis(
           if (status.online) {
             const remoteRes = await analyzePositionOnServer(serverUrl, targetFen, {
               movetimeMs: POSITION_SERVER_MOVETIME_MS,
-              depth: POSITION_ANALYSIS_DEPTH,
-              multiPv: 3,
+              depth: analysisDepth,
+              multiPv: GAME_ANALYSIS_MULTIPV,
               fixedDepth: true,
               signal: controller.signal,
             });
@@ -350,6 +357,7 @@ export function useHybridStockfishAnalysis(
     fallbackEvaluation.isGameOver,
     serverUrl,
     engineMode,
+    analysisDepth,
     gameAnalysisProgress.running,
     gameReport?.source,
     reportMatchForTarget,
@@ -388,6 +396,26 @@ export function useHybridStockfishAnalysis(
         new Array(fens.length).fill(null);
 
       const finalizeReport = (sourceUsed: 'server' | 'wasm') => {
+        const normalizedInitial = initialFen.trim() || STANDARD_INITIAL_FEN;
+        let bookPlyCount = 0;
+        if (normalizedInitial === STANDARD_INITIAL_FEN) {
+          const sans = moves.map((m) => m.san);
+          for (const rule of OPENING_BOOK_CATALOG) {
+            if (sans.length < rule.moves.length) continue;
+            let matches = true;
+            for (let k = 0; k < rule.moves.length; k += 1) {
+              if (sans[k] !== rule.moves[k]) {
+                matches = false;
+                break;
+              }
+            }
+            if (matches) {
+              bookPlyCount = rule.moves.length;
+              break;
+            }
+          }
+        }
+
         const entries: Array<{
           ply: number;
           fenBefore: string;
@@ -397,6 +425,7 @@ export function useHybridStockfishAnalysis(
           evalBefore: PositionEvaluation | null;
           evalAfter: PositionEvaluation | null;
           depthAfter: number;
+          isBook?: boolean;
         }> = [];
 
         for (let i = 0; i < moves.length; i += 1) {
@@ -411,6 +440,7 @@ export function useHybridStockfishAnalysis(
             evalBefore: evalBeforeObj?.evaluation ?? null,
             evalAfter: evalAfterObj?.evaluation ?? null,
             depthAfter: evalAfterObj?.depth ?? 0,
+            isBook: i < bookPlyCount,
           });
         }
 
@@ -441,21 +471,24 @@ export function useHybridStockfishAnalysis(
           await stockfishWasm.newGame();
           if (controller.signal.aborted) return;
 
-          for (let i = 0; i < fens.length; i += 1) {
+          // Evaluate backwards so Stockfish keeps deeper endgame/middlegame TT entries warm
+          for (let i = fens.length - 1; i >= 0; i -= 1) {
             if (controller.signal.aborted) return;
 
             const fen = fens[i];
-            const cached = fenCacheRef.current.get(buildCacheKey(fen, 'wasm', 1));
-            if (cached && cached.depth >= GAME_ANALYSIS_DEPTH) {
+            const cached = fenCacheRef.current.get(
+              buildCacheKey(fen, 'wasm', GAME_ANALYSIS_MULTIPV)
+            );
+            if (cached && cached.depth >= analysisDepth) {
               evaluations[i] = {
                 evaluation: cached.evaluation,
                 depth: cached.depth,
               };
             } else {
-              // Fixed depth (no movetime cut-off) so every ply is evaluated evenly
+              // Fixed depth (no movetime cut-off) with MultiPV=3 so Great moves (!) & top lines are accurate
               const res = await stockfishWasm.analyzeFen(fen, {
-                depth: GAME_ANALYSIS_DEPTH,
-                multiPv: 1,
+                depth: analysisDepth,
+                multiPv: GAME_ANALYSIS_MULTIPV,
                 signal: controller.signal,
               });
               if (controller.signal.aborted) return;
@@ -463,12 +496,12 @@ export function useHybridStockfishAnalysis(
                 evaluation: res.evaluation,
                 depth: res.depth,
               };
-              cacheFenResult(fen, 1, res);
+              cacheFenResult(fen, GAME_ANALYSIS_MULTIPV, res);
             }
 
             setGameAnalysisProgress({
               running: true,
-              completed: i + 1,
+              completed: evaluations.filter(Boolean).length,
               total: fens.length,
               source: 'wasm',
             });
@@ -525,7 +558,8 @@ export function useHybridStockfishAnalysis(
             signal: controller.signal,
             // fixedDepth: true is used by updated Oracle worker; movetimeMs: 400 stays as safe fallback for old worker
             movetimeMs: GAME_ANALYSIS_SERVER_MOVETIME_MS,
-            depth: GAME_ANALYSIS_DEPTH,
+            depth: analysisDepth,
+            multiPv: GAME_ANALYSIS_MULTIPV,
             fixedDepth: true,
             onQueueStatus: (q) => {
               if (q.overloaded) {
@@ -545,7 +579,7 @@ export function useHybridStockfishAnalysis(
               };
               const fen = fens[item.index];
               if (fen) {
-                cacheFenResult(fen, 1, {
+                cacheFenResult(fen, GAME_ANALYSIS_MULTIPV, {
                   evaluation: item.evaluation,
                   depth: item.depth,
                   source: 'server',
@@ -615,7 +649,7 @@ export function useHybridStockfishAnalysis(
 
       await runWasmGame();
     },
-    [serverUrl, engineMode, cacheFenResult]
+    [serverUrl, engineMode, analysisDepth, cacheFenResult]
   );
 
   const cancelGameAnalysis = useCallback(() => {
@@ -678,6 +712,8 @@ export function useHybridStockfishAnalysis(
     isEvaluatingPosition,
     engineMode,
     setEngineMode,
+    analysisDepth,
+    setAnalysisDepth,
     hasRemoteServer,
     queuePrompt,
     engineError,

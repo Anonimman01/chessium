@@ -10,10 +10,11 @@ import {
 const PORT = Number(process.env.STOCKFISH_PORT ?? 4001);
 const STOCKFISH_BIN = process.env.STOCKFISH_BIN || 'stockfish';
 const STOCKFISH_THREADS = Number(process.env.STOCKFISH_THREADS ?? 1);
-const STOCKFISH_HASH_MB = Number(process.env.STOCKFISH_HASH_MB ?? 64);
+const STOCKFISH_HASH_MB = Number(process.env.STOCKFISH_HASH_MB ?? 128);
 const QUEUE_BUSY_THRESHOLD = Number(process.env.STOCKFISH_BUSY_THRESHOLD ?? 2);
 const MAX_QUEUE_LENGTH = Number(process.env.STOCKFISH_MAX_QUEUE ?? 25);
 const ALLOWED_ORIGIN = process.env.STOCKFISH_CORS_ORIGIN || '*';
+const STOCKFISH_WORKER_BUILD = '2026-12-16';
 
 interface EngineAnalysisResult {
   evaluation: NonNullable<
@@ -218,7 +219,14 @@ class NativeStockfishProcess {
     const movetimeMs = useFixedDepth
       ? null
       : Math.max(40, Math.min(3000, Math.floor(options.movetimeMs!)));
-    const safetyTimeoutMs = movetimeMs !== null ? movetimeMs + 2500 : 15000;
+    const safetyTimeoutMs =
+      movetimeMs !== null
+        ? movetimeMs + 2500
+        : maxDepth >= 18
+          ? 45000
+          : maxDepth >= 16
+            ? 28000
+            : 18000;
 
     // Apply MultiPV before isready/readyok so the engine synchronizes options cleanly
     if (this.lastMultiPv !== multiPv) {
@@ -309,6 +317,25 @@ class NativeStockfishProcess {
       );
     });
   }
+
+  public shutdown(): void {
+    const proc = this.proc;
+    this.proc = null;
+    this.readyPromise = null;
+    this.activeListener = null;
+    this.activeExitReject = null;
+    if (!proc) return;
+    try {
+      proc.stdin.write('quit\n');
+    } catch {
+      // ignore
+    }
+    try {
+      proc.kill('SIGTERM');
+    } catch {
+      // ignore
+    }
+  }
 }
 
 interface QueuedJob {
@@ -368,7 +395,10 @@ function buildStatusPayload() {
     activeJobs,
     estimatedWaitSeconds,
     overloaded: queueLength >= QUEUE_BUSY_THRESHOLD,
-    engineName: 'Stockfish 16 Oracle Worker',
+    engineName: 'Stockfish Oracle Worker',
+    build: STOCKFISH_WORKER_BUILD,
+    threads: Number.isFinite(STOCKFISH_THREADS) && STOCKFISH_THREADS >= 1 ? Math.floor(STOCKFISH_THREADS) : 1,
+    hashMb: Number.isFinite(STOCKFISH_HASH_MB) && STOCKFISH_HASH_MB >= 16 ? Math.floor(STOCKFISH_HASH_MB) : 128,
   };
 }
 
@@ -478,10 +508,15 @@ app.post('/analyze-game', (req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
 
   const fixedDepth = req.body?.fixedDepth === true;
-  const rawDepth = Number(req.body?.depth ?? 14);
+  const rawDepth = Number(req.body?.depth ?? 16);
   const depth = Math.max(
     6,
-    Math.min(18, Number.isFinite(rawDepth) ? Math.floor(rawDepth) : 14)
+    Math.min(20, Number.isFinite(rawDepth) ? Math.floor(rawDepth) : 16)
+  );
+  const rawMultiPv = Number(req.body?.multiPv ?? 3);
+  const multiPv = Math.max(
+    1,
+    Math.min(3, Number.isFinite(rawMultiPv) ? Math.floor(rawMultiPv) : 3)
   );
   const rawMovetimeMs = Number(req.body?.movetimeMs ?? 400);
   const movetimeMs = Math.max(
@@ -491,7 +526,7 @@ app.post('/analyze-game', (req, res) => {
   const abortController = new AbortController();
   const job: QueuedJob = {
     estimatedSeconds: fixedDepth
-      ? Math.max(4, Math.round(fens.length * 0.9))
+      ? Math.max(5, Math.round(fens.length * (depth >= 18 ? 1.8 : 1.0) * (multiPv / 2)))
       : Math.max(2, Math.round((fens.length * movetimeMs) / 1000)),
     aborted: false,
     run: async () => {
@@ -503,13 +538,14 @@ app.post('/analyze-game', (req, res) => {
         }
       }
 
-      for (let i = 0; i < fens.length; i += 1) {
+      // Analyze backwards from the final ply to the start so Stockfish reuses its TT Hash
+      for (let i = fens.length - 1; i >= 0; i -= 1) {
         if (job.aborted || abortController.signal.aborted) break;
         try {
           const result = await engine.analyzeFen(fens[i], {
             movetimeMs: fixedDepth ? 0 : movetimeMs,
             depth,
-            multiPv: 1,
+            multiPv,
             fixedDepth,
             signal: abortController.signal,
           });
@@ -556,8 +592,19 @@ app.post('/analyze-game', (req, res) => {
   void pumpQueue();
 });
 
-app.listen(PORT, '0.0.0.0', () => {
+const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(
     `[Chessium Stockfish Worker] Listening on 0.0.0.0:${PORT} (bin=${STOCKFISH_BIN}, threads=${STOCKFISH_THREADS}, hash=${STOCKFISH_HASH_MB}MB)`
   );
 });
+
+const handleShutdown = () => {
+  engine.shutdown();
+  server.close(() => {
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(0), 2000).unref();
+};
+
+process.on('SIGTERM', handleShutdown);
+process.on('SIGINT', handleShutdown);

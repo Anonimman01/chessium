@@ -6,9 +6,12 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
-    "build": "vite build",
+    "build": "vite build && npm run build:game-server",
+    "build:game-server": "esbuild server/game-server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/game-server.mjs",
+    "dev:game-server": "tsx server/game-server.ts",
+    "start:game-server": "node dist-server/game-server.mjs",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "rm -rf dist dist-server server.js",
     "lint": "tsc --noEmit"
   },
   "dependencies": {

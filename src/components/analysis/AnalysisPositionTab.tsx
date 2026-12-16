@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {Check, Copy, Cpu, RotateCcw, ShieldAlert, Zap} from 'lucide-react';
 import {
   ActiveEngineBackend,
+  AnalysisDepthOption,
   AnalysisEngineSlot,
   EngineSourceMode,
   STANDARD_INITIAL_FEN,
@@ -17,10 +18,12 @@ export interface AnalysisPositionTabProps {
   engineSource?: ActiveEngineBackend;
   engineDepth?: number | null;
   engineMode?: EngineSourceMode;
+  analysisDepth?: AnalysisDepthOption;
   hasRemoteServer?: boolean;
   isEvaluating?: boolean;
   queuePrompt?: ServerQueuePrompt | null;
   onChangeEngineMode?: (mode: EngineSourceMode) => void;
+  onChangeAnalysisDepth?: (depth: AnalysisDepthOption) => void;
   onSwitchToFasterWasm?: () => void;
   onLoadFen: (fen: string) => {ok: true} | {ok: false; error: string};
 }
@@ -31,10 +34,12 @@ export const AnalysisPositionTab: React.FC<AnalysisPositionTabProps> = ({
   engineSource = 'wasm',
   engineDepth = null,
   engineMode = 'auto',
+  analysisDepth = 16,
   hasRemoteServer = false,
   isEvaluating = false,
   queuePrompt = null,
   onChangeEngineMode,
+  onChangeAnalysisDepth,
   onSwitchToFasterWasm,
   onLoadFen,
 }) => {
@@ -237,10 +242,45 @@ export const AnalysisPositionTab: React.FC<AnalysisPositionTabProps> = ({
             </div>
           )}
 
+          {onChangeAnalysisDepth && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11.5px] text-text-secondary">
+                <span>Глубина анализа</span>
+                <span className="font-mono text-text-muted">MultiPV 3</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    {depth: 14, label: '14 · Быстро'},
+                    {depth: 16, label: '16 · Точно'},
+                    {depth: 18, label: '18 · Глубоко'},
+                  ] as Array<{depth: AnalysisDepthOption; label: string}>
+                ).map((opt) => {
+                  const selected = analysisDepth === opt.depth;
+                  return (
+                    <button
+                      key={opt.depth}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => onChangeAnalysisDepth(opt.depth)}
+                      className={`h-[30px] rounded-control border text-[11px] font-medium transition-colors cursor-pointer focus-ring ${
+                        selected
+                          ? 'bg-accent-surface border-border-accent text-accent-text'
+                          : 'bg-elevated border-border-subtle text-text-secondary hover:text-text-primary'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <p className="text-[12px] text-text-muted leading-relaxed">
             {hasRemoteServer
-              ? 'При высокой нагрузке и очереди на сервере можно в один клик переключиться на локальный Stockfish WASM в браузере.'
-              : 'Движок Stockfish 19 WASM работает локально в браузере без очереди на сервере.'}
+              ? 'Разбор и позиция считаются в 3 линии (MultiPV 3). При нагрузке на сервере можно переключиться на WASM в браузере.'
+              : 'Движок Stockfish 19 WASM считает в 3 линии (MultiPV 3) локально в браузере без очереди на сервере.'}
           </p>
 
           {queuePrompt && onSwitchToFasterWasm && (
