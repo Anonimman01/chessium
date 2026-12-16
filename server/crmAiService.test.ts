@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 import {
   mapGeminiError,
+  resolveThinkingLevelForModel,
   validateLessonDraft,
   validateLessonDraftPartial,
 } from './crmAiService';
@@ -88,5 +89,13 @@ describe('crmAiService — partial lesson validation and timeout mapping', () =>
     const mapped = mapGeminiError(new Error('Таймаут запроса (gemini-4-hydrogen, 18с).'));
     assert.equal(mapped.statusCode, 504);
     assert.match(mapped.message, /Gemini/i);
+  });
+
+  it('never passes unsupported minimal thinking_level to Gemini 4 models', () => {
+    assert.equal(resolveThinkingLevelForModel('gemini-4-hydrogen', 'minimal'), 'low');
+    assert.equal(resolveThinkingLevelForModel('gemini-4-hydrogen', 'low'), 'low');
+    assert.equal(resolveThinkingLevelForModel('gemini-4-hydrogen', 'medium'), 'medium');
+    assert.equal(resolveThinkingLevelForModel('gemini-4-hydrogen', undefined), 'medium');
+    assert.equal(resolveThinkingLevelForModel('gemini-3.5-flash-lite', 'minimal'), undefined);
   });
 });

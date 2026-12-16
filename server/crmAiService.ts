@@ -277,11 +277,26 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): P
   }
 }
 
+export type RequestedThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
+
+export function resolveThinkingLevelForModel(
+  modelName: string,
+  requested?: RequestedThinkingLevel
+): 'minimal' | 'low' | 'medium' | 'high' | undefined {
+  // Gemini 4 models (gemini-4-hydrogen, etc.) do not support THINKING_LEVEL_MINIMAL;
+  // map 'minimal' -> 'low' so low-latency intent stays valid across all models.
+  if (modelName === PRIMARY_MODEL || modelName.startsWith('gemini-4')) {
+    if (!requested) return 'medium';
+    return requested === 'minimal' ? 'low' : requested;
+  }
+  return undefined;
+}
+
 async function callGeminiJsonWithMeta<T>(params: {
   input: string;
   systemInstruction: string;
   schema: Record<string, unknown>;
-  thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high';
+  thinkingLevel?: RequestedThinkingLevel;
   primaryTimeoutMs?: number;
   fallbackTimeoutMs?: number;
   preferFastModel?: boolean;
@@ -319,15 +334,19 @@ async function callGeminiJsonWithMeta<T>(params: {
     for (const slot of orderedSlots) {
       attempts += 1;
       try {
+        const resolvedThinkingLevel = resolveThinkingLevelForModel(
+          modelName,
+          params.thinkingLevel
+        );
         const interaction = await withTimeout(
           slot.client.interactions.create({
             model: modelName,
             input: params.input,
             system_instruction: params.systemInstruction,
-            ...(modelName === PRIMARY_MODEL
+            ...(resolvedThinkingLevel
               ? {
                   generation_config: {
-                    thinking_level: params.thinkingLevel ?? 'medium',
+                    thinking_level: resolvedThinkingLevel,
                   },
                 }
               : {}),
@@ -1219,7 +1238,7 @@ export async function generateLessonsWithAi(params: {
     input: baseInput,
     systemInstruction: LESSON_SYSTEM_INSTRUCTION,
     schema,
-    thinkingLevel: totalSteps >= 6 ? 'minimal' : stepsPerLesson >= 4 ? 'low' : 'medium',
+    thinkingLevel: totalSteps >= 6 ? 'low' : stepsPerLesson >= 4 ? 'low' : 'medium',
     primaryTimeoutMs: totalSteps >= 6 ? 18_000 : 22_000,
     fallbackTimeoutMs: 22_000,
   });
@@ -1374,7 +1393,7 @@ export async function generateCourseWithAi(params: {
     input: baseInput,
     systemInstruction: LESSON_SYSTEM_INSTRUCTION,
     schema,
-    thinkingLevel: totalSteps >= 6 ? 'minimal' : 'low',
+    thinkingLevel: 'low',
     primaryTimeoutMs: 18_000,
     fallbackTimeoutMs: 22_000,
   });
