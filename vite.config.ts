@@ -54,7 +54,7 @@ export default defineConfig(() => {
           globIgnores: ['engine/**'],
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
         },
       }),

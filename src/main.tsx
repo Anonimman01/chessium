@@ -7,7 +7,26 @@ import {AuthProvider} from './contexts/AuthContext';
 import './index.css';
 
 applyInterfaceTheme(loadUiPreferences().interfaceTheme);
-registerSW({immediate: true});
+
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    reloading = true;
+    window.location.reload();
+  });
+}
+
+registerSW({
+  immediate: true,
+  onRegisteredSW(_swUrl, registration) {
+    if (!registration) return;
+    window.setInterval(() => {
+      void registration.update();
+    }, 60 * 1000);
+  },
+});
 
 createRoot(document.getElementById('root')!).render(
   <BrowserRouter>
