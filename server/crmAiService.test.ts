@@ -98,4 +98,60 @@ describe('crmAiService — partial lesson validation and timeout mapping', () =>
     assert.equal(resolveThinkingLevelForModel('gemini-4-hydrogen', undefined), 'medium');
     assert.equal(resolveThinkingLevelForModel('gemini-3.5-flash-lite', 'minimal'), undefined);
   });
+
+  it('validates 4-step sequential lesson even when fen is omitted on steps 2-4', () => {
+    const res = validateLessonDraft(
+      {
+        category: 'openings',
+        title: 'Дебют четырёх коней',
+        summary: 'Базовое развитие фигур в открытом дебюте.',
+        orientation: 'w',
+        steps: [
+          {
+            sequentialFromPreviousStep: false,
+            fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+            instruction: 'Захватите центр королевской пешкой.',
+            hintText: 'Двигайте пешку e2 на два поля.',
+            expectedMoves: ['e4'],
+            opponentReplySan: 'e5',
+            successNote: 'Отлично!',
+          },
+          {
+            sequentialFromPreviousStep: true,
+            fen: '',
+            instruction: 'Развейте королевского коня с атакой на пешку e5.',
+            hintText: 'Конь с g1 идёт на f3.',
+            expectedMoves: ['Nf3'],
+            opponentReplySan: 'Nc6',
+            successNote: 'Верно!',
+          },
+          {
+            sequentialFromPreviousStep: true,
+            fen: '',
+            instruction: 'Выведите ферзевого коня на c3.',
+            hintText: 'Конь с b1 развивается ближе к центру.',
+            expectedMoves: ['Nc3'],
+            opponentReplySan: 'Nf6',
+            successNote: 'Позиция четырёх коней!',
+          },
+          {
+            sequentialFromPreviousStep: true,
+            fen: '',
+            instruction: 'Выведите слона на активную диагональ b5.',
+            hintText: 'Слон с f1 связывает коня c6.',
+            expectedMoves: ['Bb5'],
+            opponentReplySan: '',
+            successNote: 'Прекрасно!',
+          },
+        ],
+      },
+      'openings'
+    );
+
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+    assert.equal(res.lesson.steps.length, 4);
+    assert.equal(res.lesson.steps[3].expectedMoves[0], 'Bb5');
+    assert.match(res.lesson.steps[3].fen, /1B/);
+  });
 });

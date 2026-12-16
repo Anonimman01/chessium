@@ -328,8 +328,8 @@ async function callGeminiJsonWithMeta<T>(params: {
     let transientFailuresOnModel = 0;
     const perCallTimeoutMs =
       modelName === PRIMARY_MODEL
-        ? (params.primaryTimeoutMs ?? 20_000)
-        : (params.fallbackTimeoutMs ?? 22_000);
+        ? (params.primaryTimeoutMs ?? 32_000)
+        : (params.fallbackTimeoutMs ?? 26_000);
 
     for (const slot of orderedSlots) {
       attempts += 1;
@@ -361,17 +361,23 @@ async function callGeminiJsonWithMeta<T>(params: {
           modelName
         );
 
-        const text = interaction.output_text?.trim();
+        const rawText = interaction.output_text?.trim() ?? '';
+        const text = rawText
+          .replace(/^```(?:json)?\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
         if (!text) {
-          throw new Error('Модель вернула пустой ответ.');
+          throw new SyntaxError('Модель вернула пустой ответ.');
         }
+
+        const parsed = JSON.parse(text) as T;
 
         // Clear cooldown on successful response
         slot.cooldownUntil = 0;
         slot.lastReason = null;
 
         return {
-          data: JSON.parse(text) as T,
+          data: parsed,
           meta: {
             slotIndex: slot.slotIndex,
             totalSlots: slots.length,
@@ -397,6 +403,10 @@ async function callGeminiJsonWithMeta<T>(params: {
           // Latency timeout belongs to model complexity, not API key slot: immediately switch model.
           break;
         }
+        if (err instanceof SyntaxError) {
+          // Malformed/empty JSON output: allow failing over to the next model instead of aborting.
+          break;
+        }
         if (classified.kind === 'transient') {
           slot.cooldownUntil = Date.now() + TRANSIENT_COOLDOWN_MS;
           slot.lastReason = 'transient';
@@ -408,7 +418,7 @@ async function callGeminiJsonWithMeta<T>(params: {
           continue;
         }
 
-        // For non-retriable request/parse errors on primary model, don't burn remaining keys unnecessarily
+        // For non-retriable bad_request errors on primary model, don't burn remaining keys unnecessarily
         sawOnlyRateOrTransient = false;
         break;
       }
@@ -893,7 +903,11 @@ const LESSON_OBJECT_SCHEMA = {
             description:
               'Укажи true для шагов 2, 3, ..., если позиция получается сразу после expectedMoves[0] и opponentReplySan предыдущего шага.',
           },
-          fen: {type: 'string', description: 'Валидная FEN-позиция для данного шага.'},
+          fen: {
+            type: 'string',
+            description:
+              'Валидная FEN-позиция для шага. Для шагов 2+ с sequentialFromPreviousStep: true можно оставить "" — сервер вычислит её сам.',
+          },
           instruction: {type: 'string', description: 'Понятное задание ученику на русском.'},
           hintText: {type: 'string', description: 'Подсказка для ученика без спойлера точной нотации.'},
           expectedMoves: {
@@ -907,7 +921,7 @@ const LESSON_OBJECT_SCHEMA = {
           },
           successNote: {type: 'string', description: 'Короткий комментарий после верного хода.'},
         },
-        required: ['fen', 'instruction', 'hintText', 'expectedMoves', 'successNote'],
+        required: ['instruction', 'hintText', 'expectedMoves', 'successNote'],
       },
     },
   },
@@ -926,10 +940,10 @@ const PUZZLE_SYSTEM_INSTRUCTION = `Ты — опытный шахматный т
 const LESSON_SYSTEM_INSTRUCTION = `Ты — опытный шахматный тренер-методист платформы Chessium.
 Создавай интерактивные пошаговые шахматные уроки на русском языке.
 Критические правила:
-1. Каждый шаг содержит валидный FEN (ровно 6 полей, оба короля 'K' и 'k' присутствуют, очередь хода соответствует стороне ученика в этом шаге).
-2. Для дебютных уроков и последовательных комбинаций начинай с точного FEN (для начальной позиции: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1") и ставь sequentialFromPreviousStep: true на последующих шагах (шаг 2, 3, 4...), чтобы позиция точно следовала за ходом ученика и ответом соперника.
+1. Первый шаг и любой независимый шаг (sequentialFromPreviousStep: false) обязаны содержать валидный FEN (ровно 6 полей, оба короля 'K' и 'k' присутствуют, очередь хода соответствует стороне ученика).
+2. Для дебютных уроков и последовательных комбинаций начинай с точного FEN (для начальной позиции: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1") и ставь sequentialFromPreviousStep: true на шагах 2, 3, 4... — в них поле fen можно оставлять пустым "", чтобы сервер сам точно обновил позицию после expectedMoves[0] и opponentReplySan предыдущего шага.
 3. Если шаги — отдельные учебные позиции (например, демонстрация ходов разных фигур или независимые упражнения), ставь sequentialFromPreviousStep: false и указывай для каждого шага свой корректный FEN с обоими королями ('K' и 'k').
-4. Ход в expectedMoves должен быть 100% легальным в указанном FEN и в стандартной английской нотации SAN (e4, Nf3, Bc4, Nc3, Bb5, O-O, Qxf7#).
+4. Ход в expectedMoves должен быть 100% легальным в указанной (или следующей из предыдущего шага) позиции и записан в стандартной английской нотации SAN (e4, Nf3, Bc4, Nc3, Bb5, O-O, Qxf7#).
 5. Если указан opponentReplySan, он обязан быть легальным ответом сразу после expectedMoves[0] (если позиция учебная без ответа соперника, оставь пустую строку "").
 6. Объяснения, инструкции, подсказки и комментарии пиши ясно, методично и ёмко на русском языке.`;
 
@@ -1125,22 +1139,49 @@ async function repairFailedStepsInLesson(params: {
   };
 
   const failedDescription = partial.failedSteps
-    .map((f) => `- Шаг #${f.index + 1}: ${f.error}`)
+    .map((f) => {
+      const prevStep = f.index > 0 ? partial.stepsByIndex[f.index - 1] : null;
+      let prevHint = '';
+      if (prevStep && prevStep.expectedMoves[0]) {
+        try {
+          const seq = new Chess(prevStep.fen);
+          const mv = seq.move(prevStep.expectedMoves[0]);
+          if (mv) {
+            if (prevStep.opponentReplySan) seq.move(prevStep.opponentReplySan);
+            prevHint = ` | Если шаг последовательный после шага #${f.index} (${prevStep.expectedMoves[0]}${prevStep.opponentReplySan ? ` ${prevStep.opponentReplySan}` : ''}), точный FEN: "${seq.fen()}", легальные ходы: ${seq.moves().slice(0, 14).join(', ')}`;
+          }
+        } catch {
+          prevHint = '';
+        }
+      }
+      return `- Шаг #${f.index + 1}: ${f.error}${prevHint}`;
+    })
+    .join('\n');
+
+  const validContext = partial.stepsByIndex
+    .map((s, idx) =>
+      s
+        ? `Шаг #${idx + 1} (уже валиден): ход=${s.expectedMoves[0]}${s.opponentReplySan ? `, ответ=${s.opponentReplySan}` : ''}, тема="${s.instruction}"`
+        : null
+    )
+    .filter(Boolean)
     .join('\n');
 
   const repairCall = await callGeminiJsonWithMeta<{steps?: Array<Record<string, unknown>>}>({
     input: [
       `Исходный запрос урока "${partial.title}": "${params.prompt.trim()}"`,
+      validContext ? `Успешные шаги урока (для сохранения контекста):\n${validContext}` : '',
       `Пересоздай ТОЛЬКО ${partial.failedSteps.length} проблемных шага(ов) вместо всего урока:`,
       failedDescription,
-      `Верни массив steps ровно из ${partial.failedSteps.length} корректных шагов в том же порядке (100% валидный FEN с обоими королями K и k и легальным ходом SAN). Формулируй тексты ёмко.`,
-    ].join('\n'),
+      `Верни массив steps ровно из ${partial.failedSteps.length} корректных шагов в том же порядке (100% валидный FEN с обоими королями K и k или sequentialFromPreviousStep: true, и легальный ход SAN). Формулируй тексты ёмко.`,
+    ]
+      .filter(Boolean)
+      .join('\n'),
     systemInstruction: LESSON_SYSTEM_INSTRUCTION,
     schema: repairSchema,
-    thinkingLevel: 'minimal',
-    preferFastModel: true,
-    fallbackTimeoutMs: 14_000,
-    primaryTimeoutMs: 14_000,
+    thinkingLevel: 'medium',
+    primaryTimeoutMs: 24_000,
+    fallbackTimeoutMs: 22_000,
   });
 
   const replacementRaw = Array.isArray(repairCall.data.steps) ? repairCall.data.steps : [];
@@ -1170,7 +1211,9 @@ async function repairFailedStepsInLesson(params: {
   }
 
   const finalSteps = mergedSteps.filter((s): s is GeneratedLessonStepDraft => s !== null);
-  if (finalSteps.length === 0) {
+  const minAcceptableSteps =
+    partial.stepsByIndex.length <= 1 ? 1 : Math.max(2, Math.ceil(partial.stepsByIndex.length * 0.6));
+  if (finalSteps.length < minAcceptableSteps) {
     return {lesson: null, warnings, meta: repairCall.meta};
   }
 
@@ -1238,9 +1281,9 @@ export async function generateLessonsWithAi(params: {
     input: baseInput,
     systemInstruction: LESSON_SYSTEM_INSTRUCTION,
     schema,
-    thinkingLevel: totalSteps >= 6 ? 'low' : stepsPerLesson >= 4 ? 'low' : 'medium',
-    primaryTimeoutMs: totalSteps >= 6 ? 18_000 : 22_000,
-    fallbackTimeoutMs: 22_000,
+    thinkingLevel: totalSteps <= 6 ? 'medium' : 'low',
+    primaryTimeoutMs: totalSteps >= 6 ? 38_000 : 34_000,
+    fallbackTimeoutMs: 26_000,
   });
   let rawResponse = callRes.data;
   let lastMeta = callRes.meta;
@@ -1269,7 +1312,7 @@ export async function generateLessonsWithAi(params: {
     }
 
     const validCount = partial.stepsByIndex.filter(Boolean).length;
-    if (validCount > 0 && partial.failedSteps.length <= Math.ceil(partial.stepsByIndex.length / 2)) {
+    if (validCount > 0) {
       try {
         const repaired = await repairFailedStepsInLesson({
           prompt: params.prompt,
@@ -1307,13 +1350,13 @@ export async function generateLessonsWithAi(params: {
         `Нужно пересоздать ${remaining} урока(ов) по запросу "${params.prompt.trim()}" (по ${stepsPerLesson} шага).`,
         'Ошибки шахматной проверки chess.js в предыдущем ответе:',
         ...fullyFailedFeedback,
-        'Сгенерируй новые уроки со 100% валидными FEN (оба короля K и k) и легальными ходами SAN. Тексты пиши ёмко.',
+        'Сгенерируй новые уроки со 100% валидными FEN (оба короля K и k; для последовательных шагов 2+ можно использовать sequentialFromPreviousStep: true и fen: "") и легальными ходами SAN. Тексты пиши ёмко.',
       ].join('\n'),
       systemInstruction: LESSON_SYSTEM_INSTRUCTION,
       schema,
-      thinkingLevel: 'minimal',
-      preferFastModel: true,
-      fallbackTimeoutMs: 20_000,
+      thinkingLevel: totalSteps <= 6 ? 'medium' : 'low',
+      primaryTimeoutMs: 30_000,
+      fallbackTimeoutMs: 24_000,
     });
     rawResponse = callRes.data;
     lastMeta = callRes.meta;
@@ -1393,9 +1436,9 @@ export async function generateCourseWithAi(params: {
     input: baseInput,
     systemInstruction: LESSON_SYSTEM_INSTRUCTION,
     schema,
-    thinkingLevel: 'low',
-    primaryTimeoutMs: 18_000,
-    fallbackTimeoutMs: 22_000,
+    thinkingLevel: totalSteps >= 9 ? 'low' : 'medium',
+    primaryTimeoutMs: 38_000,
+    fallbackTimeoutMs: 26_000,
   });
   const rawCourse = courseCall.data;
   let lastMeta = courseCall.meta;
