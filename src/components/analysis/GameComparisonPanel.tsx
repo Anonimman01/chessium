@@ -21,6 +21,7 @@ const BREAKDOWN_ORDER: MoveClassification[] = [
   'great',
   'best',
   'good',
+  'book',
   'inaccuracy',
   'mistake',
   'miss',

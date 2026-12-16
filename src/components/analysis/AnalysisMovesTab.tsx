@@ -169,9 +169,11 @@ export const AnalysisMovesTab: React.FC<AnalysisMovesTabProps> = ({
                   ? 'text-accent-text font-medium'
                   : classification === 'good'
                     ? 'text-success-text font-medium'
-                    : isBlackColumn
-                      ? 'text-text-secondary font-medium'
-                      : 'text-text-primary font-medium';
+                    : classification === 'book'
+                      ? 'text-[#d4b083] font-medium'
+                      : isBlackColumn
+                        ? 'text-text-secondary font-medium'
+                        : 'text-text-primary font-medium';
 
     return (
       <button

@@ -27,6 +27,7 @@ export interface ChessBoardMoveBadge {
     | 'great'
     | 'best'
     | 'good'
+    | 'book'
     | 'inaccuracy'
     | 'mistake'
     | 'miss'

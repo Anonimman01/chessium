@@ -53,6 +53,18 @@ export const MOVE_CLASSIFICATION_META: Record<
     cardBgClass: 'bg-[#13231C]/90',
     dotColor: '#56CF93',
   },
+  book: {
+    key: 'book',
+    label: 'Теоретический ход',
+    shortLabel: 'Теоретический',
+    symbol: '📖',
+    badgeBg: '#a88964',
+    badgeText: '#14110e',
+    textClass: 'text-[#d4b083]',
+    cardBorderClass: 'border-[#a88964]/40',
+    cardBgClass: 'bg-[#211b15]/90',
+    dotColor: '#a88964',
+  },
   inaccuracy: {
     key: 'inaccuracy',
     label: 'Неточность',

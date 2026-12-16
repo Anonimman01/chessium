@@ -367,8 +367,9 @@ test('MultiPV=3 config, strict Win% best threshold, tactical great move, and ope
     'server'
   );
 
-  // Opening book move stays 'good'/'best' even if #2 line
-  assert.equal(report.byPly[2]?.classification, 'good');
+  // Opening book move gets 'book' classification and counts as theoretical
+  assert.equal(report.byPly[2]?.classification, 'book');
+  assert.equal(report.counts.b.book, 1);
   // At ply >= 6 with MultiPV >= 2 and large gap, #1 move is marked 'great'
   assert.equal(report.byPly[7]?.classification, 'great');
   assert.equal(report.byPly[7]?.reason, 'Единственный сильный ход');
@@ -383,6 +384,53 @@ test('getGamePlyMovetimeBudget scales down cleanly on very long games (170+ plie
   assert.equal(normal16, 650);
   assert.ok(marathon18 < normal18 && marathon18 >= 550 && marathon18 <= 700);
 });
+
+test('won-endgame moves are not inflated as great (!) and 10% Win% loss is a mistake', () => {
+  assert.equal(classifyWinPctLoss(4.5), 'good');
+  assert.equal(classifyWinPctLoss(7.0), 'inaccuracy');
+  assert.equal(classifyWinPctLoss(10.0), 'mistake');
+
+  const wonReport = buildFullGameReportFromEvaluations(
+    [
+      {
+        ply: 40,
+        fenBefore: 'fen-won',
+        fenAfter: 'fen-won-after',
+        san: 'Re8+',
+        color: 'w',
+        evalBefore: {
+          valid: true,
+          turn: 'w',
+          scorePawns: 8.0,
+          evalLabel: '+8.0',
+          whiteAdvantagePct: centipawnsToWhiteAdvantagePct(800, null),
+          mateIn: null,
+          isGameOver: false,
+          topLines: [
+            {san: 'Re8+', from: 'e1', to: 'e8', evalLabel: '+8.0', scorePawns: 8.0, pvSan: ['Re8+']},
+            {san: 'Rd1', from: 'e1', to: 'd1', evalLabel: '+5.2', scorePawns: 5.2, pvSan: ['Rd1']},
+          ],
+        },
+        evalAfter: {
+          valid: true,
+          turn: 'b',
+          scorePawns: 8.0,
+          evalLabel: '+8.0',
+          whiteAdvantagePct: centipawnsToWhiteAdvantagePct(800, null),
+          mateIn: null,
+          isGameOver: false,
+          topLines: [],
+        },
+        depthAfter: 16,
+      },
+    ],
+    40,
+    'server'
+  );
+
+  assert.equal(wonReport.byPly[40]?.classification, 'best');
+});
+
 
 
 

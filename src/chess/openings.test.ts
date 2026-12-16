@@ -4,7 +4,9 @@ import {
   OPENING_BOOK_CATALOG,
   detectOpeningFromMoves,
   detectOpeningFromPgn,
+  getMatchedOpeningBookPlies,
 } from './analysisEvaluator';
+import {STANDARD_INITIAL_FEN} from './boardHelpers';
 
 describe('ECO opening book and detection', () => {
   it('matches the longest specific ECO opening line first', () => {
@@ -63,6 +65,34 @@ describe('ECO opening book and detection', () => {
       '[FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]\n1. e4'
     );
     assert.equal(customFen, null);
-    assert.ok(OPENING_BOOK_CATALOG.length >= 60);
+    assert.ok(OPENING_BOOK_CATALOG.length >= 100);
+  });
+
+  it('matches 100% theoretical book prefix plies so opening analysis can skip them', () => {
+    const sicilian = getMatchedOpeningBookPlies(STANDARD_INITIAL_FEN, [
+      {san: 'e4'},
+      {san: 'c5'},
+      {san: 'Nf3'},
+      {san: 'd6'},
+      {san: 'd4'},
+      {san: 'cxd4'},
+      {san: 'Nxd4'},
+      {san: 'Nf6'},
+      {san: 'Nc3'},
+      {san: 'a6'},
+      {san: 'Bg5'},
+      {san: 'e6'},
+      {san: 'f4'},
+      {san: 'Be7'},
+    ]);
+    assert.equal(sicilian.bookPlyCount, 13);
+    assert.equal(sicilian.opening?.eco, 'B96');
+
+    const nonStandard = getMatchedOpeningBookPlies(
+      '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1',
+      [{san: 'e4'}]
+    );
+    assert.equal(nonStandard.bookPlyCount, 0);
   });
 });
+

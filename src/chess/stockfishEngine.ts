@@ -87,6 +87,7 @@ export type MoveClassification =
   | 'great'
   | 'best'
   | 'good'
+  | 'book'
   | 'inaccuracy'
   | 'mistake'
   | 'miss'
@@ -493,9 +494,9 @@ export function evalToWhiteWinPct(evalObj: PositionEvaluation): number {
 
 export function classifyWinPctLoss(winPctLoss: number): MoveClassification {
   if (winPctLoss <= 0.35) return 'best';
-  if (winPctLoss <= 5.5) return 'good';
-  if (winPctLoss <= 10.5) return 'inaccuracy';
-  if (winPctLoss <= 20.0) return 'mistake';
+  if (winPctLoss <= 4.5) return 'good';
+  if (winPctLoss <= 9.5) return 'inaccuracy';
+  if (winPctLoss <= 19.0) return 'mistake';
   return 'blunder';
 }
 
@@ -532,6 +533,7 @@ export function createEmptyClassificationCounts(): Record<MoveClassification, nu
     great: 0,
     best: 0,
     good: 0,
+    book: 0,
     inaccuracy: 0,
     mistake: 0,
     miss: 0,
@@ -682,6 +684,7 @@ export function buildFullGameReportFromEvaluations(
     evalAfter: PositionEvaluation | null;
     depthAfter: number;
     isBook?: boolean;
+    openingName?: string;
   }>,
   totalPlies: number,
   source: 'server' | 'wasm'
@@ -734,10 +737,6 @@ export function buildFullGameReportFromEvaluations(
       const secondWinForMover =
         item.color === 'w' ? secondLine.winPct : 100 - secondLine.winPct;
       const winGap = firstWinForMover - secondWinForMover;
-      const cpGap =
-        item.color === 'w'
-          ? firstLine.cpWhite - secondLine.cpWhite
-          : secondLine.cpWhite - firstLine.cpWhite;
       const firstIsMoverMate =
         firstLine.mateWhite !== null &&
         (item.color === 'w' ? firstLine.mateWhite > 0 : firstLine.mateWhite < 0);
@@ -745,10 +744,10 @@ export function buildFullGameReportFromEvaluations(
         secondLine.mateWhite !== null &&
         (item.color === 'w' ? secondLine.mateWhite > 0 : secondLine.mateWhite < 0);
 
-      isOnlyMateLine = firstIsMoverMate && !secondIsMoverMate;
+      isOnlyMateLine =
+        firstIsMoverMate && !secondIsMoverMate && secondWinForMover < 88;
       isGreatMove =
-        isOnlyMateLine ||
-        (!item.isBook && item.ply >= 6 && (winGap >= 15 || cpGap >= 180));
+        isOnlyMateLine || (!item.isBook && item.ply >= 6 && winGap >= 18);
     }
 
     const beforeMateForMover =
@@ -783,11 +782,29 @@ export function buildFullGameReportFromEvaluations(
       afterWinPctForMover >= 40 &&
       afterWinPctForMover <= 68;
 
+    if (item.isBook && !afterMateForOpponent) {
+      counts[item.color].book += 1;
+      winLosses[item.color].push(0);
+      byPly[item.ply] = {
+        ply: item.ply,
+        fen: item.fenAfter,
+        san: item.san,
+        color: item.color,
+        evaluation: item.evalAfter,
+        depth: item.depthAfter,
+        bestMoveSan: item.san,
+        cpLoss: 0,
+        classification: 'book',
+        reason: item.openingName
+          ? `Теория: ${item.openingName}`
+          : 'Теоретический ход',
+      };
+      continue;
+    }
+
     let classification: MoveClassification;
     if (isBestPlayed) {
       classification = isGreatMove ? 'great' : 'best';
-    } else if (item.isBook && !afterMateForOpponent && winPctLoss <= 4.0) {
-      classification = winPctLoss <= 0.35 ? 'best' : 'good';
     } else if (missedForcedMate || missedWinningChance) {
       classification = 'miss';
     } else {

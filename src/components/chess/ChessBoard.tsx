@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Check, Star, ThumbsUp, X} from 'lucide-react';
+import {BookOpen, Check, Star, ThumbsUp, X} from 'lucide-react';
 import {
   BoardPiece,
   PromotionPieceType,
@@ -75,12 +75,13 @@ function resolveSquareFromPoint(
 }
 
 const MOVE_BADGE_STYLES: Record<
-  'great' | 'best' | 'good' | 'inaccuracy' | 'mistake' | 'miss' | 'blunder',
+  'great' | 'best' | 'good' | 'book' | 'inaccuracy' | 'mistake' | 'miss' | 'blunder',
   {bg: string; fg: string; text?: string}
 > = {
   great: {bg: '#4d9ae6', fg: '#0C0D10', text: '!'},
   best: {bg: '#66B85A', fg: '#0C0D10'},
   good: {bg: '#4aa876', fg: '#0C0D10'},
+  book: {bg: '#a88964', fg: '#14110e'},
   inaccuracy: {bg: '#d8b454', fg: '#0C0D10', text: '?!'},
   mistake: {bg: '#e59454', fg: '#0C0D10', text: '?'},
   miss: {bg: '#e06c75', fg: '#0C0D10', text: '×'},
@@ -839,6 +840,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 <Star className="w-[62%] h-[62%]" fill="currentColor" strokeWidth={1.5} />
               ) : moveBadge.classification === 'good' ? (
                 <ThumbsUp className="w-[60%] h-[60%]" strokeWidth={2.25} />
+              ) : moveBadge.classification === 'book' ? (
+                <BookOpen className="w-[58%] h-[58%]" strokeWidth={2.2} />
               ) : (
                 style.text
               )}

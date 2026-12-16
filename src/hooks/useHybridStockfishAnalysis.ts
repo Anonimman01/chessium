@@ -7,10 +7,8 @@ import {
   FullGameAnalysisReport,
   GAME_ANALYSIS_MULTIPV,
   MoveRecord,
-  OPENING_BOOK_CATALOG,
   POSITION_SERVER_MOVETIME_MS,
   PositionEvaluation,
-  STANDARD_INITIAL_FEN,
   analyzeGameWithRemoteStream,
   analyzePositionOnServer,
   buildFullGameReportFromEvaluations,
@@ -18,6 +16,7 @@ import {
   fetchRemoteStockfishStatus,
   getConfiguredStockfishServerUrl,
   getGamePlyMovetimeBudget,
+  getMatchedOpeningBookPlies,
   isAbortError,
   stockfishWasm,
 } from '../chess';
@@ -383,39 +382,29 @@ export function useHybridStockfishAnalysis(
         (serverUrl && engineMode !== 'wasm' ? 'server' : 'wasm');
 
       const fens = [initialFen, ...moves.map((m) => m.fenAfter)];
+      const bookMatch = getMatchedOpeningBookPlies(initialFen, moves);
+      const skipBookPrefixCount = Math.min(moves.length, bookMatch.bookPlyCount);
+      const fensToEvaluate = fens.slice(skipBookPrefixCount);
+
       setEngineError(null);
       setQueuePrompt(null);
       setGameAnalysisProgress({
         running: true,
-        completed: 0,
+        completed: skipBookPrefixCount,
         total: fens.length,
         source: targetSource,
       });
 
       const evaluations: Array<{evaluation: PositionEvaluation; depth: number} | null> =
         new Array(fens.length).fill(null);
+      for (let i = 0; i < skipBookPrefixCount; i += 1) {
+        evaluations[i] = {
+          evaluation: evaluatePosition(fens[i]),
+          depth: 0,
+        };
+      }
 
       const finalizeReport = (sourceUsed: 'server' | 'wasm') => {
-        const normalizedInitial = initialFen.trim() || STANDARD_INITIAL_FEN;
-        let bookPlyCount = 0;
-        if (normalizedInitial === STANDARD_INITIAL_FEN) {
-          const sans = moves.map((m) => m.san);
-          for (const rule of OPENING_BOOK_CATALOG) {
-            if (sans.length < rule.moves.length) continue;
-            let matches = true;
-            for (let k = 0; k < rule.moves.length; k += 1) {
-              if (sans[k] !== rule.moves[k]) {
-                matches = false;
-                break;
-              }
-            }
-            if (matches) {
-              bookPlyCount = rule.moves.length;
-              break;
-            }
-          }
-        }
-
         const entries: Array<{
           ply: number;
           fenBefore: string;
@@ -426,11 +415,13 @@ export function useHybridStockfishAnalysis(
           evalAfter: PositionEvaluation | null;
           depthAfter: number;
           isBook?: boolean;
+          openingName?: string;
         }> = [];
 
         for (let i = 0; i < moves.length; i += 1) {
           const evalBeforeObj = evaluations[i];
           const evalAfterObj = evaluations[i + 1];
+          const isBook = i < skipBookPrefixCount;
           entries.push({
             ply: moves[i].ply,
             fenBefore: fens[i],
@@ -440,7 +431,10 @@ export function useHybridStockfishAnalysis(
             evalBefore: evalBeforeObj?.evaluation ?? null,
             evalAfter: evalAfterObj?.evaluation ?? null,
             depthAfter: evalAfterObj?.depth ?? 0,
-            isBook: i < bookPlyCount,
+            isBook,
+            ...(isBook && bookMatch.opening?.name
+              ? {openingName: bookMatch.opening.name}
+              : {}),
           });
         }
 
@@ -461,7 +455,7 @@ export function useHybridStockfishAnalysis(
       const runWasmGame = async () => {
         setGameAnalysisProgress({
           running: true,
-          completed: 0,
+          completed: skipBookPrefixCount,
           total: fens.length,
           source: 'wasm',
         });
@@ -473,12 +467,12 @@ export function useHybridStockfishAnalysis(
 
           const wasmPlyMovetimeMs = getGamePlyMovetimeBudget(
             analysisDepth,
-            fens.length,
+            fensToEvaluate.length,
             'wasm'
           );
 
-          // Evaluate backwards so Stockfish keeps deeper endgame/middlegame TT entries warm
-          for (let i = fens.length - 1; i >= 0; i -= 1) {
+          // Evaluate backwards from post-book positions so Stockfish keeps TT entries warm
+          for (let i = fens.length - 1; i >= skipBookPrefixCount; i -= 1) {
             if (controller.signal.aborted) return;
 
             const fen = fens[i];
@@ -563,11 +557,11 @@ export function useHybridStockfishAnalysis(
 
           const serverPlyMovetimeMs = getGamePlyMovetimeBudget(
             analysisDepth,
-            fens.length,
+            fensToEvaluate.length,
             'server'
           );
 
-          const streamRes = await analyzeGameWithRemoteStream(serverUrl, fens, {
+          const streamRes = await analyzeGameWithRemoteStream(serverUrl, fensToEvaluate, {
             signal: controller.signal,
             movetimeMs: serverPlyMovetimeMs,
             depth: analysisDepth,
@@ -585,11 +579,12 @@ export function useHybridStockfishAnalysis(
               }
             },
             onPlyEvaluated: (item) => {
-              evaluations[item.index] = {
+              const originalIndex = skipBookPrefixCount + item.index;
+              evaluations[originalIndex] = {
                 evaluation: item.evaluation,
                 depth: item.depth,
               };
-              const fen = fens[item.index];
+              const fen = fens[originalIndex];
               if (fen) {
                 cacheFenResult(fen, GAME_ANALYSIS_MULTIPV, {
                   evaluation: item.evaluation,

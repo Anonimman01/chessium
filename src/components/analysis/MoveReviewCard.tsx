@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  BookOpen,
   CircleAlert,
   RotateCcw,
   Sparkles,
@@ -52,6 +53,8 @@ export const MoveReviewBadgeIcon: React.FC<{
         <Star className={iconClass} fill="currentColor" strokeWidth={1.5} />
       ) : classification === 'good' ? (
         <ThumbsUp className={iconClass} strokeWidth={2.25} />
+      ) : classification === 'book' ? (
+        <BookOpen className={iconClass} strokeWidth={2.2} />
       ) : classification === 'inaccuracy' ? (
         <span>?!</span>
       ) : classification === 'mistake' ? (
@@ -78,6 +81,7 @@ export const MoveReviewCard: React.FC<MoveReviewCardProps> = ({
   const hasBetterAlternative =
     analysis.classification !== 'best' &&
     analysis.classification !== 'great' &&
+    analysis.classification !== 'book' &&
     Boolean(analysis.bestMoveSan) &&
     analysis.bestMoveSan !== analysis.san;
 
