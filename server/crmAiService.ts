@@ -300,6 +300,7 @@ async function callGeminiJsonWithMeta<T>(params: {
   primaryTimeoutMs?: number;
   fallbackTimeoutMs?: number;
   preferFastModel?: boolean;
+  deadlineAt?: number;
 }): Promise<{data: T; meta: AiExecutionMeta}> {
   const slots = getKeySlots();
   if (slots.length === 0) {
@@ -326,12 +327,24 @@ async function callGeminiJsonWithMeta<T>(params: {
   for (const modelName of modelsToTry) {
     let sawOnlyRateOrTransient = true;
     let transientFailuresOnModel = 0;
-    const perCallTimeoutMs =
+    const baseModelTimeoutMs =
       modelName === PRIMARY_MODEL
-        ? (params.primaryTimeoutMs ?? 32_000)
-        : (params.fallbackTimeoutMs ?? 26_000);
+        ? (params.primaryTimeoutMs ?? 24_000)
+        : (params.fallbackTimeoutMs ?? 18_000);
 
     for (const slot of orderedSlots) {
+      const remainingBudget = params.deadlineAt ? params.deadlineAt - Date.now() : baseModelTimeoutMs;
+      if (remainingBudget < 3_500) {
+        if (!lastError) {
+          lastError = new Error(`Таймаут запроса (${modelName}, 46с).`);
+        }
+        throw lastError;
+      }
+      const perCallTimeoutMs = Math.max(
+        3_000,
+        Math.min(baseModelTimeoutMs, remainingBudget - 400)
+      );
+
       attempts += 1;
       try {
         const resolvedThinkingLevel = resolveThinkingLevelForModel(
@@ -1124,6 +1137,7 @@ export async function autofillPuzzleWithAi(params: {
 async function repairFailedStepsInLesson(params: {
   prompt: string;
   partial: LessonDraftPartialValidation;
+  deadlineAt?: number;
 }): Promise<{
   lesson: GeneratedLessonDraft | null;
   warnings: string[];
@@ -1173,15 +1187,16 @@ async function repairFailedStepsInLesson(params: {
       validContext ? `Успешные шаги урока (для сохранения контекста):\n${validContext}` : '',
       `Пересоздай ТОЛЬКО ${partial.failedSteps.length} проблемных шага(ов) вместо всего урока:`,
       failedDescription,
-      `Верни массив steps ровно из ${partial.failedSteps.length} корректных шагов в том же порядке (100% валидный FEN с обоими королями K и k или sequentialFromPreviousStep: true, и легальный ход SAN). Формулируй тексты ёмко.`,
+      `Верни массив steps ровно из ${partial.failedSteps.length} корректных шагов в том же порядке (100% валидный FEN с обоими королями K и k или sequentialFromPreviousStep: true, и легальный ход SAN). Формулируй тексты кратко (1 предложение).`,
     ]
       .filter(Boolean)
       .join('\n'),
     systemInstruction: LESSON_SYSTEM_INSTRUCTION,
     schema: repairSchema,
-    thinkingLevel: 'medium',
-    primaryTimeoutMs: 24_000,
-    fallbackTimeoutMs: 22_000,
+    thinkingLevel: 'low',
+    primaryTimeoutMs: 14_000,
+    fallbackTimeoutMs: 12_000,
+    deadlineAt: params.deadlineAt,
   });
 
   const replacementRaw = Array.isArray(repairCall.data.steps) ? repairCall.data.steps : [];
@@ -1238,7 +1253,9 @@ export async function generateLessonsWithAi(params: {
   existingLessonTitles?: string[];
   lessonCount?: number;
   stepsPerLesson?: number;
+  deadlineAt?: number;
 }): Promise<{lessons: GeneratedLessonDraft[]; warnings: string[]; meta: AiExecutionMeta}> {
+  const deadlineAt = params.deadlineAt ?? Date.now() + 46_000;
   const lessonCount = Math.max(1, Math.min(4, Math.floor(params.lessonCount ?? 1)));
   const stepsPerLesson = Math.max(1, Math.min(10, Math.floor(params.stepsPerLesson ?? 3)));
   const totalSteps = lessonCount * stepsPerLesson;
@@ -1270,8 +1287,8 @@ export async function generateLessonsWithAi(params: {
       ? `В курсе уже есть уроки (не дублируй их): ${params.existingLessonTitles.join('; ')}`
       : '',
     `Создай ровно ${lessonCount} интерактивных урока(ов), в каждом по ${stepsPerLesson} шага(ов).`,
-    totalSteps >= 6
-      ? 'Для быстрого ответа формулируй instruction, hintText и successNote ёмко (1–2 понятных предложения на поле), строго проверяя легальность FEN (с обоими королями K и k) и expectedMoves.'
+    totalSteps >= 4
+      ? 'Пиши instruction, hintText и successNote кратко (1 короткое предложение до 120 символов), строго проверяя FEN и expectedMoves. Для последовательных шагов 2+ ставь sequentialFromPreviousStep: true и fen: "".'
       : '',
   ]
     .filter(Boolean)
@@ -1281,9 +1298,10 @@ export async function generateLessonsWithAi(params: {
     input: baseInput,
     systemInstruction: LESSON_SYSTEM_INSTRUCTION,
     schema,
-    thinkingLevel: totalSteps <= 6 ? 'medium' : 'low',
-    primaryTimeoutMs: totalSteps >= 6 ? 38_000 : 34_000,
-    fallbackTimeoutMs: 26_000,
+    thinkingLevel: totalSteps <= 3 ? 'medium' : 'low',
+    primaryTimeoutMs: totalSteps <= 3 ? 18_000 : 21_000,
+    fallbackTimeoutMs: 16_000,
+    deadlineAt,
   });
   let rawResponse = callRes.data;
   let lastMeta = callRes.meta;
@@ -1312,11 +1330,15 @@ export async function generateLessonsWithAi(params: {
     }
 
     const validCount = partial.stepsByIndex.filter(Boolean).length;
-    if (validCount > 0) {
+    const hasEnoughValidAsFallback =
+      validCount >= Math.max(2, Math.floor(stepsPerLesson * 0.6));
+
+    if (validCount > 0 && deadlineAt - Date.now() >= 9_000) {
       try {
         const repaired = await repairFailedStepsInLesson({
           prompt: params.prompt,
           partial,
+          deadlineAt,
         });
         if (repaired.lesson) {
           validated.push(repaired.lesson);
@@ -1325,38 +1347,40 @@ export async function generateLessonsWithAi(params: {
           continue;
         }
       } catch {
-        // If targeted step repair fails or times out, still preserve valid steps if enough passed
-        if (validCount >= Math.max(1, Math.floor(stepsPerLesson * 0.6))) {
-          validated.push({
-            category: partial.category,
-            title: partial.title,
-            summary: partial.summary,
-            orientation: partial.orientation,
-            steps: partial.stepsByIndex.filter((s): s is GeneratedLessonStepDraft => s !== null),
-          });
-          warnings.push(...partial.warnings, ...partial.failedSteps.map((f) => f.error));
-          continue;
-        }
+        // Fallback below preserves valid steps if enough passed
       }
+    }
+
+    if (hasEnoughValidAsFallback) {
+      validated.push({
+        category: partial.category,
+        title: partial.title,
+        summary: partial.summary,
+        orientation: partial.orientation,
+        steps: partial.stepsByIndex.filter((s): s is GeneratedLessonStepDraft => s !== null),
+      });
+      warnings.push(...partial.warnings, ...partial.failedSteps.map((f) => f.error));
+      continue;
     }
 
     fullyFailedFeedback.push(partial.failedSteps[0]?.error ?? `Урок "${partial.title}" не прошёл проверку.`);
   }
 
   const remaining = lessonCount - validated.length;
-  if (remaining > 0 && fullyFailedFeedback.length > 0) {
+  if (remaining > 0 && fullyFailedFeedback.length > 0 && deadlineAt - Date.now() >= 12_000) {
     callRes = await callGeminiJsonWithMeta<{lessons?: Array<Record<string, unknown>>}>({
       input: [
         `Нужно пересоздать ${remaining} урока(ов) по запросу "${params.prompt.trim()}" (по ${stepsPerLesson} шага).`,
         'Ошибки шахматной проверки chess.js в предыдущем ответе:',
         ...fullyFailedFeedback,
-        'Сгенерируй новые уроки со 100% валидными FEN (оба короля K и k; для последовательных шагов 2+ можно использовать sequentialFromPreviousStep: true и fen: "") и легальными ходами SAN. Тексты пиши ёмко.',
+        'Сгенерируй новые уроки со 100% валидными FEN (оба короля K и k; для последовательных шагов 2+ можно использовать sequentialFromPreviousStep: true и fen: "") и легальными ходами SAN. Тексты пиши кратко (1 предложение).',
       ].join('\n'),
       systemInstruction: LESSON_SYSTEM_INSTRUCTION,
       schema,
-      thinkingLevel: totalSteps <= 6 ? 'medium' : 'low',
-      primaryTimeoutMs: 30_000,
-      fallbackTimeoutMs: 24_000,
+      thinkingLevel: 'low',
+      primaryTimeoutMs: 16_000,
+      fallbackTimeoutMs: 14_000,
+      deadlineAt,
     });
     rawResponse = callRes.data;
     lastMeta = callRes.meta;
@@ -1400,6 +1424,7 @@ export async function generateCourseWithAi(params: {
   lessonCount?: number;
   stepsPerLesson?: number;
 }): Promise<{course: GeneratedCourseDraft; warnings: string[]; meta: AiExecutionMeta}> {
+  const deadlineAt = Date.now() + 46_000;
   const lessonCount = Math.max(2, Math.min(5, Math.floor(params.lessonCount ?? 3)));
   const stepsPerLesson = Math.max(1, Math.min(10, Math.floor(params.stepsPerLesson ?? 3)));
   const totalSteps = lessonCount * stepsPerLesson;
@@ -1425,8 +1450,8 @@ export async function generateCourseWithAi(params: {
       ? `Категория курса: ${params.category}`
       : 'Выбери подходящую категорию: basics, tactics, openings или endgame.',
     `Курс должен содержать ${lessonCount} последовательных интерактивных урока(ов), в каждом по ${stepsPerLesson} шага(ов).`,
-    totalSteps >= 6
-      ? 'Формулируй тексты шагов ёмко (1–2 предложения), строго проверяя FEN (оба короля K и k) и SAN.'
+    totalSteps >= 4
+      ? 'Формулируй тексты шагов кратко (1 предложение до 120 символов), строго проверяя FEN (оба короля K и k) и SAN. Для последовательных шагов 2+ можно использовать sequentialFromPreviousStep: true и fen: "".'
       : '',
   ]
     .filter(Boolean)
@@ -1436,9 +1461,10 @@ export async function generateCourseWithAi(params: {
     input: baseInput,
     systemInstruction: LESSON_SYSTEM_INSTRUCTION,
     schema,
-    thinkingLevel: totalSteps >= 9 ? 'low' : 'medium',
-    primaryTimeoutMs: 38_000,
-    fallbackTimeoutMs: 26_000,
+    thinkingLevel: 'low',
+    primaryTimeoutMs: 22_000,
+    fallbackTimeoutMs: 16_000,
+    deadlineAt,
   });
   const rawCourse = courseCall.data;
   let lastMeta = courseCall.meta;
@@ -1490,7 +1516,7 @@ export async function generateCourseWithAi(params: {
     }
   }
 
-  if (validatedLessons.length < lessonCount && failedFeedback.length > 0) {
+  if (validatedLessons.length < lessonCount && failedFeedback.length > 0 && deadlineAt - Date.now() >= 12_000) {
     const missing = lessonCount - validatedLessons.length;
     try {
       const repairRes = await generateLessonsWithAi({
@@ -1501,6 +1527,7 @@ export async function generateCourseWithAi(params: {
         existingLessonTitles: validatedLessons.map((l) => l.title),
         lessonCount: missing,
         stepsPerLesson,
+        deadlineAt,
       });
       validatedLessons.push(...repairRes.lessons);
       warnings.push(...repairRes.warnings);

@@ -58,6 +58,8 @@ export const ProfileGameViewerModal: React.FC<ProfileGameViewerModalProps> = ({
   const {settings} = useChessiumSettings();
   const {uiPrefs} = useUiPreferences();
   const dialogRef = useRef<HTMLDivElement>(null);
+  const modalBodyRef = useRef<HTMLDivElement>(null);
+  const moveListContainerRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const activeMoveRef = useRef<HTMLButtonElement>(null);
 
@@ -101,6 +103,9 @@ export const ProfileGameViewerModal: React.FC<ProfileGameViewerModalProps> = ({
     if (!game) return;
     setOrientation(game.playerColor);
     setCurrentPly(totalPlies);
+    if (modalBodyRef.current) {
+      modalBodyRef.current.scrollTop = 0;
+    }
   }, [game, totalPlies]);
 
   useEffect(() => {
@@ -124,8 +129,23 @@ export const ProfileGameViewerModal: React.FC<ProfileGameViewerModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [game, totalPlies]);
 
+  // Scroll strictly inside the move-list container so stepping through moves never drags the outer modal/board
   useEffect(() => {
-    activeMoveRef.current?.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+    const container = moveListContainerRef.current;
+    if (!container) return;
+    if (currentPly <= 0) {
+      container.scrollTop = 0;
+      return;
+    }
+    const activeEl = activeMoveRef.current;
+    if (!activeEl) return;
+    const parentRect = container.getBoundingClientRect();
+    const elRect = activeEl.getBoundingClientRect();
+    if (elRect.top < parentRect.top) {
+      container.scrollTop -= parentRect.top - elRect.top + 8;
+    } else if (elRect.bottom > parentRect.bottom) {
+      container.scrollTop += elRect.bottom - parentRect.bottom + 8;
+    }
   }, [currentPly]);
 
   const movePairs = useMemo<MovePairRow[]>(() => {
@@ -254,10 +274,13 @@ export const ProfileGameViewerModal: React.FC<ProfileGameViewerModalProps> = ({
             </div>
           </div>
         ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-4 items-start">
+          <div
+            ref={modalBodyRef}
+            className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-3 sm:gap-4 items-start"
+          >
             {/* Left: Board & Players */}
             <div className="flex flex-col items-center gap-2">
-              <div className="w-full max-w-[460px] flex items-center justify-between px-3 py-2 rounded-subcard bg-sidebar border border-border-subtle text-[13px]">
+              <div className="w-full max-w-[460px] flex items-center justify-between px-3 py-1.5 sm:py-2 rounded-subcard bg-sidebar border border-border-subtle text-[13px]">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     className={`w-3 h-3 rounded-full border shrink-0 ${
@@ -275,7 +298,7 @@ export const ProfileGameViewerModal: React.FC<ProfileGameViewerModalProps> = ({
                 )}
               </div>
 
-              <div className="w-full max-w-[460px] aspect-square">
+              <div className="w-full max-w-[min(100%,calc(100dvh-290px),460px)] sm:max-w-[460px] min-w-[240px] aspect-square">
                 <ChessBoard
                   fen={displayedFen}
                   orientation={orientation}
@@ -371,15 +394,18 @@ export const ProfileGameViewerModal: React.FC<ProfileGameViewerModalProps> = ({
 
             {/* Right: Move list & Analysis button */}
             <div className="flex flex-col gap-3 lg:h-[560px]">
-              <div className="flex-1 min-h-[200px] flex flex-col rounded-subcard bg-sidebar border border-border-subtle overflow-hidden">
-                <div className="flex items-center justify-between px-3 py-2 border-b border-border-subtle text-[12px] font-medium text-text-secondary">
+              <div className="h-[185px] sm:h-[220px] lg:h-auto lg:flex-1 lg:min-h-[200px] flex flex-col rounded-subcard bg-sidebar border border-border-subtle overflow-hidden">
+                <div className="flex items-center justify-between px-3 py-2 border-b border-border-subtle text-[12px] font-medium text-text-secondary shrink-0">
                   <span>Ходы партии</span>
                   <span className="font-mono text-text-muted tabular-nums">
                     {currentPly} / {totalPlies}
                   </span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-2 space-y-0.5 text-[13px] font-mono">
+                <div
+                  ref={moveListContainerRef}
+                  className="flex-1 min-h-0 overflow-y-auto p-2 space-y-0.5 text-[13px] font-mono"
+                >
                   {movePairs.map((pair) => (
                     <div
                       key={pair.rowKey}

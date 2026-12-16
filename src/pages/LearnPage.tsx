@@ -1258,10 +1258,9 @@ export const LearnPage: React.FC = () => {
                         type="button"
                         variant="primary"
                         size="lg"
-                        fullWidth
                         onClick={handleNextStepOrLesson}
-                        rightIcon={<ArrowRight className="w-4 h-4" strokeWidth={2} />}
-                        className="h-11"
+                        rightIcon={<ArrowRight className="w-4 h-4 shrink-0" strokeWidth={2} />}
+                        className="h-11 flex-1 min-w-0 px-4"
                       >
                         {!isLastStepInLesson
                           ? 'Следующий шаг'

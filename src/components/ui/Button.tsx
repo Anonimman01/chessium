@@ -47,7 +47,10 @@ export function getButtonClasses({
   fullWidth = false,
   className = '',
 }: GetButtonClassesOptions = {}): string {
-  return `inline-flex items-center justify-center rounded-control font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer select-none active:scale-[0.99] focus-ring disabled:opacity-50 disabled:pointer-events-none ${
+  const hasFlexSizing = /\b(flex-1|flex-auto|shrink)\b/.test(className);
+  return `inline-flex items-center justify-center rounded-control font-semibold whitespace-nowrap ${
+    hasFlexSizing ? 'shrink' : 'shrink-0'
+  } transition-colors duration-150 cursor-pointer select-none active:scale-[0.99] focus-ring disabled:opacity-50 disabled:pointer-events-none ${
     VARIANT_CLASSES[variant]
   } ${SIZE_CLASSES[size]} ${fullWidth ? 'w-full' : ''} ${className}`;
 }
