@@ -346,7 +346,8 @@ export const PlayPage: React.FC = () => {
     urlRoomCode,
     selectedRatingPool,
     shouldConnectOnline,
-    tournamentLaunch
+    tournamentLaunch,
+    isTournamentUrlMode
   );
   const bot = useBotChessGame();
 
@@ -1679,6 +1680,24 @@ export const PlayPage: React.FC = () => {
                           size="sm"
                           fullWidth
                           onClick={online.reconnect}
+                          leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                        >
+                          Повторить подключение
+                        </Button>
+                      </div>
+                    ) : online.tournamentJoinStatus === 'unsupported' ||
+                      online.tournamentJoinStatus === 'stalled' ? (
+                      <div className="rounded-subcard bg-warning/10 border border-warning/35 p-3.5 space-y-2.5">
+                        <p className="text-[12.5px] text-text-secondary leading-relaxed">
+                          {online.tournamentJoinStatus === 'unsupported'
+                            ? 'Игровой сервер подключён, но не отвечает на турнирный вход (устаревшая сборка game-server).'
+                            : 'Турнирная комната не ответила вовремя. Нажмите «Повторить подключение», чтобы отправить запрос заново.'}
+                        </p>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          fullWidth
+                          onClick={online.retryTournamentJoin}
                           leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
                         >
                           Повторить подключение

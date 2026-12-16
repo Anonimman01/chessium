@@ -324,6 +324,7 @@ export class ChessGameServerManager {
     this.sendToClient(meta, {
       type: 'connected',
       socketId,
+      capabilities: ['tournament_match'],
       stats: this.getStats(),
       serverNow: Date.now(),
     });

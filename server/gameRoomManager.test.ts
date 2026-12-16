@@ -315,11 +315,24 @@ test('ChessGameServerManager creates tournament match rooms with fixed White/Bla
   assert.equal(whiteReconnect.sent.some((m) => m.type === 'error'), true);
 });
 
-test('getConnectedUsersSnapshot excludes guests and reflects queue/room activity', () => {
+test('getConnectedUsersSnapshot excludes guests and reflects immediate ping, queue, and room activity', () => {
   const manager = new ChessGameServerManager();
   const guest = createMockSocket();
   const guestSocketId = manager.registerConnection(guest.fakeWs);
+  const guestConnected = guest.sent.find((m) => m.type === 'connected');
+  assert.ok(guestConnected);
+  assert.deepEqual(guestConnected.capabilities, ['tournament_match']);
   manager.handleMessage(guestSocketId, JSON.stringify({type: 'ping'}));
+
+  const lobbyUser = createMockSocket();
+  const lobbySocketId = manager.registerConnection(lobbyUser.fakeWs);
+  manager.handleMessage(
+    lobbySocketId,
+    JSON.stringify({
+      type: 'ping',
+      identity: {id: 'user-lobby', username: 'Michael', rating: 1400},
+    })
+  );
 
   const searcher = createMockSocket();
   const searcherSocketId = manager.registerConnection(searcher.fakeWs);
@@ -344,14 +357,17 @@ test('getConnectedUsersSnapshot excludes guests and reflects queue/room activity
   );
 
   const snapshot = manager.getConnectedUsersSnapshot();
-  assert.equal(snapshot.length, 2);
+  assert.equal(snapshot.length, 3);
+  const michael = snapshot.find((u) => u.userId === 'user-lobby');
   const alice = snapshot.find((u) => u.userId === 'user-1');
   const bob = snapshot.find((u) => u.userId === 'user-2');
+  assert.equal(michael?.activity, 'online');
   assert.equal(alice?.activity, 'searching');
   assert.equal(alice?.timeControl, '3+0');
   assert.equal(bob?.activity, 'waiting_room');
   assert.equal(bob?.timeControl, '10+0');
 });
+
 
 
 

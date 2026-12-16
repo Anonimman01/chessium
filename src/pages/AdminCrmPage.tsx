@@ -69,7 +69,11 @@ import {PageHeader} from '../components/layout';
 import {CreateTournamentDialog} from '../components/tournaments';
 import {Badge, Button, Card, EmptyState, Input, Select, Tabs} from '../components/ui';
 import {useAuth} from '../contexts/AuthContext';
-import {useAdminAccess, useChessiumSettings} from '../hooks';
+import {
+  subscribeRealtimeOnlinePresence,
+  useAdminAccess,
+  useChessiumSettings,
+} from '../hooks';
 import type {AiPuzzleDraft} from '../lib/crmAiClient';
 import {
   createSharedTournament,
@@ -86,7 +90,11 @@ import {
   updateSharedTournament,
 } from '../lib/supabase/adminService';
 import {supabase} from '../lib/supabase/client';
-import type {AdminUserPresenceRecord, LiveWsUserPresence} from '../utils/presenceHelpers';
+import {
+  type AdminUserPresenceRecord,
+  type LiveWsUserPresence,
+  mergeLivePresenceSources,
+} from '../utils/presenceHelpers';
 
 type CrmTab = 'puzzles' | 'courses' | 'tournaments' | 'users';
 type BuilderStage = 'browse' | 'record';
@@ -177,6 +185,7 @@ export const AdminCrmPage: React.FC = () => {
   // Users presence CRM state
   const [presenceUsers, setPresenceUsers] = useState<AdminUserPresenceRecord[]>([]);
   const [liveWsUsers, setLiveWsUsers] = useState<LiveWsUserPresence[]>([]);
+  const [realtimeOnlineUsers, setRealtimeOnlineUsers] = useState<LiveWsUserPresence[]>([]);
   const [totalUsersCount, setTotalUsersCount] = useState(0);
   const [loadingPresence, setLoadingPresence] = useState(false);
   const [missingPresenceRpc, setMissingPresenceRpc] = useState(false);
@@ -357,6 +366,19 @@ export const AdminCrmPage: React.FC = () => {
     }, 20_000);
     return () => window.clearInterval(timer);
   }, [activeTab, isAdmin, loadPresenceData]);
+
+  useEffect(() => {
+    if (!isAdmin || !isSupabaseConfigured || !supabase) {
+      setRealtimeOnlineUsers([]);
+      return;
+    }
+    return subscribeRealtimeOnlinePresence(setRealtimeOnlineUsers);
+  }, [isAdmin, isSupabaseConfigured]);
+
+  const combinedLivePresence = useMemo(
+    () => mergeLivePresenceSources(liveWsUsers, realtimeOnlineUsers),
+    [liveWsUsers, realtimeOnlineUsers]
+  );
 
   const handlePersistLearnCourseToCloud = useCallback(
     async (course: LearnCourseRecord): Promise<boolean> => {
@@ -1692,7 +1714,7 @@ export const AdminCrmPage: React.FC = () => {
       ) : activeTab === 'users' ? (
         <UsersPresenceCrmTab
           users={presenceUsers}
-          liveWsUsers={liveWsUsers}
+          liveWsUsers={combinedLivePresence}
           totalUsersCount={totalUsersCount}
           isCloudEnabled={isSupabaseConfigured && Boolean(supabase && user)}
           isLoading={loadingPresence}

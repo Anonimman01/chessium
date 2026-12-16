@@ -1035,6 +1035,34 @@ export async function fetchAdminUsersPresence(
   }
 }
 
+function resolveOnlineUsersApiUrl(): string {
+  const configured = (
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? (import.meta.env.VITE_GAME_SERVER_URL ?? '')
+      : ''
+  ).trim();
+  if (!configured) {
+    return '/api/admin/online-users';
+  }
+
+  let normalized = configured;
+  if (normalized.startsWith('wss://')) {
+    normalized = `https://${normalized.slice('wss://'.length)}`;
+  } else if (normalized.startsWith('ws://')) {
+    normalized = `http://${normalized.slice('ws://'.length)}`;
+  } else if (!normalized.startsWith('https://') && !normalized.startsWith('http://')) {
+    const isLocal =
+      normalized.startsWith('localhost') || normalized.startsWith('127.0.0.1');
+    normalized = `${isLocal ? 'http://' : 'https://'}${normalized}`;
+  }
+
+  try {
+    return `${new URL(normalized).origin}/api/admin/online-users`;
+  } catch {
+    return '/api/admin/online-users';
+  }
+}
+
 export async function fetchAdminLiveWsUsers(
   accessToken: string | null | undefined
 ): Promise<
@@ -1046,8 +1074,10 @@ export async function fetchAdminLiveWsUsers(
     return {ok: false, error: 'Требуется авторизованная сессия администратора.'};
   }
 
+  const endpointUrl = resolveOnlineUsersApiUrl();
+
   try {
-    const res = await fetch('/api/admin/online-users', {
+    let res = await fetch(endpointUrl, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -1055,6 +1085,25 @@ export async function fetchAdminLiveWsUsers(
       },
       cache: 'no-store',
     });
+
+    if (res.status === 404 && endpointUrl !== '/api/admin/online-users') {
+      res = await fetch('/api/admin/online-users', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+        },
+        cache: 'no-store',
+      });
+    }
+
+    if (res.status === 404) {
+      return {
+        ok: true,
+        onlineUsers: [],
+        serverNow: Date.now(),
+      };
+    }
 
     const payload = (await res.json().catch(() => ({}))) as {
       onlineUsers?: unknown;
@@ -1106,7 +1155,12 @@ export async function fetchAdminLiveWsUsers(
           : Date.now(),
     };
   } catch {
-    return {ok: false, error: 'Не удалось получить данные о подключениях к серверу.'};
+    return {
+      ok: true,
+      onlineUsers: [],
+      serverNow: Date.now(),
+    };
   }
 }
+
 

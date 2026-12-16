@@ -50,6 +50,12 @@ export type OnlineMatchPhase =
   | 'playing'
   | 'finished';
 
+export type TournamentJoinStatus =
+  | 'idle'
+  | 'joining'
+  | 'stalled'
+  | 'unsupported';
+
 export interface OnlineLobbyStats {
   onlinePlayers: number;
   activeGames: number;
@@ -176,6 +182,28 @@ export function resolveGameServerWsUrl(): string {
   return `${protocol}//${window.location.host}/ws`;
 }
 
+export function resolveGameServerHttpUrl(): string | null {
+  const configured = (import.meta.env.VITE_GAME_SERVER_URL ?? '').trim();
+  if (!configured) return null;
+
+  let normalized = configured;
+  if (normalized.startsWith('wss://')) {
+    normalized = `https://${normalized.slice('wss://'.length)}`;
+  } else if (normalized.startsWith('ws://')) {
+    normalized = `http://${normalized.slice('ws://'.length)}`;
+  } else if (!normalized.startsWith('https://') && !normalized.startsWith('http://')) {
+    const isLocal =
+      normalized.startsWith('localhost') || normalized.startsWith('127.0.0.1');
+    normalized = `${isLocal ? 'http://' : 'https://'}${normalized}`;
+  }
+
+  try {
+    return new URL(normalized).origin;
+  } catch {
+    return null;
+  }
+}
+
 const MAX_INITIAL_WS_RETRIES = 2;
 const MAX_SESSION_WS_RETRIES = 5;
 
@@ -207,7 +235,8 @@ export function useOnlineChessGame(
   initialRoomCode: string | null,
   preferredPool: RatingPool = 'blitz',
   shouldConnect = true,
-  tournamentLaunch: TournamentMatchLaunchConfig | null = null
+  tournamentLaunch: TournamentMatchLaunchConfig | null = null,
+  suppressStoredRoomRejoin = false
 ) {
   const {authStatus, user, isConfigured} = useAuth();
   const profile = usePlayerProfile();
@@ -250,6 +279,8 @@ export function useOnlineChessGame(
   const [orientation, setOrientation] = useState<BoardOrientation>('w');
   const [viewPly, setViewPlyState] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [tournamentJoinStatus, setTournamentJoinStatus] =
+    useState<TournamentJoinStatus>('idle');
   const [cloudRatingStore, setCloudRatingStore] = useState<RatingStoreState>(() =>
     createEmptyRatingStore()
   );
@@ -265,6 +296,7 @@ export function useOnlineChessGame(
   const connectFnRef = useRef<(() => void) | null>(null);
   const disposedRef = useRef(false);
   const serverOffsetMsRef = useRef(0);
+  const serverCapabilitiesRef = useRef<string[] | null>(null);
 
   const gameRef = useRef<ChessGameState | null>(null);
   const roomIdRef = useRef<string | null>(null);
@@ -274,6 +306,7 @@ export function useOnlineChessGame(
   const recordedReplayKeysRef = useRef<Set<string>>(new Set());
   const mountedRef = useRef(true);
   const lastAutoJoinKeyRef = useRef<string | null>(null);
+  const lastRegisteredSocketUserRef = useRef<string | null>(null);
 
   const isAuthenticated = authStatus === 'authenticated' && Boolean(user);
   const isAuthenticatedRef = useRef(isAuthenticated);
@@ -535,8 +568,16 @@ export function useOnlineChessGame(
         hasEverConnectedRef.current = true;
         reconnectAttemptRef.current = 0;
         lastAutoJoinKeyRef.current = null;
+        lastRegisteredSocketUserRef.current = null;
+        serverCapabilitiesRef.current = null;
         setConnectionStatus('connected');
         setErrorMessage(null);
+
+        if (isAuthenticatedRef.current && !identityRef.current.isGuest) {
+          if (sendPayload({type: 'ping'})) {
+            lastRegisteredSocketUserRef.current = identityRef.current.id;
+          }
+        }
 
         pingTimerRef.current = window.setInterval(() => {
           sendPayload({type: 'ping'});
@@ -566,6 +607,10 @@ export function useOnlineChessGame(
 
         switch (msg.type) {
           case 'connected':
+            serverCapabilitiesRef.current = Array.isArray(msg.capabilities)
+              ? msg.capabilities.filter((item): item is string => typeof item === 'string')
+              : [];
+            break;
           case 'lobby_stats':
           case 'pong':
             break;
@@ -749,10 +794,25 @@ export function useOnlineChessGame(
     connectFnRef.current();
   }, [wsEnabled]);
 
+  // Sync authenticated identity to WebSocket immediately when auth completes after socket opened
+  useEffect(() => {
+    if (
+      authStatus === 'authenticated' &&
+      user &&
+      connectionStatus === 'connected' &&
+      lastRegisteredSocketUserRef.current !== user.id
+    ) {
+      if (sendPayload({type: 'ping'})) {
+        lastRegisteredSocketUserRef.current = user.id;
+      }
+    }
+  }, [authStatus, user, connectionStatus, sendPayload]);
+
   // Reset any active session when user is not authenticated; auto-join/rejoin only for authenticated users
   useEffect(() => {
     if (authStatus === 'unauthenticated' || authStatus === 'error') {
       lastAutoJoinKeyRef.current = null;
+      lastRegisteredSocketUserRef.current = null;
       saveStoredRoomSession(null);
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         sendPayload({type: 'leave_queue'});
@@ -790,8 +850,100 @@ export function useOnlineChessGame(
 
       const actionKey = `tournament:${user.id}:${tournamentLaunch.tournamentId}:${tournamentLaunch.matchId}`;
       if (lastAutoJoinKeyRef.current === actionKey) return;
-      lastAutoJoinKeyRef.current = actionKey;
 
+      const sent = sendPayload({
+        type: 'join_tournament_match',
+        tournamentId: tournamentLaunch.tournamentId,
+        tournamentName: tournamentLaunch.tournamentName,
+        format: tournamentLaunch.format,
+        matchId: tournamentLaunch.matchId,
+        roundName: tournamentLaunch.roundName,
+        expectedWhiteId: tournamentLaunch.expectedWhiteId,
+        expectedBlackId: tournamentLaunch.expectedBlackId,
+        expectedWhiteName: tournamentLaunch.expectedWhiteName,
+        expectedBlackName: tournamentLaunch.expectedBlackName,
+        timeControl: tournamentLaunch.timeControl,
+      });
+      if (sent) {
+        lastAutoJoinKeyRef.current = actionKey;
+      }
+      return;
+    }
+
+    const normalized = initialRoomCode ? initialRoomCode.trim().toUpperCase() : null;
+    const stored = loadStoredRoomSession();
+
+    if (normalized && roomIdRef.current !== normalized) {
+      const actionKey =
+        stored && stored.roomId === normalized
+          ? `rejoin:${user.id}:${normalized}`
+          : `join:${user.id}:${normalized}`;
+      if (lastAutoJoinKeyRef.current === actionKey) return;
+
+      const sent =
+        stored && stored.roomId === normalized
+          ? sendPayload({
+              type: 'rejoin_room',
+              roomId: stored.roomId,
+              playerToken: stored.playerToken,
+            })
+          : sendPayload({
+              type: 'join_room',
+              roomId: normalized,
+            });
+      if (sent) {
+        lastAutoJoinKeyRef.current = actionKey;
+      }
+      return;
+    }
+
+    if (!normalized && !suppressStoredRoomRejoin && stored && !roomIdRef.current) {
+      const actionKey = `rejoin:${user.id}:${stored.roomId}`;
+      if (lastAutoJoinKeyRef.current === actionKey) return;
+
+      const sent = sendPayload({
+        type: 'rejoin_room',
+        roomId: stored.roomId,
+        playerToken: stored.playerToken,
+      });
+      if (sent) {
+        lastAutoJoinKeyRef.current = actionKey;
+      }
+    }
+  }, [
+    authStatus,
+    user,
+    connectionStatus,
+    initialRoomCode,
+    tournamentLaunch,
+    suppressStoredRoomRejoin,
+    sendPayload,
+  ]);
+
+  // Monitor tournament room join progress: auto-retry once and surface clear stalled/unsupported state
+  useEffect(() => {
+    if (
+      !tournamentLaunch ||
+      authStatus !== 'authenticated' ||
+      !user ||
+      connectionStatus !== 'connected' ||
+      matchPhase !== 'lobby'
+    ) {
+      setTournamentJoinStatus('idle');
+      return;
+    }
+
+    if (errorMessage) {
+      return;
+    }
+
+    setTournamentJoinStatus('joining');
+
+    const caps = serverCapabilitiesRef.current;
+    const missingTournamentCapability =
+      Array.isArray(caps) && !caps.includes('tournament_match');
+
+    const retryTimer = window.setTimeout(() => {
       sendPayload({
         type: 'join_tournament_match',
         tournamentId: tournamentLaunch.tournamentId,
@@ -805,47 +957,56 @@ export function useOnlineChessGame(
         expectedBlackName: tournamentLaunch.expectedBlackName,
         timeControl: tournamentLaunch.timeControl,
       });
-      return;
-    }
+    }, 1800);
 
-    const normalized = initialRoomCode ? initialRoomCode.trim().toUpperCase() : null;
-    const stored = loadStoredRoomSession();
-
-    if (normalized && roomIdRef.current !== normalized) {
-      const actionKey =
-        stored && stored.roomId === normalized
-          ? `rejoin:${user.id}:${normalized}`
-          : `join:${user.id}:${normalized}`;
-      if (lastAutoJoinKeyRef.current === actionKey) return;
-      lastAutoJoinKeyRef.current = actionKey;
-
-      if (stored && stored.roomId === normalized) {
-        sendPayload({
-          type: 'rejoin_room',
-          roomId: stored.roomId,
-          playerToken: stored.playerToken,
-        });
+    const stallDelay = missingTournamentCapability ? 2600 : 4800;
+    const stallTimer = window.setTimeout(() => {
+      if (missingTournamentCapability) {
+        setTournamentJoinStatus('unsupported');
+        setErrorMessage(
+          'Подключённый игровой сервер не отвечает на запрос турнирной комнаты (требуется обновить и перезапустить game-server).'
+        );
       } else {
-        sendPayload({
-          type: 'join_room',
-          roomId: normalized,
-        });
+        setTournamentJoinStatus('stalled');
       }
-      return;
-    }
+    }, stallDelay);
 
-    if (!normalized && stored && !roomIdRef.current) {
-      const actionKey = `rejoin:${user.id}:${stored.roomId}`;
-      if (lastAutoJoinKeyRef.current === actionKey) return;
-      lastAutoJoinKeyRef.current = actionKey;
+    return () => {
+      window.clearTimeout(retryTimer);
+      window.clearTimeout(stallTimer);
+    };
+  }, [
+    tournamentLaunch,
+    authStatus,
+    user,
+    connectionStatus,
+    matchPhase,
+    errorMessage,
+    sendPayload,
+  ]);
 
-      sendPayload({
-        type: 'rejoin_room',
-        roomId: stored.roomId,
-        playerToken: stored.playerToken,
-      });
+  const retryTournamentJoin = useCallback(() => {
+    if (!tournamentLaunch || !isAuthenticatedRef.current) return;
+    lastAutoJoinKeyRef.current = null;
+    setErrorMessage(null);
+    setTournamentJoinStatus('joining');
+    const sent = sendPayload({
+      type: 'join_tournament_match',
+      tournamentId: tournamentLaunch.tournamentId,
+      tournamentName: tournamentLaunch.tournamentName,
+      format: tournamentLaunch.format,
+      matchId: tournamentLaunch.matchId,
+      roundName: tournamentLaunch.roundName,
+      expectedWhiteId: tournamentLaunch.expectedWhiteId,
+      expectedBlackId: tournamentLaunch.expectedBlackId,
+      expectedWhiteName: tournamentLaunch.expectedWhiteName,
+      expectedBlackName: tournamentLaunch.expectedBlackName,
+      timeControl: tournamentLaunch.timeControl,
+    });
+    if (!sent) {
+      reconnect();
     }
-  }, [authStatus, user, connectionStatus, initialRoomCode, tournamentLaunch, sendPayload]);
+  }, [tournamentLaunch, sendPayload, reconnect]);
 
   // Smooth local clock countdown synchronized with server time
   useEffect(() => {
@@ -953,6 +1114,7 @@ export function useOnlineChessGame(
   );
 
   const leaveRoom = useCallback(() => {
+    lastAutoJoinKeyRef.current = null;
     saveStoredRoomSession(null);
     sendPayload({type: 'leave_room'});
     gameRef.current = null;
@@ -1214,6 +1376,8 @@ export function useOnlineChessGame(
     isGameOver,
     ratingOutcome,
     errorMessage,
+    tournamentJoinStatus,
+    retryTournamentJoin,
     clearError: () => setErrorMessage(null),
     soundEnabled,
     setSoundEnabled,

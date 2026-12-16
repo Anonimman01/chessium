@@ -416,8 +416,18 @@ export async function verifySupabaseAdminFromToken(
     return {ok: false, statusCode: 401, error: 'Требуется авторизация администратора.'};
   }
 
-  const supabaseUrl = (process.env.VITE_SUPABASE_URL ?? '').trim().replace(/\/$/, '');
-  const supabaseAnonKey = (process.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
+  const supabaseUrl = (
+    process.env.VITE_SUPABASE_URL ??
+    process.env.SUPABASE_URL ??
+    ''
+  )
+    .trim()
+    .replace(/\/$/, '');
+  const supabaseAnonKey = (
+    process.env.VITE_SUPABASE_ANON_KEY ??
+    process.env.SUPABASE_ANON_KEY ??
+    ''
+  ).trim();
   if (!supabaseUrl || !supabaseAnonKey) {
     return {
       ok: false,
@@ -459,7 +469,7 @@ export async function verifySupabaseAdminFromToken(
       return {
         ok: false,
         statusCode: 403,
-        error: 'Рассылать push-уведомления канала могут только администраторы.',
+        error: 'Доступ разрешён только администраторам.',
       };
     }
 
@@ -478,8 +488,18 @@ export async function resolveOptionalSupabaseUserId(
       : '';
   if (!token) return null;
 
-  const supabaseUrl = (process.env.VITE_SUPABASE_URL ?? '').trim().replace(/\/$/, '');
-  const supabaseAnonKey = (process.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
+  const supabaseUrl = (
+    process.env.VITE_SUPABASE_URL ??
+    process.env.SUPABASE_URL ??
+    ''
+  )
+    .trim()
+    .replace(/\/$/, '');
+  const supabaseAnonKey = (
+    process.env.VITE_SUPABASE_ANON_KEY ??
+    process.env.SUPABASE_ANON_KEY ??
+    ''
+  ).trim();
   if (!supabaseUrl || !supabaseAnonKey) return null;
 
   try {

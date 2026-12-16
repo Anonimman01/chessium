@@ -16,7 +16,11 @@ export type {
   ServerQueuePrompt,
   UseHybridStockfishAnalysisResult,
 } from './useHybridStockfishAnalysis';
-export {useOnlineChessGame, resolveGameServerWsUrl} from './useOnlineChessGame';
+export {
+  useOnlineChessGame,
+  resolveGameServerHttpUrl,
+  resolveGameServerWsUrl,
+} from './useOnlineChessGame';
 export type {
   OnlineConnectionStatus,
   OnlineLobbyStats,
@@ -24,6 +28,7 @@ export type {
   OnlineMatchRatingOutcome,
   OnlineTournamentContext,
   RoomTimeControlRequest,
+  TournamentJoinStatus,
   TournamentMatchLaunchConfig,
 } from './useOnlineChessGame';
 export {usePWAInstall} from './usePWAInstall';
@@ -33,6 +38,10 @@ export {usePushNotifications} from './usePushNotifications';
 export type {UsePushNotificationsResult} from './usePushNotifications';
 export {useBotChessGame} from './useBotChessGame';
 export type {BotMatchPhase, StartBotMatchOptions} from './useBotChessGame';
-export {usePresenceHeartbeat} from './usePresenceHeartbeat';
+export {
+  usePresenceHeartbeat,
+  subscribeRealtimeOnlinePresence,
+} from './usePresenceHeartbeat';
+
 
 

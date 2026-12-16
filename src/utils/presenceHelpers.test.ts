@@ -4,8 +4,10 @@ import {
   AdminUserPresenceRecord,
   LiveWsUserPresence,
   filterMergedPresenceUsers,
+  formatLiveWsActivityLabel,
   formatRelativeLastSeen,
   isUserOnlineByLastSeen,
+  mergeLivePresenceSources,
   mergeUsersWithLivePresence,
 } from './presenceHelpers';
 
@@ -88,4 +90,43 @@ describe('presenceHelpers', () => {
     assert.equal(filterMergedPresenceUsers(merged, '', 'offline').length, 1);
     assert.equal(filterMergedPresenceUsers(merged, '@blitz', 'all').length, 1);
   });
+
+  it('combines Realtime site presence and WebSocket match presence without losing specific activity', () => {
+    const realtime: LiveWsUserPresence[] = [
+      {
+        userId: 'u-1',
+        username: 'Michael',
+        activity: 'online',
+        roomId: 'realtime-site',
+        connectionsCount: 1,
+      },
+      {
+        userId: 'u-2',
+        username: 'Developer',
+        activity: 'in_game',
+        roomId: 'realtime-site',
+        connectionsCount: 1,
+      },
+    ];
+    const ws: LiveWsUserPresence[] = [
+      {
+        userId: 'u-2',
+        username: 'Developer',
+        activity: 'in_game',
+        timeControl: '5+0',
+        roomId: 'ROOM99',
+        connectionsCount: 1,
+      },
+    ];
+
+    const combined = mergeLivePresenceSources(ws, realtime);
+    assert.equal(combined.length, 2);
+    const michael = combined.find((u) => u.userId === 'u-1');
+    const dev = combined.find((u) => u.userId === 'u-2');
+    assert.ok(michael);
+    assert.ok(dev);
+    assert.equal(formatLiveWsActivityLabel(michael), 'В сети на сайте');
+    assert.equal(formatLiveWsActivityLabel(dev), 'Играет партию (5+0)');
+  });
 });
+

@@ -123,14 +123,57 @@ export function formatLiveWsActivityLabel(live: LiveWsUserPresence): string {
   const suffix = live.timeControl ? ` (${live.timeControl})` : '';
   switch (live.activity) {
     case 'in_game':
-      return `Играет партию${suffix}`;
+      return live.timeControl
+        ? `Играет партию${suffix}`
+        : 'На странице игры';
     case 'waiting_room':
       return `Ждёт соперника${suffix}`;
     case 'searching':
       return `Ищет партию${suffix}`;
     default:
-      return 'На сервере игры';
+      return live.roomId === 'realtime-site' ? 'В сети на сайте' : 'На сервере игры';
   }
+}
+
+export function mergeLivePresenceSources(
+  wsUsers: LiveWsUserPresence[],
+  realtimeUsers: LiveWsUserPresence[]
+): LiveWsUserPresence[] {
+  const priority: Record<LiveWsActivity, number> = {
+    in_game: 3,
+    waiting_room: 2,
+    searching: 1,
+    online: 0,
+  };
+  const byUserId = new Map<string, LiveWsUserPresence>();
+
+  for (const item of realtimeUsers) {
+    if (!item.userId) continue;
+    byUserId.set(item.userId, item);
+  }
+
+  for (const item of wsUsers) {
+    if (!item.userId) continue;
+    const existing = byUserId.get(item.userId);
+    if (!existing) {
+      byUserId.set(item.userId, item);
+      continue;
+    }
+
+    const useWs =
+      priority[item.activity] >= priority[existing.activity] ||
+      Boolean(item.timeControl);
+    if (useWs) {
+      byUserId.set(item.userId, {
+        ...existing,
+        ...item,
+        avatarUrl: item.avatarUrl || existing.avatarUrl,
+        connectionsCount: Math.max(item.connectionsCount, existing.connectionsCount),
+      });
+    }
+  }
+
+  return Array.from(byUserId.values());
 }
 
 export function mergeUsersWithLivePresence(

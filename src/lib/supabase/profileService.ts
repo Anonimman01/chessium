@@ -231,6 +231,10 @@ export async function updateCloudProfile(
   }
 }
 
+export const ONLINE_PRESENCE_CHANNEL = 'chessium:online-presence';
+
+let touchPresenceRpcRetryAfterMs = 0;
+
 function isMissingTouchPresenceRpcError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const err = error as {code?: string; message?: string};
@@ -253,22 +257,27 @@ export async function touchCloudUserPresence(
   }
 
   try {
-    const rpcRes = await executeWithJwtRetry(client, async () =>
-      await client.rpc('touch_user_presence')
-    );
+    if (Date.now() >= touchPresenceRpcRetryAfterMs) {
+      const rpcRes = await executeWithJwtRetry(client, async () =>
+        await client.rpc('touch_user_presence')
+      );
 
-    if (!rpcRes.error) {
-      return {
-        ok: true,
-        lastSeenAt:
-          typeof rpcRes.data === 'string' && rpcRes.data
-            ? rpcRes.data
-            : new Date().toISOString(),
-      };
-    }
+      if (!rpcRes.error) {
+        touchPresenceRpcRetryAfterMs = 0;
+        return {
+          ok: true,
+          lastSeenAt:
+            typeof rpcRes.data === 'string' && rpcRes.data
+              ? rpcRes.data
+              : new Date().toISOString(),
+        };
+      }
 
-    if (!isMissingTouchPresenceRpcError(rpcRes.error)) {
-      return {ok: false};
+      if (!isMissingTouchPresenceRpcError(rpcRes.error)) {
+        return {ok: false};
+      }
+
+      touchPresenceRpcRetryAfterMs = Date.now() + 5 * 60 * 1000;
     }
 
     const nowIso = new Date().toISOString();
@@ -284,4 +293,5 @@ export async function touchCloudUserPresence(
     return {ok: false};
   }
 }
+
 
