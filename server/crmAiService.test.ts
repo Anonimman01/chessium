@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 import {
+  chunkStepsForAutofill,
   mapGeminiError,
   resolveThinkingLevelForModel,
   validateLessonDraft,
@@ -153,5 +154,18 @@ describe('crmAiService — partial lesson validation and timeout mapping', () =>
     assert.equal(res.lesson.steps.length, 4);
     assert.equal(res.lesson.steps[3].expectedMoves[0], 'Bb5');
     assert.match(res.lesson.steps[3].fen, /1B/);
+  });
+
+  it('splits 12+ autofill steps into compact chunks of 6 to avoid timeouts', () => {
+    const twelve = Array.from({length: 12}, (_, i) => i + 1);
+    const chunks12 = chunkStepsForAutofill(twelve, 6);
+    assert.equal(chunks12.length, 2);
+    assert.deepEqual(chunks12[0], [1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(chunks12[1], [7, 8, 9, 10, 11, 12]);
+
+    const thirteen = Array.from({length: 13}, (_, i) => i + 1);
+    const chunks13 = chunkStepsForAutofill(thirteen, 6);
+    assert.equal(chunks13.length, 3);
+    assert.equal(chunks13[2].length, 1);
   });
 });

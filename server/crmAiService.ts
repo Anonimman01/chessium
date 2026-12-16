@@ -431,8 +431,10 @@ async function callGeminiJsonWithMeta<T>(params: {
           continue;
         }
 
-        // For non-retriable bad_request errors on primary model, don't burn remaining keys unnecessarily
-        sawOnlyRateOrTransient = false;
+        // If there is still another model to try (e.g. preferFastModel falling back to PRIMARY_MODEL), keep trying
+        if (modelName === modelsToTry[modelsToTry.length - 1]) {
+          sawOnlyRateOrTransient = false;
+        }
         break;
       }
     }
@@ -959,6 +961,14 @@ const LESSON_SYSTEM_INSTRUCTION = `Ты — опытный шахматный т
 4. Ход в expectedMoves должен быть 100% легальным в указанной (или следующей из предыдущего шага) позиции и записан в стандартной английской нотации SAN (e4, Nf3, Bc4, Nc3, Bb5, O-O, Qxf7#).
 5. Если указан opponentReplySan, он обязан быть легальным ответом сразу после expectedMoves[0] (если позиция учебная без ответа соперника, оставь пустую строку "").
 6. Объяснения, инструкции, подсказки и комментарии пиши ясно, методично и ёмко на русском языке.`;
+
+const AUTOFILL_LESSON_TEXT_INSTRUCTION = `Ты — опытный шахматный тренер платформы Chessium.
+Позиции и ходы урока уже заданы и проверены на доске. Твоя задача — только написать понятные, живые учебные тексты на русском языке.
+Требования к стилю:
+1. instruction — 1 короткое чёткое предложение: какая цель на этом шаге (не пиши сухую нотацию вроде "Сделайте Nf3", опиши задачу фигурой или идеей).
+2. hintText — 1 короткая подсказка (какая фигура, диагональ, вертикаль или тактическая идея работает, без прямого спойлера точного хода).
+3. successNote — 1 короткая фраза после верного хода (почему этот ход силён).
+4. Соблюдай точное количество и порядок шагов.`;
 
 export async function generatePuzzlesWithAi(params: {
   prompt: string;
@@ -1560,6 +1570,34 @@ export async function generateCourseWithAi(params: {
   };
 }
 
+export function chunkStepsForAutofill<T>(items: T[], chunkSize = 6): T[][] {
+  const safeSize = Math.max(1, Math.floor(chunkSize));
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += safeSize) {
+    chunks.push(items.slice(i, i + safeSize));
+  }
+  return chunks;
+}
+
+function isStepSequentialFromPrev(
+  prev: {fen: string; expectedMoves: string[]; opponentReplySan?: string} | undefined,
+  curr: {fen: string}
+): boolean {
+  if (!prev || !prev.expectedMoves[0]) return false;
+  try {
+    const chess = new Chess(prev.fen);
+    const mv = chess.move(prev.expectedMoves[0]);
+    if (!mv) return false;
+    if (prev.opponentReplySan?.trim()) {
+      const reply = chess.move(prev.opponentReplySan.trim());
+      if (!reply) return false;
+    }
+    return chess.fen().split(' ')[0] === curr.fen.split(' ')[0];
+  } catch {
+    return false;
+  }
+}
+
 export async function autofillLessonTextsWithAi(params: {
   courseTitle?: string;
   courseCategory?: LearnCategoryId | string;
@@ -1581,59 +1619,138 @@ export async function autofillLessonTextsWithAi(params: {
     throw new Error('Добавьте хотя бы один шаг с позицией и ходом на доске.');
   }
 
-  const stepDescriptions = params.steps.map((s, idx) => {
-    return `Шаг ${idx + 1}: FEN="${s.fen}", правильные ходы=${JSON.stringify(s.expectedMoves)}, ответ соперника="${s.opponentReplySan ?? ''}", текущий черновик задания="${s.instruction ?? ''}"`;
-  });
+  const deadlineAt = Date.now() + 48_000;
+  const CHUNK_SIZE = 6;
+  const indexedSteps = params.steps.map((step, index) => ({step, index}));
+  const chunks = chunkStepsForAutofill(indexedSteps, CHUNK_SIZE);
 
-  const schema = {
+  const stepItemSchema = {
+    type: 'object',
+    properties: {
+      instruction: {type: 'string', description: 'Задание ученику (1 короткое предложение).'},
+      hintText: {type: 'string', description: 'Короткая подсказка без спойлера SAN.'},
+      successNote: {type: 'string', description: 'Короткий комментарий после верного хода.'},
+    },
+    required: ['instruction', 'hintText', 'successNote'],
+  };
+
+  const fullSchema = {
     type: 'object',
     properties: {
       title: {type: 'string', description: 'Название урока на русском.'},
-      summary: {type: 'string', description: 'Краткая теория/описание урока на русском.'},
+      summary: {type: 'string', description: 'Краткая теория/описание урока (1-2 предложения).'},
       steps: {
         type: 'array',
-        items: {
-          type: 'object',
-          properties: {
-            instruction: {type: 'string', description: 'Задание ученику на данном шаге.'},
-            hintText: {type: 'string', description: 'Подсказка без прямого спойлера нотации.'},
-            successNote: {type: 'string', description: 'Комментарий после верного хода.'},
-          },
-          required: ['instruction', 'hintText', 'successNote'],
-        },
+        items: stepItemSchema,
       },
     },
     required: ['title', 'summary', 'steps'],
   };
 
-  const callRes = await callGeminiJsonWithMeta<{
-    title: string;
-    summary: string;
-    steps: Array<{instruction: string; hintText: string; successNote: string}>;
-  }>({
-    input: [
+  const chunkOnlySchema = {
+    type: 'object',
+    properties: {
+      steps: {
+        type: 'array',
+        items: stepItemSchema,
+      },
+    },
+    required: ['steps'],
+  };
+
+  const formatChunkPrompt = (
+    chunk: Array<{
+      step: {fen: string; expectedMoves: string[]; opponentReplySan?: string; instruction?: string};
+      index: number;
+    }>,
+    includeLessonMeta: boolean
+  ): string => {
+    const firstIdx = chunk[0]?.index ?? 0;
+    const priorMovesSummary =
+      firstIdx > 0
+        ? params.steps
+            .slice(Math.max(0, firstIdx - 8), firstIdx)
+            .map((s) =>
+              s.opponentReplySan
+                ? `${s.expectedMoves[0] ?? '?'} ${s.opponentReplySan}`
+                : s.expectedMoves[0] ?? '?'
+            )
+            .join(' | ')
+        : '';
+
+    const stepLines = chunk.map(({step, index}, localIdx) => {
+      const prevGlobal = index > 0 ? params.steps[index - 1] : undefined;
+      const includeFen = localIdx === 0 || !isStepSequentialFromPrev(prevGlobal, step);
+      const replyPart = step.opponentReplySan ? `, ответ соперника="${step.opponentReplySan}"` : '';
+      const draftPart = step.instruction?.trim()
+        ? `, черновик="${step.instruction.trim().slice(0, 120)}"`
+        : '';
+      const fenPart = includeFen ? `, FEN="${step.fen}"` : '';
+      return `Шаг ${index + 1}: ход=${JSON.stringify(step.expectedMoves)}${replyPart}${fenPart}${draftPart}`;
+    });
+
+    return [
       params.courseTitle ? `Курс: "${params.courseTitle}" (${params.courseCategory ?? 'tactics'})` : '',
       `Сторона ученика: ${params.orientation === 'w' ? 'белые' : 'чёрные'}.`,
-      ...stepDescriptions,
-      params.notes ? `Пожелание администратора: ${params.notes}` : '',
-      `Сгенерируй название урока, краткую теорию и краткие тексты (1 предложение на поле) ровно для ${params.steps.length} шага(ов).`,
+      params.notes ? `Тема / пожелание: ${params.notes}` : '',
+      priorMovesSummary ? `Предыдущие ходы линии: ${priorMovesSummary}` : '',
+      ...stepLines,
+      includeLessonMeta
+        ? `Сгенерируй название урока, краткую теорию и тексты ровно для ${chunk.length} шагов.`
+        : `Сгенерируй тексты ровно для ${chunk.length} шагов (в том же порядке, начиная с шага ${firstIdx + 1}).`,
     ]
       .filter(Boolean)
-      .join('\n'),
-    systemInstruction: LESSON_SYSTEM_INSTRUCTION,
-    schema,
-    thinkingLevel: 'low',
-    primaryTimeoutMs: 22_000,
-    fallbackTimeoutMs: 14_000,
-  });
-  const result = callRes.data;
+      .join('\n');
+  };
 
-  return {
-    title: cleanText(result.title, 115, 'Урок по тактике'),
-    summary: cleanText(result.summary, 380, 'Отработка точных ходов в типовой позиции.'),
-    steps: params.steps.map((_, idx) => {
-      const item = result.steps?.[idx];
-      return {
+  let resolvedTitle = 'Урок по шахматам';
+  let resolvedSummary = 'Отработка точных ходов в типовой позиции.';
+  const filledSteps: Array<{instruction: string; hintText: string; successNote: string}> = new Array(
+    params.steps.length
+  );
+  let lastMeta: AiExecutionMeta = {
+    slotIndex: 1,
+    totalSlots: 1,
+    modelUsed: FALLBACK_MODEL,
+    failovers: 0,
+  };
+
+  const runChunk = async (
+    chunk: Array<{
+      step: {fen: string; expectedMoves: string[]; opponentReplySan?: string; instruction?: string};
+      index: number;
+    }>,
+    chunkIndex: number
+  ) => {
+    const includeMeta = chunkIndex === 0;
+    const callRes = await callGeminiJsonWithMeta<{
+      title?: string;
+      summary?: string;
+      steps?: Array<{instruction?: string; hintText?: string; successNote?: string}>;
+    }>({
+      input: formatChunkPrompt(chunk, includeMeta),
+      systemInstruction: AUTOFILL_LESSON_TEXT_INSTRUCTION,
+      schema: includeMeta ? fullSchema : chunkOnlySchema,
+      thinkingLevel: 'low',
+      preferFastModel: true,
+      primaryTimeoutMs: 22_000,
+      fallbackTimeoutMs: 20_000,
+      deadlineAt,
+    });
+
+    lastMeta = callRes.meta;
+    if (includeMeta) {
+      resolvedTitle = cleanText(callRes.data.title, 115, 'Урок по тактике');
+      resolvedSummary = cleanText(
+        callRes.data.summary,
+        380,
+        'Отработка точных ходов в типовой позиции.'
+      );
+    }
+
+    chunk.forEach(({index}, localIdx) => {
+      const item = callRes.data.steps?.[localIdx];
+      filledSteps[index] = {
         instruction: cleanText(
           item?.instruction,
           380,
@@ -1650,8 +1767,20 @@ export async function autofillLessonTextsWithAi(params: {
           'Верно! Это сильнейшее продолжение.'
         ),
       };
-    }),
-    meta: callRes.meta,
+    });
+  };
+
+  // Run chunks in parallel batches of 2 so 12-18 step lessons finish in ~3-6s
+  for (let i = 0; i < chunks.length; i += 2) {
+    const batch = chunks.slice(i, i + 2);
+    await Promise.all(batch.map((chunk, offset) => runChunk(chunk, i + offset)));
+  }
+
+  return {
+    title: resolvedTitle,
+    summary: resolvedSummary,
+    steps: filledSteps,
+    meta: lastMeta,
   };
 }
 
