@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   ArrowUpDown,
@@ -371,6 +372,7 @@ export const LearnPage: React.FC = () => {
           setStepIndex(targetIndex);
           setShowHint(false);
         }
+        setMobileSummaryExpanded(false);
 
         const isExpected = targetStep.expectedMoves.includes(move.san);
         if (!isExpected) {
@@ -491,7 +493,7 @@ export const LearnPage: React.FC = () => {
   return (
     <div className="w-full">
       {/* =================================================================== */}
-      {/* MOBILE & TABLET (< lg): Dedicated 2-Screen Thumb-First Experience   */}
+      {/* MOBILE & TABLET (< lg): Compact Hub + Zero-Scroll Lesson Viewport   */}
       {/* =================================================================== */}
       <div className="lg:hidden">
         {loadingCourses && publishedCourses.length === 0 ? (
@@ -501,10 +503,10 @@ export const LearnPage: React.FC = () => {
             </Card>
           </div>
         ) : publishedCourses.length === 0 ? (
-          <div className="max-w-[480px] mx-auto pt-2 space-y-3.5">
-            <div className="flex items-center gap-2.5">
-              <GraduationCap className="w-6 h-6 text-accent-text shrink-0" strokeWidth={1.85} aria-hidden="true" />
-              <h1 className="text-[22px] font-bold tracking-tight text-text-primary">
+          <div className="max-w-[480px] mx-auto pt-2 space-y-3">
+            <div className="flex items-center gap-2">
+              <GraduationCap className="w-5 h-5 text-accent-text shrink-0" strokeWidth={1.85} aria-hidden="true" />
+              <h1 className="text-[19px] font-bold tracking-tight text-text-primary">
                 Обучение
               </h1>
             </div>
@@ -528,12 +530,12 @@ export const LearnPage: React.FC = () => {
             </Card>
           </div>
         ) : mobileScreen === 'hub' ? (
-          /* -------------------- MOBILE SCREEN 1: LEARN HUB -------------------- */
-          <div className="max-w-[520px] mx-auto space-y-3.5 pb-4">
-            {/* Mobile Hub Header */}
+          /* -------------------- MOBILE SCREEN 1: COMPACT LEARN HUB -------------------- */
+          <div className="max-w-[520px] mx-auto space-y-2.5 pb-3">
+            {/* Compact Mobile Hub Header */}
             <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0 flex items-center gap-2.5">
-                {mobileHubView === 'course' ? (
+              <div className="min-w-0 flex items-center gap-2">
+                {mobileHubView === 'course' && publishedCourses.length > 1 ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -541,126 +543,254 @@ export const LearnPage: React.FC = () => {
                       scrollMobileTop();
                     }}
                     aria-label="Назад ко всем курсам"
-                    className="w-10 h-10 rounded-control bg-surface border border-border-subtle text-text-secondary hover:text-text-primary flex items-center justify-center shrink-0 cursor-pointer focus-ring"
+                    className="w-9 h-9 rounded-control bg-surface border border-border-subtle text-text-secondary hover:text-text-primary flex items-center justify-center shrink-0 cursor-pointer focus-ring"
                   >
                     <ArrowLeft className="w-4 h-4" strokeWidth={2} />
                   </button>
                 ) : (
-                  <span className="w-9 h-9 rounded-subcard bg-accent-surface border border-border-accent flex items-center justify-center text-accent shrink-0">
-                    <GraduationCap className="w-5 h-5" strokeWidth={1.9} aria-hidden="true" />
+                  <span className="w-8 h-8 rounded-subcard bg-accent-surface border border-border-accent flex items-center justify-center text-accent shrink-0">
+                    <GraduationCap className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
                   </span>
                 )}
-                <div className="min-w-0">
-                  <h1 className="text-[20px] font-bold tracking-tight text-text-primary truncate leading-tight">
-                    {mobileHubView === 'course' && activeCourse
-                      ? activeCourse.title
-                      : 'Обучение'}
-                  </h1>
-                  <p className="text-[12px] text-text-muted truncate">
-                    {mobileHubView === 'course' && activeCourse
-                      ? `${getLearnCategoryLabel(activeCourse.category)}${
-                          activeCourse.levelLabel ? ` · ${activeCourse.levelLabel}` : ''
-                        }`
-                      : 'Интерактивные курсы и разбор приёмов'}
-                  </p>
-                </div>
+                <h1 className="text-[18px] font-bold tracking-tight text-text-primary truncate leading-tight">
+                  {mobileHubView === 'course' && publishedCourses.length > 1 && activeCourse
+                    ? activeCourse.title
+                    : 'Обучение'}
+                </h1>
               </div>
+
+              {totalLessonsCount > 0 && (
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-control bg-surface border border-border-subtle text-[11.5px] font-mono tabular-nums shrink-0">
+                  <span className="text-accent-text font-semibold">{completionPct}%</span>
+                  <span className="text-text-muted">
+                    {totalCompletedCount}/{totalLessonsCount}
+                  </span>
+                </div>
+              )}
             </div>
 
-            {mobileHubView === 'courses' ? (
-              <>
-                {/* Compact Overall Progress + Quick Continue Hero */}
-                {totalLessonsCount > 0 && (
-                  <div className="rounded-card border border-[#2a3f2f] bg-gradient-to-br from-[#19291d] via-surface to-surface p-3.5 space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-[12px] text-text-secondary">
-                          Общий прогресс обучения
-                        </div>
-                        <div className="mt-0.5 flex items-baseline gap-2">
-                          <span className="text-[24px] font-bold font-mono tabular-nums text-text-primary leading-none">
-                            {completionPct}%
+            {publishedCourses.length === 1 && activeCourse ? (
+              /* Single-course compact view: Continue CTA + Course Lessons directly visible */
+              <div className="space-y-2.5">
+                <div className="rounded-card border border-[#2a3f2f] bg-gradient-to-br from-[#18261b] via-surface to-surface p-3 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] text-accent-text font-medium flex items-center gap-1.5">
+                        <span>{getLearnCategoryLabel(activeCourse.category)}</span>
+                        {activeCourse.levelLabel && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-text-muted font-normal">
+                              {activeCourse.levelLabel}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <h2 className="text-[15.5px] font-semibold text-text-primary leading-snug truncate">
+                        {activeCourse.title}
+                      </h2>
+                    </div>
+                    <span className="font-mono text-[11.5px] font-semibold text-text-secondary tabular-nums shrink-0">
+                      {activeCourseCompletedCount}/{activeCourse.lessons.length}
+                    </span>
+                  </div>
+
+                  <div
+                    role="progressbar"
+                    aria-valuenow={completionPct}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label="Прогресс по курсу"
+                    className="h-1.5 w-full rounded-full bg-elevated overflow-hidden"
+                  >
+                    <div
+                      className="h-full bg-accent transition-[width] duration-200"
+                      style={{width: `${completionPct}%`}}
+                    />
+                  </div>
+
+                  {resumeTarget && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleOpenMobileLesson(resumeTarget.lesson.id, resumeTarget.course)
+                      }
+                      className="w-full h-11 rounded-subcard bg-accent hover:bg-accent-hover text-[#0C0D10] px-3 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer focus-ring"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Play className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
+                        <div className="min-w-0 flex items-baseline gap-1.5">
+                          <span className="text-[13.5px] font-semibold shrink-0">
+                            {totalCompletedCount > 0 ? 'Продолжить:' : 'Начать:'}
                           </span>
-                          <span className="text-[12px] font-mono tabular-nums text-text-muted">
-                            {totalCompletedCount} из {totalLessonsCount} уроков
+                          <span className="text-[12.5px] text-[#0C0D10]/80 truncate">
+                            {resumeTarget.lesson.title}
                           </span>
                         </div>
                       </div>
-                      <span className="text-[12px] font-medium text-accent-text tabular-nums shrink-0">
-                        {formatRuCount(publishedCourses.length, 'курс', 'курса', 'курсов')}
+                      <ChevronRight className="w-4 h-4 shrink-0" strokeWidth={2.2} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+
+                {activeCourse.lessons.length === 0 ? (
+                  <Card padding="lg">
+                    <EmptyState
+                      compact
+                      icon={<BookOpen className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
+                      title="В курсе пока нет уроков"
+                      description={
+                        isAdmin
+                          ? 'Добавьте уроки в этот курс в разделе Chessium CRM.'
+                          : 'Преподаватель скоро наполнит этот курс практическими уроками.'
+                      }
+                      action={
+                        isAdmin ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => navigate('/admin')}
+                          >
+                            Добавить уроки в CRM
+                          </Button>
+                        ) : undefined
+                      }
+                    />
+                  </Card>
+                ) : (
+                  <div className="rounded-card bg-surface border border-border-subtle overflow-hidden">
+                    <div className="px-3 py-2 border-b border-border-divider flex items-center justify-between">
+                      <span className="text-[12.5px] font-semibold text-text-primary">
+                        Уроки курса
+                      </span>
+                      <span className="text-[11.5px] text-text-muted tabular-nums">
+                        {formatRuCount(activeCourse.lessons.length, 'урок', 'урока', 'уроков')}
                       </span>
                     </div>
 
-                    <div
-                      role="progressbar"
-                      aria-valuenow={completionPct}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-label="Общий прогресс по урокам"
-                      className="h-1.5 w-full rounded-full bg-elevated overflow-hidden"
-                    >
-                      <div
-                        className="h-full bg-accent transition-[width] duration-200"
-                        style={{width: `${completionPct}%`}}
-                      />
-                    </div>
+                    <div className="divide-y divide-border-divider">
+                      {activeCourse.lessons.map((lesson, idx) => {
+                        const isDone = completedSet.has(lesson.id);
+                        const isCurrent = activeLesson?.id === lesson.id;
+                        return (
+                          <button
+                            key={lesson.id}
+                            type="button"
+                            onClick={() => handleOpenMobileLesson(lesson.id)}
+                            className={`w-full min-h-[54px] px-3 py-2.5 text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer focus-ring ${
+                              isCurrent ? 'bg-accent-surface/45' : 'hover:bg-elevated/45'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span
+                                className={`w-7 h-7 rounded-full text-[11.5px] font-mono font-semibold flex items-center justify-center shrink-0 ${
+                                  isDone
+                                    ? 'bg-success-surface text-success-text border border-border-success'
+                                    : isCurrent
+                                      ? 'bg-accent text-[#0C0D10]'
+                                      : 'bg-sidebar text-text-muted border border-border-subtle'
+                                }`}
+                              >
+                                {isDone ? (
+                                  <Check className="w-3.5 h-3.5" strokeWidth={2.3} />
+                                ) : (
+                                  idx + 1
+                                )}
+                              </span>
 
-                    {resumeTarget && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleOpenMobileLesson(resumeTarget.lesson.id, resumeTarget.course)
-                        }
-                        className="w-full min-h-[48px] rounded-subcard bg-accent hover:bg-accent-hover text-[#0C0D10] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer focus-ring"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <Play className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
-                          <div className="min-w-0">
-                            <div className="text-[13.5px] font-semibold leading-tight truncate">
-                              {totalCompletedCount > 0 ? 'Продолжить урок' : 'Начать обучение'}
+                              <div className="min-w-0">
+                                <div
+                                  className={`text-[13.5px] font-medium leading-snug truncate ${
+                                    isCurrent ? 'text-accent-text' : 'text-text-primary'
+                                  }`}
+                                >
+                                  {lesson.title}
+                                </div>
+                                <div className="text-[11px] text-text-muted flex items-center gap-1.5 tabular-nums">
+                                  <span>
+                                    {formatRuCount(lesson.steps.length, 'шаг', 'шага', 'шагов')}
+                                  </span>
+                                  {isDone && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="text-success-text font-medium">Пройден</span>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
                             </div>
-                            <div className="text-[11.5px] text-[#0C0D10]/75 truncate">
-                              {resumeTarget.lesson.title}
-                            </div>
-                          </div>
-                        </div>
-                        <ChevronRight className="w-4 h-4 shrink-0" strokeWidth={2.2} aria-hidden="true" />
-                      </button>
-                    )}
+
+                            <ChevronRight
+                              className="w-4 h-4 text-text-muted shrink-0"
+                              strokeWidth={2}
+                              aria-hidden="true"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
+              </div>
+            ) : mobileHubView === 'courses' ? (
+              <>
+                {/* Compact Quick Continue CTA */}
+                {resumeTarget && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleOpenMobileLesson(resumeTarget.lesson.id, resumeTarget.course)
+                    }
+                    className="w-full h-11 rounded-card bg-accent hover:bg-accent-hover text-[#0C0D10] px-3.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer focus-ring"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Play className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
+                      <div className="min-w-0 flex items-baseline gap-1.5">
+                        <span className="text-[13.5px] font-semibold shrink-0">
+                          {totalCompletedCount > 0 ? 'Продолжить:' : 'Начать:'}
+                        </span>
+                        <span className="text-[12.5px] text-[#0C0D10]/80 truncate">
+                          {resumeTarget.lesson.title}
+                        </span>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 shrink-0" strokeWidth={2.2} aria-hidden="true" />
+                  </button>
+                )}
 
-                {/* Category Filter Bar */}
+                {/* Compact Category Filter Bar */}
                 <div
                   role="tablist"
                   aria-label="Разделы курсов"
                   className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 >
-                  {categoryTabs.map((cat) => {
-                    const active = categoryFilter === cat.id;
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setCategoryFilter(cat.id)}
-                        className={`min-h-[40px] px-3.5 py-2 rounded-control text-[12.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border transition-colors cursor-pointer focus-ring ${
-                          active
-                            ? 'bg-accent-surface border-border-accent text-accent-text'
-                            : 'bg-surface border-border-subtle text-text-secondary hover:text-text-primary'
-                        }`}
-                      >
-                        <span>{cat.id === 'all' ? 'Все' : cat.label}</span>
-                        <span className="font-mono text-[11px] tabular-nums opacity-75">
-                          {cat.count}
-                        </span>
-                      </button>
-                    );
-                  })}
+                  {categoryTabs
+                    .filter((cat) => cat.id === 'all' || cat.count > 0)
+                    .map((cat) => {
+                      const active = categoryFilter === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setCategoryFilter(cat.id)}
+                          className={`h-8 px-3 rounded-control text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border transition-colors cursor-pointer focus-ring ${
+                            active
+                              ? 'bg-accent-surface border-border-accent text-accent-text'
+                              : 'bg-surface border-border-subtle text-text-secondary hover:text-text-primary'
+                          }`}
+                        >
+                          <span>{cat.id === 'all' ? 'Все' : cat.label}</span>
+                          <span className="font-mono text-[10.5px] tabular-nums opacity-75">
+                            {cat.count}
+                          </span>
+                        </button>
+                      );
+                    })}
                 </div>
 
-                {/* Courses List */}
+                {/* Compact Courses List */}
                 {filteredCourses.length === 0 ? (
                   <Card padding="lg">
                     <EmptyState
@@ -671,7 +801,7 @@ export const LearnPage: React.FC = () => {
                     />
                   </Card>
                 ) : (
-                  <div className="space-y-2.5">
+                  <div className="space-y-2">
                     {filteredCourses.map((course) => {
                       const doneInCourse = course.lessons.filter((l) =>
                         completedSet.has(l.id)
@@ -689,15 +819,15 @@ export const LearnPage: React.FC = () => {
                           key={course.id}
                           type="button"
                           onClick={() => handleOpenMobileCourse(course)}
-                          className={`w-full text-left rounded-card border p-3.5 space-y-2.5 transition-colors cursor-pointer focus-ring ${
+                          className={`w-full text-left rounded-card border p-3 space-y-2 transition-colors cursor-pointer focus-ring ${
                             isActive
                               ? 'bg-surface border-border-accent'
                               : 'bg-surface border-border-subtle hover:border-border-strong'
                           }`}
                         >
-                          <div className="flex items-start justify-between gap-2.5">
-                            <div className="min-w-0 space-y-1">
-                              <div className="text-[11.5px] text-text-muted flex flex-wrap items-center gap-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="text-[11px] text-text-muted flex flex-wrap items-center gap-1.5">
                                 <span className="text-accent-text font-medium">
                                   {getLearnCategoryLabel(course.category)}
                                 </span>
@@ -712,14 +842,14 @@ export const LearnPage: React.FC = () => {
                                   {formatRuCount(totalInCourse, 'урок', 'урока', 'уроков')}
                                 </span>
                               </div>
-                              <h2 className="text-[15.5px] font-semibold text-text-primary leading-snug">
+                              <h2 className="text-[14.5px] font-semibold text-text-primary leading-snug">
                                 {course.title}
                               </h2>
                             </div>
 
-                            <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+                            <div className="flex items-center gap-1 shrink-0 pt-0.5">
                               <span
-                                className={`font-mono text-[12px] font-semibold tabular-nums ${
+                                className={`font-mono text-[11.5px] font-semibold tabular-nums ${
                                   isFinished ? 'text-success-text' : 'text-text-secondary'
                                 }`}
                               >
@@ -732,12 +862,6 @@ export const LearnPage: React.FC = () => {
                               />
                             </div>
                           </div>
-
-                          {course.description && (
-                            <p className="text-[12.5px] text-text-secondary line-clamp-2 leading-relaxed">
-                              {course.description}
-                            </p>
-                          )}
 
                           <div className="h-1 w-full rounded-full bg-elevated overflow-hidden">
                             <div
@@ -756,45 +880,36 @@ export const LearnPage: React.FC = () => {
             ) : (
               /* -------------------- MOBILE HUB: SINGLE COURSE LESSONS -------------------- */
               activeCourse && (
-                <div className="space-y-3">
-                  {/* Course Overview Card */}
-                  <div className="rounded-card bg-surface border border-border-subtle p-3.5 space-y-3">
-                    {activeCourse.description && (
-                      <p className="text-[13px] text-text-secondary leading-relaxed">
-                        {activeCourse.description}
-                      </p>
-                    )}
-
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-[12px]">
-                        <span className="text-text-muted">Прогресс по курсу</span>
-                        <span className="font-mono font-semibold text-text-primary tabular-nums">
-                          {activeCourseCompletedCount} / {activeCourse.lessons.length}
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full rounded-full bg-elevated overflow-hidden">
-                        <div
-                          className="h-full bg-accent transition-[width] duration-200"
-                          style={{
-                            width: `${
-                              activeCourse.lessons.length > 0
-                                ? Math.round(
-                                    (activeCourseCompletedCount /
-                                      activeCourse.lessons.length) *
-                                      100
-                                  )
-                                : 0
-                            }%`,
-                          }}
-                        />
-                      </div>
+                <div className="space-y-2.5">
+                  <div className="rounded-card bg-surface border border-border-subtle p-3 space-y-2.5">
+                    <div className="flex items-center justify-between text-[12px]">
+                      <span className="text-text-muted">Прогресс по курсу</span>
+                      <span className="font-mono font-semibold text-text-primary tabular-nums">
+                        {activeCourseCompletedCount} / {activeCourse.lessons.length}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-elevated overflow-hidden">
+                      <div
+                        className="h-full bg-accent transition-[width] duration-200"
+                        style={{
+                          width: `${
+                            activeCourse.lessons.length > 0
+                              ? Math.round(
+                                  (activeCourseCompletedCount /
+                                    activeCourse.lessons.length) *
+                                    100
+                                )
+                              : 0
+                          }%`,
+                        }}
+                      />
                     </div>
 
                     {activeLesson && (
                       <Button
                         type="button"
                         variant="primary"
-                        size="lg"
+                        size="md"
                         fullWidth
                         onClick={() => handleOpenMobileLesson(activeLesson.id)}
                         leftIcon={<Play className="w-4 h-4 fill-current" />}
@@ -806,7 +921,6 @@ export const LearnPage: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Course Lessons List */}
                   {activeCourse.lessons.length === 0 ? (
                     <Card padding="lg">
                       <EmptyState
@@ -833,20 +947,6 @@ export const LearnPage: React.FC = () => {
                     </Card>
                   ) : (
                     <div className="rounded-card bg-surface border border-border-subtle overflow-hidden">
-                      <div className="px-3.5 py-2.5 border-b border-border-divider flex items-center justify-between">
-                        <span className="text-[13px] font-semibold text-text-primary">
-                          Программа курса
-                        </span>
-                        <span className="text-[12px] text-text-muted tabular-nums">
-                          {formatRuCount(
-                            activeCourse.lessons.length,
-                            'урок',
-                            'урока',
-                            'уроков'
-                          )}
-                        </span>
-                      </div>
-
                       <div className="divide-y divide-border-divider">
                         {activeCourse.lessons.map((lesson, idx) => {
                           const isDone = completedSet.has(lesson.id);
@@ -856,15 +956,13 @@ export const LearnPage: React.FC = () => {
                               key={lesson.id}
                               type="button"
                               onClick={() => handleOpenMobileLesson(lesson.id)}
-                              className={`w-full min-h-[60px] px-3.5 py-3 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer focus-ring ${
-                                isCurrent
-                                  ? 'bg-accent-surface/45'
-                                  : 'hover:bg-elevated/45'
+                              className={`w-full min-h-[54px] px-3 py-2.5 text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer focus-ring ${
+                                isCurrent ? 'bg-accent-surface/45' : 'hover:bg-elevated/45'
                               }`}
                             >
-                              <div className="flex items-center gap-3 min-w-0">
+                              <div className="flex items-center gap-2.5 min-w-0">
                                 <span
-                                  className={`w-8 h-8 rounded-full text-[12px] font-mono font-semibold flex items-center justify-center shrink-0 ${
+                                  className={`w-7 h-7 rounded-full text-[11.5px] font-mono font-semibold flex items-center justify-center shrink-0 ${
                                     isDone
                                       ? 'bg-success-surface text-success-text border border-border-success'
                                       : isCurrent
@@ -873,7 +971,7 @@ export const LearnPage: React.FC = () => {
                                   }`}
                                 >
                                   {isDone ? (
-                                    <Check className="w-4 h-4" strokeWidth={2.3} />
+                                    <Check className="w-3.5 h-3.5" strokeWidth={2.3} />
                                   ) : (
                                     idx + 1
                                   )}
@@ -881,20 +979,15 @@ export const LearnPage: React.FC = () => {
 
                                 <div className="min-w-0">
                                   <div
-                                    className={`text-[14px] font-medium leading-snug line-clamp-2 ${
+                                    className={`text-[13.5px] font-medium leading-snug truncate ${
                                       isCurrent ? 'text-accent-text' : 'text-text-primary'
                                     }`}
                                   >
                                     {lesson.title}
                                   </div>
-                                  <div className="mt-0.5 text-[11.5px] text-text-muted flex items-center gap-1.5 tabular-nums">
+                                  <div className="text-[11px] text-text-muted flex items-center gap-1.5 tabular-nums">
                                     <span>
-                                      {formatRuCount(
-                                        lesson.steps.length,
-                                        'шаг',
-                                        'шага',
-                                        'шагов'
-                                      )}
+                                      {formatRuCount(lesson.steps.length, 'шаг', 'шага', 'шагов')}
                                     </span>
                                     {isDone && (
                                       <>
@@ -924,51 +1017,36 @@ export const LearnPage: React.FC = () => {
             )}
           </div>
         ) : (
-          /* -------------------- MOBILE SCREEN 2: FOCUSED LESSON PRACTICE -------------------- */
-          <div className="max-w-[540px] mx-auto space-y-2 pb-4">
-            {/* Compact Top Bar */}
-            <div className="flex items-center justify-between gap-2">
+          /* -------------------- MOBILE SCREEN 2: FULL-VIEWPORT FOCUSED LESSON -------------------- */
+          <div className="fixed inset-0 z-[45] bg-canvas pt-[env(safe-area-inset-top)] flex flex-col overflow-hidden md:static md:inset-auto md:z-auto md:bg-transparent md:pt-0 md:h-[calc(100dvh-92px)] md:max-w-[540px] md:mx-auto">
+            {/* Minimal Single Top Bar (Chess.com style: Back | Title | Flip + List) */}
+            <header className="shrink-0 h-11 px-2 flex items-center justify-between gap-2 border-b border-border-divider/80">
               <button
                 type="button"
                 onClick={() => {
                   setMobileScreen('hub');
-                  setMobileHubView('course');
+                  setMobileHubView(publishedCourses.length <= 1 ? 'courses' : 'course');
                   scrollMobileTop();
                 }}
                 aria-label="Назад к списку уроков"
-                className="w-10 h-10 rounded-control bg-surface border border-border-subtle text-text-secondary hover:text-text-primary flex items-center justify-center shrink-0 cursor-pointer focus-ring"
+                className="w-9 h-9 rounded-control text-text-secondary hover:text-text-primary hover:bg-elevated flex items-center justify-center shrink-0 cursor-pointer focus-ring"
               >
-                <ChevronLeft className="w-5 h-5" strokeWidth={2} />
+                <ArrowLeft className="w-5 h-5" strokeWidth={2} />
               </button>
 
-              <div className="min-w-0 text-center flex-1">
-                <div className="text-[14px] font-semibold text-text-primary truncate leading-tight">
+              <div className="min-w-0 flex-1 text-center">
+                <h1 className="text-[14.5px] font-semibold text-text-primary truncate leading-tight">
                   {activeLesson?.title ?? 'Урок'}
-                </div>
-                {activeLesson && (
-                  <div className="text-[11px] font-mono text-text-muted tabular-nums flex items-center justify-center gap-1.5">
-                    <span>
-                      Шаг {stepIndex + 1}/{activeLesson.steps.length}
-                    </span>
-                    {completedSet.has(activeLesson.id) && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-success-text font-sans font-medium">
-                          Пройден
-                        </span>
-                      </>
-                    )}
-                  </div>
-                )}
+                </h1>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsBoardFlipped((prev) => !prev)}
                   aria-label="Перевернуть доску"
                   title="Перевернуть доску"
-                  className="w-10 h-10 rounded-control bg-surface border border-border-subtle text-text-secondary hover:text-text-primary flex items-center justify-center cursor-pointer focus-ring"
+                  className="w-9 h-9 rounded-control text-text-secondary hover:text-text-primary hover:bg-elevated flex items-center justify-center cursor-pointer focus-ring"
                 >
                   <ArrowUpDown className="w-4 h-4" strokeWidth={1.85} />
                 </button>
@@ -977,146 +1055,194 @@ export const LearnPage: React.FC = () => {
                   onClick={() => setMobileLessonsSheetOpen(true)}
                   aria-label="Уроки курса"
                   title="Уроки курса"
-                  className="w-10 h-10 rounded-control bg-surface border border-border-subtle text-text-secondary hover:text-text-primary flex items-center justify-center cursor-pointer focus-ring"
+                  className="w-9 h-9 rounded-control text-text-secondary hover:text-text-primary hover:bg-elevated flex items-center justify-center cursor-pointer focus-ring"
                 >
                   <List className="w-4 h-4" strokeWidth={1.85} />
                 </button>
               </div>
-            </div>
+            </header>
 
             {activeCourse && activeLesson && activeStep ? (
               <>
-                {/* Segmented Step Progress Strip */}
-                {activeLesson.steps.length > 1 && (
+                {/* Coach / Task Prompt Bubble Directly Above Board (updates in-place for hint/wrong/solved) */}
+                <div className="shrink-0 px-2.5 pt-2 pb-1.5">
                   <div
-                    role="progressbar"
-                    aria-valuenow={stepIndex + 1}
-                    aria-valuemin={1}
-                    aria-valuemax={activeLesson.steps.length}
-                    aria-label="Прогресс по шагам урока"
-                    className="grid gap-1 px-0.5"
-                    style={{
-                      gridTemplateColumns: `repeat(${activeLesson.steps.length}, minmax(0, 1fr))`,
-                    }}
+                    role={stepState === 'solved' || stepState === 'wrong' ? 'status' : undefined}
+                    className={`rounded-subcard border px-3 py-2 transition-colors ${
+                      mobileSummaryExpanded && activeLesson.summary
+                        ? 'bg-surface border-border-strong'
+                        : stepState === 'solved'
+                          ? 'bg-success-surface border-border-success'
+                          : stepState === 'wrong' && wrongMoveLabel
+                            ? 'bg-danger/10 border-danger/35'
+                            : showHint
+                              ? 'bg-warning/10 border-warning/30'
+                              : 'bg-surface border-border-subtle'
+                    }`}
                   >
-                    {activeLesson.steps.map((s, idx) => {
-                      const isCurrent = idx === stepIndex;
-                      const isPassed = idx < stepIndex || (isCurrent && stepState === 'solved');
-                      return (
-                        <button
-                          key={s.id}
-                          type="button"
-                          onClick={() => setStepIndex(idx)}
-                          aria-label={`Перейти к шагу ${idx + 1}`}
-                          className={`h-1.5 rounded-full transition-colors cursor-pointer ${
-                            isPassed
-                              ? 'bg-accent'
-                              : isCurrent
-                                ? 'bg-accent/55'
-                                : 'bg-elevated'
-                          }`}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
+                    <div className="flex items-center justify-between gap-2 mb-0.5">
+                      {mobileSummaryExpanded && activeLesson.summary ? (
+                        <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-accent-text">
+                          <BookOpen className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                          <span>Теория урока</span>
+                        </span>
+                      ) : stepState === 'solved' ? (
+                        <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-success-text">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
+                          <span>Отличный ход!</span>
+                        </span>
+                      ) : stepState === 'wrong' && wrongMoveLabel ? (
+                        <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#f4a4a4]">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                          <span>
+                            Ход <span className="font-mono">{wrongMoveLabel}</span> не подходит
+                          </span>
+                        </span>
+                      ) : showHint ? (
+                        <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-gold">
+                          <Lightbulb className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                          <span>Подсказка</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-text-secondary">
+                          <span
+                            aria-hidden="true"
+                            className={`w-2.5 h-2.5 rounded-[2px] border shrink-0 ${
+                              sideToMove === 'w'
+                                ? 'bg-[#f0f2f5] border-[#cbd5e1]'
+                                : 'bg-[#2a2d35] border-[#4b5263]'
+                            }`}
+                          />
+                          <span>{sideToMove === 'w' ? 'Ход белых' : 'Ход чёрных'}</span>
+                        </span>
+                      )}
 
-                {/* Compact Task Prompt Directly Above Board */}
-                <div className="rounded-subcard bg-surface border border-border-subtle px-3 py-2 space-y-1.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-2 min-w-0 flex-1">
-                      <span
-                        aria-hidden="true"
-                        title={sideToMove === 'w' ? 'Ход белых' : 'Ход чёрных'}
-                        className={`mt-[5px] w-2.5 h-2.5 rounded-[2px] border shrink-0 ${
-                          sideToMove === 'w'
-                            ? 'bg-[#f0f2f5] border-[#cbd5e1]'
-                            : 'bg-[#2a2d35] border-[#4b5263]'
-                        }`}
-                      />
-                      <p className="text-[13px] font-medium text-text-primary leading-snug">
-                        {activeStep.instruction}
-                      </p>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {completedSet.has(activeLesson.id) &&
+                          stepState !== 'solved' &&
+                          !mobileSummaryExpanded && (
+                            <span className="text-[11px] font-medium text-success-text">
+                              Пройден ✓
+                            </span>
+                          )}
+                        {activeLesson.summary && (
+                          <button
+                            type="button"
+                            onClick={() => setMobileSummaryExpanded((prev) => !prev)}
+                            aria-expanded={mobileSummaryExpanded}
+                            aria-label={mobileSummaryExpanded ? 'Скрыть теорию' : 'Теория урока'}
+                            className={`w-6 h-6 rounded-control flex items-center justify-center transition-colors cursor-pointer focus-ring ${
+                              mobileSummaryExpanded
+                                ? 'bg-accent-surface text-accent-text'
+                                : 'text-text-muted hover:text-text-primary'
+                            }`}
+                          >
+                            {mobileSummaryExpanded ? (
+                              <X className="w-3.5 h-3.5" strokeWidth={2} />
+                            ) : (
+                              <Info className="w-3.5 h-3.5" strokeWidth={1.85} />
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </div>
 
-                    {activeLesson.summary && (
-                      <button
-                        type="button"
-                        onClick={() => setMobileSummaryExpanded((prev) => !prev)}
-                        aria-expanded={mobileSummaryExpanded}
-                        aria-label="Теория урока"
-                        className={`w-7 h-7 -my-0.5 -mr-1 rounded-control flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-ring touch-target ${
-                          mobileSummaryExpanded
-                            ? 'bg-accent-surface text-accent-text'
-                            : 'text-text-muted hover:text-text-primary'
-                        }`}
-                      >
-                        <Info className="w-4 h-4" strokeWidth={1.85} />
-                      </button>
-                    )}
+                    <div className="max-h-[66px] overflow-y-auto pr-0.5">
+                      {mobileSummaryExpanded && activeLesson.summary ? (
+                        <p className="text-[12.5px] text-text-secondary leading-snug">
+                          {activeLesson.summary}
+                        </p>
+                      ) : stepState === 'solved' ? (
+                        <p className="text-[12.5px] text-text-secondary leading-snug">
+                          {activeStep.successNote}
+                        </p>
+                      ) : stepState === 'wrong' && wrongMoveLabel ? (
+                        <p className="text-[12.5px] text-[#f4a4a4]/95 leading-snug">
+                          {showHint
+                            ? activeStep.hintText
+                            : 'Попробуйте другой ход или нажмите «Подсказка».'}
+                        </p>
+                      ) : showHint ? (
+                        <p className="text-[12.5px] text-gold leading-snug">
+                          {activeStep.hintText}
+                        </p>
+                      ) : (
+                        <p className="text-[13px] font-medium text-text-primary leading-snug">
+                          {activeStep.instruction}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Centered Square Chessboard Sized to Fit Viewport Without Vertical Scroll */}
+                <div className="flex-1 min-h-0 flex items-center justify-center px-1.5">
+                  <div className="w-full max-w-[min(calc(100vw-12px),500px,calc(100dvh-235px))] md:max-w-[min(500px,calc(100dvh-310px))] min-w-[210px] aspect-square">
+                    <ChessBoard
+                      fen={boardFen}
+                      orientation={boardOrientation}
+                      mode="puzzle"
+                      disabled={isWaitingReply || (stepState === 'solved' && !canContinueDirectly)}
+                      lastMove={lastMove}
+                      hintArrows={showHint ? activeStep.hintArrows ?? null : null}
+                      boardTheme={settings.boardTheme}
+                      pieceSet={uiPrefs.pieceSet}
+                      showCoordinates={uiPrefs.showCoordinates}
+                      showLegalMoves={settings.showLegalMoves}
+                      onMove={handleBoardMove}
+                      ariaLabel={`Учебная доска: ${activeLesson.title}`}
+                    />
+                  </div>
+                </div>
+
+                {/* Step Progress Directly Below Board */}
+                <div className="shrink-0 px-3 pt-1.5 pb-2 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-semibold text-text-primary tabular-nums">
+                      Задание {stepIndex + 1} из {activeLesson.steps.length}
+                    </span>
+                    <span className="text-[11.5px] text-text-muted truncate">
+                      {activeCourse.title}
+                    </span>
                   </div>
 
-                  {mobileSummaryExpanded && activeLesson.summary && (
-                    <p className="pt-1.5 border-t border-border-divider text-[12px] text-text-secondary leading-relaxed">
-                      {activeLesson.summary}
-                    </p>
+                  {activeLesson.steps.length > 1 && (
+                    <div
+                      role="progressbar"
+                      aria-valuenow={stepIndex + 1}
+                      aria-valuemin={1}
+                      aria-valuemax={activeLesson.steps.length}
+                      aria-label="Прогресс по шагам урока"
+                      className="grid gap-1"
+                      style={{
+                        gridTemplateColumns: `repeat(${activeLesson.steps.length}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {activeLesson.steps.map((s, idx) => {
+                        const isCurrent = idx === stepIndex;
+                        const isPassed = idx < stepIndex || (isCurrent && stepState === 'solved');
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => setStepIndex(idx)}
+                            aria-label={`Перейти к шагу ${idx + 1}`}
+                            className={`h-1.5 rounded-full transition-colors cursor-pointer ${
+                              isPassed
+                                ? 'bg-accent'
+                                : isCurrent
+                                  ? 'bg-accent/55'
+                                  : 'bg-elevated'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
 
-                {/* Chessboard sized to keep prompt + controls within mobile viewport */}
-                <div className="w-full max-w-[min(520px,calc(100dvh-310px))] min-w-[260px] mx-auto">
-                  <ChessBoard
-                    fen={boardFen}
-                    orientation={boardOrientation}
-                    mode="puzzle"
-                    disabled={isWaitingReply || (stepState === 'solved' && !canContinueDirectly)}
-                    lastMove={lastMove}
-                    hintArrows={showHint ? activeStep.hintArrows ?? null : null}
-                    boardTheme={settings.boardTheme}
-                    pieceSet={uiPrefs.pieceSet}
-                    showCoordinates={uiPrefs.showCoordinates}
-                    showLegalMoves={settings.showLegalMoves}
-                    onMove={handleBoardMove}
-                    ariaLabel={`Учебная доска: ${activeLesson.title}`}
-                  />
-                </div>
-
-                {/* Contextual Feedback / Hint Banner directly below board */}
-                {showHint && stepState !== 'solved' && (
-                  <div
-                    role="note"
-                    className="rounded-subcard bg-warning/10 border border-warning/30 px-3 py-2 text-[12.5px] text-gold leading-snug"
-                  >
-                    {activeStep.hintText}
-                  </div>
-                )}
-
-                {stepState === 'wrong' && wrongMoveLabel && (
-                  <div
-                    role="status"
-                    className="rounded-subcard bg-danger/10 border border-danger/35 px-3 py-2 text-[12.5px] text-[#f4a4a4] leading-snug"
-                  >
-                    Ход <span className="font-mono font-semibold">{wrongMoveLabel}</span> не решает задачу — попробуйте другой вариант или подсказку.
-                  </div>
-                )}
-
-                {stepState === 'solved' && (
-                  <div
-                    role="status"
-                    className="rounded-subcard bg-success-surface border border-border-success px-3 py-2 space-y-0.5"
-                  >
-                    <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-success-text">
-                      <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
-                      <span>Отличный ход!</span>
-                    </div>
-                    <p className="text-[12px] text-text-secondary leading-snug">
-                      {activeStep.successNote}
-                    </p>
-                  </div>
-                )}
-
-                {/* Thumb-Zone Bottom Action Bar */}
-                <div className="flex items-center gap-2 pt-0.5">
+                {/* Docked Bottom Action Bar */}
+                <div className="shrink-0 border-t border-border-divider bg-sidebar/95 px-3 pt-2 pb-[calc(10px+env(safe-area-inset-bottom))] md:pb-2 md:rounded-b-card flex items-center gap-2">
                   {stepState === 'solved' ? (
                     <>
                       <button
@@ -1148,7 +1274,10 @@ export const LearnPage: React.FC = () => {
                     <>
                       <button
                         type="button"
-                        onClick={() => setShowHint((prev) => !prev)}
+                        onClick={() => {
+                          setMobileSummaryExpanded(false);
+                          setShowHint((prev) => !prev);
+                        }}
                         className={`flex-1 h-11 px-3 rounded-control border text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-ring whitespace-nowrap ${
                           showHint
                             ? 'bg-warning/15 border-warning/40 text-gold'
@@ -1202,26 +1331,28 @@ export const LearnPage: React.FC = () => {
                 </div>
               </>
             ) : (
-              <Card padding="lg">
-                <EmptyState
-                  compact
-                  icon={<BookOpen className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
-                  title="Урок не выбран"
-                  description="Вернитесь к списку курсов и выберите урок для практики."
-                  action={
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() => {
-                        setMobileScreen('hub');
-                        setMobileHubView('courses');
-                      }}
-                    >
-                      К списку курсов
-                    </Button>
-                  }
-                />
-              </Card>
+              <div className="p-4">
+                <Card padding="lg">
+                  <EmptyState
+                    compact
+                    icon={<BookOpen className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
+                    title="Урок не выбран"
+                    description="Вернитесь к списку курсов и выберите урок для практики."
+                    action={
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                          setMobileScreen('hub');
+                          setMobileHubView('courses');
+                        }}
+                      >
+                        К списку курсов
+                      </Button>
+                    }
+                  />
+                </Card>
+              </div>
             )}
 
             {/* Mobile Course Lessons Bottom Sheet */}
