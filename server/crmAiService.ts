@@ -1616,13 +1616,15 @@ export async function autofillLessonTextsWithAi(params: {
       `Сторона ученика: ${params.orientation === 'w' ? 'белые' : 'чёрные'}.`,
       ...stepDescriptions,
       params.notes ? `Пожелание администратора: ${params.notes}` : '',
-      `Сгенерируй название урока, краткую теорию и тексты ровно для ${params.steps.length} шага(ов).`,
+      `Сгенерируй название урока, краткую теорию и краткие тексты (1 предложение на поле) ровно для ${params.steps.length} шага(ов).`,
     ]
       .filter(Boolean)
       .join('\n'),
     systemInstruction: LESSON_SYSTEM_INSTRUCTION,
     schema,
-    thinkingLevel: 'medium',
+    thinkingLevel: 'low',
+    primaryTimeoutMs: 22_000,
+    fallbackTimeoutMs: 14_000,
   });
   const result = callRes.data;
 

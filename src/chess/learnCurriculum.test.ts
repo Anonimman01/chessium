@@ -12,6 +12,11 @@ import {
   upsertLessonInCourse,
   validateAndBuildLearnStep,
 } from './learnStorage';
+import {
+  buildLessonStepsFromLine,
+  formatLineMovesPreview,
+  parsePgnOrMovesToLessonLine,
+} from './learnLineParser';
 import {StorageLike} from './localGameStorage';
 
 function createMemoryStorage(): StorageLike {
@@ -145,5 +150,38 @@ describe('learnCurriculum & learnStorage — CRM-driven courses and lessons', ()
 
     const afterDeleteCourse = deleteLearnCourse(courseId, storage);
     assert.equal(afterDeleteCourse.length, 0);
+  });
+
+  it('parses live line moves and PGN into interactive lesson steps for both White and Black', () => {
+    const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const whiteParsed = parsePgnOrMovesToLessonLine({
+      input: '[Event "Test"]\n1. e4 e5 {center} 2. Nf3 Nc6 3. Bb5 *',
+      orientation: 'w',
+    });
+    assert.equal(whiteParsed.ok, true);
+    if (!whiteParsed.ok) return;
+    assert.equal(whiteParsed.result.steps.length, 3);
+    assert.deepEqual(whiteParsed.result.steps[0].expectedMoves, ['e4']);
+    assert.equal(whiteParsed.result.steps[0].opponentReplySan, 'e5');
+    assert.deepEqual(whiteParsed.result.steps[1].expectedMoves, ['Nf3']);
+    assert.equal(whiteParsed.result.steps[1].opponentReplySan, 'Nc6');
+    assert.deepEqual(whiteParsed.result.steps[2].expectedMoves, ['Bb5']);
+    assert.equal(whiteParsed.result.steps[2].opponentReplySan, '');
+
+    const blackLine = buildLessonStepsFromLine({
+      startFen,
+      movesSan: ['e4', 'c5', 'Nf3', 'd6'],
+      orientation: 'b',
+    });
+    assert.equal(blackLine.setupMoveSan, 'e4');
+    assert.equal(blackLine.steps.length, 2);
+    assert.deepEqual(blackLine.steps[0].expectedMoves, ['c5']);
+    assert.equal(blackLine.steps[0].opponentReplySan, 'Nf3');
+    assert.deepEqual(blackLine.steps[1].expectedMoves, ['d6']);
+
+    assert.equal(
+      formatLineMovesPreview(startFen, ['e4', 'e5', 'Nf3']),
+      '1. e4 e5 2. Nf3'
+    );
   });
 });

@@ -15,7 +15,10 @@ import {
   GraduationCap,
   Plus,
   RotateCcw,
+  Sparkles,
   Trash2,
+  Undo2,
+  Wand2,
 } from 'lucide-react';
 import {
   BoardOrientation,
@@ -24,13 +27,17 @@ import {
   LearnCourseRecord,
   LearnLesson,
   LearnStepInput,
+  buildDefaultStepInstruction,
+  buildLessonStepsFromLine,
   computeNextLearnStepFen,
   deleteLearnCourse,
   deleteLessonFromCourse,
+  formatLineMovesPreview,
   getLearnCategoryLabel,
   moveLessonInCourse,
   parseAlternativeMovesInput,
   parseImportedLearnCoursesJson,
+  parsePgnOrMovesToLessonLine,
   toggleLearnCoursePublished,
   upsertLearnCourse,
   upsertLessonInCourse,
@@ -39,7 +46,12 @@ import {
 import {ChessBoard, ChessMovePayload} from '../chess';
 import {Badge, Button, Card, EmptyState, Input, Select} from '../ui';
 import {useChessiumSettings, useUiPreferences} from '../../hooks';
-import type {AiCourseDraft, AiLessonDraft} from '../../lib/crmAiClient';
+import {
+  AiCourseDraft,
+  AiLessonDraft,
+  autofillLessonWithGemini,
+  formatAiMetaNote,
+} from '../../lib/crmAiClient';
 import {CrmCourseAiPanel} from './CrmCourseAiPanel';
 
 const STANDARD_FEN = new Chess().fen();
@@ -121,12 +133,18 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
   const [lessonTitle, setLessonTitle] = useState('');
   const [lessonSummary, setLessonSummary] = useState('');
   const [lessonOrientation, setLessonOrientation] = useState<BoardOrientation>('w');
+  const [authoringMode, setAuthoringMode] = useState<'line' | 'pgn' | 'step'>('line');
+  const [lineStartFen, setLineStartFen] = useState(STANDARD_FEN);
+  const [lineMovesSan, setLineMovesSan] = useState<string[]>([]);
+  const [pgnInput, setPgnInput] = useState('');
+  const [fenExpanded, setFenExpanded] = useState(false);
+  const [aiNotesInput, setAiNotesInput] = useState('');
+  const [isAutofillingTexts, setIsAutofillingTexts] = useState(false);
   const [steps, setSteps] = useState<EditableStepDraft[]>(() => [
     createEmptyStepDraft(STANDARD_FEN),
   ]);
   const [activeStepIdx, setActiveStepIdx] = useState(0);
   const [fenDraftInput, setFenDraftInput] = useState(STANDARD_FEN);
-  const [recordMode, setRecordMode] = useState<'expected' | 'reply'>('expected');
   const [confirmDeleteLessonId, setConfirmDeleteLessonId] = useState<string | null>(null);
   const [isSavingCourse, setIsSavingCourse] = useState(false);
   const [isSavingLesson, setIsSavingLesson] = useState(false);
@@ -158,10 +176,15 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
     setLessonTitle('');
     setLessonSummary('');
     setLessonOrientation('w');
+    setAuthoringMode('line');
+    setLineStartFen(defaultFen);
+    setLineMovesSan([]);
+    setPgnInput('');
+    setFenExpanded(false);
+    setAiNotesInput('');
     setSteps([freshStep]);
     setActiveStepIdx(0);
     setFenDraftInput(freshStep.fen);
-    setRecordMode('expected');
   }, []);
 
   const handleSaveCourse = async (event: React.FormEvent) => {
@@ -258,15 +281,79 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
     [activeStepIdx]
   );
 
+  const syncStepsFromLine = useCallback(
+    (
+      startFen: string,
+      movesSan: string[],
+      orientation: BoardOrientation,
+      prevSteps: EditableStepDraft[]
+    ) => {
+      const built = buildLessonStepsFromLine({
+        startFen,
+        movesSan,
+        orientation,
+        existingSteps: prevSteps,
+      });
+      if (built.steps.length === 0) {
+        setSteps([createEmptyStepDraft(built.fenAfterLine)]);
+        setActiveStepIdx(0);
+        setFenDraftInput(built.fenAfterLine);
+        return;
+      }
+      const mapped: EditableStepDraft[] = built.steps.map((s, idx) => ({
+        id:
+          s.id ??
+          `step_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+        fen: s.fen,
+        instruction: s.instruction,
+        hintText: s.hintText,
+        hintArrows: s.hintArrows,
+        expectedMoves: s.expectedMoves,
+        expectedMovesText: s.expectedMoves.join(', '),
+        opponentReplySan: s.opponentReplySan,
+        successNote: s.successNote,
+      }));
+      setSteps(mapped);
+      setActiveStepIdx(mapped.length - 1);
+      setFenDraftInput(mapped[mapped.length - 1]?.fen ?? startFen);
+    },
+    []
+  );
+
   // Position displayed on builder chessboard
   const builderBoardInfo = useMemo(() => {
+    if (authoringMode === 'line' || authoringMode === 'pgn') {
+      try {
+        const lineRes = buildLessonStepsFromLine({
+          startFen: lineStartFen,
+          movesSan: lineMovesSan,
+          orientation: lessonOrientation,
+        });
+        return {
+          fen: lineRes.fenAfterLine,
+          lastMove: lineRes.lastMove,
+          hintArrow: null as {from: string; to: string; color?: string}[] | null,
+          sideToMove: lineRes.sideToMove,
+          movesPreview: formatLineMovesPreview(lineStartFen, lineMovesSan),
+        };
+      } catch {
+        return {
+          fen: STANDARD_FEN,
+          lastMove: null,
+          hintArrow: null,
+          sideToMove: 'w' as 'w' | 'b',
+          movesPreview: '',
+        };
+      }
+    }
+
     if (!currentStep) {
       return {
         fen: STANDARD_FEN,
         lastMove: null as {from: string; to: string} | null,
         hintArrow: null as {from: string; to: string; color?: string}[] | null,
-        canRecordReply: false,
         sideToMove: 'w' as 'w' | 'b',
+        movesPreview: '',
       };
     }
 
@@ -282,62 +369,27 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
           ) ?? null
         : null;
 
-      if (recordMode === 'reply' && expectedVerbose) {
-        const afterPlayer = new Chess(currentStep.fen);
-        const mv = afterPlayer.move(expectedVerbose.san);
-        const replySan = (currentStep.opponentReplySan ?? '').trim();
-        let lastMove: {from: string; to: string} | null = mv
-          ? {from: mv.from, to: mv.to}
-          : null;
-
-        if (replySan) {
-          try {
-            const replyChess = new Chess(afterPlayer.fen());
-            const replyMv = replyChess.move(replySan);
-            if (replyMv) {
-              return {
-                fen: replyChess.fen(),
-                lastMove: {from: replyMv.from, to: replyMv.to},
-                hintArrow: null,
-                canRecordReply: true,
-                sideToMove: replyChess.turn(),
-              };
-            }
-          } catch {
-            // keep position before reply
-          }
-        }
-
-        return {
-          fen: afterPlayer.fen(),
-          lastMove,
-          hintArrow: null,
-          canRecordReply: true,
-          sideToMove: afterPlayer.turn(),
-        };
-      }
-
       return {
         fen: baseChess.fen(),
         lastMove: null,
         hintArrow: expectedVerbose
           ? [{from: expectedVerbose.from, to: expectedVerbose.to, color: '#66B85A'}]
           : null,
-        canRecordReply: Boolean(expectedVerbose),
         sideToMove: baseChess.turn(),
+        movesPreview: '',
       };
     } catch {
       return {
         fen: STANDARD_FEN,
         lastMove: null,
         hintArrow: null,
-        canRecordReply: false,
         sideToMove: 'w' as 'w' | 'b',
+        movesPreview: '',
       };
     }
-  }, [currentStep, recordMode]);
+  }, [authoringMode, currentStep, lessonOrientation, lineMovesSan, lineStartFen]);
 
-  const handleApplyStepFen = (targetFen: string) => {
+  const handleApplyStartingOrStepFen = (targetFen: string) => {
     onError(null);
     const trimmed = targetFen.trim();
     const check = validateFenString(trimmed);
@@ -347,71 +399,137 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
     }
     const normalizedFen = new Chess(trimmed).fen();
     setFenDraftInput(normalizedFen);
-    setRecordMode('expected');
-    updateCurrentStep((step) => ({
-      ...step,
-      fen: normalizedFen,
-      expectedMoves: [],
-      expectedMovesText: '',
-      opponentReplySan: '',
-      hintArrows: [],
-    }));
+
+    if (authoringMode === 'step') {
+      updateCurrentStep((step) => ({
+        ...step,
+        fen: normalizedFen,
+        expectedMoves: [],
+        expectedMovesText: '',
+        opponentReplySan: '',
+        hintArrows: [],
+      }));
+      return;
+    }
+
+    setLineStartFen(normalizedFen);
+    setLineMovesSan([]);
+    setSteps([createEmptyStepDraft(normalizedFen)]);
+    setActiveStepIdx(0);
   };
 
   const handleBuilderBoardMove = useCallback(
     (payload: ChessMovePayload) => {
-      if (!currentStep) return;
       onError(null);
-      try {
-        if (recordMode === 'expected') {
-          const chess = new Chess(currentStep.fen);
+      if (authoringMode === 'line') {
+        try {
+          const chess = new Chess(builderBoardInfo.fen);
           const mv = chess.move({
             from: payload.from,
             to: payload.to,
             promotion: payload.promotion,
           });
           if (!mv) return;
-          updateCurrentStep((step) => ({
-            ...step,
-            expectedMoves: [mv.san],
-            expectedMovesText: mv.san,
-            hintArrows: [{from: mv.from, to: mv.to, color: '#66B85A'}],
-          }));
-          return;
+          const nextMoves = [...lineMovesSan, mv.san];
+          setLineMovesSan(nextMoves);
+          syncStepsFromLine(lineStartFen, nextMoves, lessonOrientation, steps);
+        } catch {
+          // ignore illegal drag
         }
+        return;
+      }
 
-        // Recording opponent reply after primary expected move
-        const firstExpected = currentStep.expectedMoves[0];
-        if (!firstExpected) return;
-        const afterPlayer = new Chess(currentStep.fen);
-        const playerMv = afterPlayer.move(firstExpected);
-        if (!playerMv) return;
-        const replyMv = afterPlayer.move({
+      if (!currentStep) return;
+      try {
+        const chess = new Chess(currentStep.fen);
+        const mv = chess.move({
           from: payload.from,
           to: payload.to,
           promotion: payload.promotion,
         });
-        if (!replyMv) return;
+        if (!mv) return;
         updateCurrentStep((step) => ({
           ...step,
-          opponentReplySan: replyMv.san,
+          expectedMoves: [mv.san],
+          expectedMovesText: mv.san,
+          hintArrows: [{from: mv.from, to: mv.to, color: '#66B85A'}],
         }));
       } catch {
         // ignore illegal drag
       }
     },
-    [currentStep, recordMode, onError, updateCurrentStep]
+    [
+      authoringMode,
+      builderBoardInfo.fen,
+      currentStep,
+      lessonOrientation,
+      lineMovesSan,
+      lineStartFen,
+      onError,
+      steps,
+      syncStepsFromLine,
+      updateCurrentStep,
+    ]
   );
+
+  const handleUndoLineMove = () => {
+    if (lineMovesSan.length === 0) return;
+    onError(null);
+    const nextMoves = lineMovesSan.slice(0, -1);
+    setLineMovesSan(nextMoves);
+    syncStepsFromLine(lineStartFen, nextMoves, lessonOrientation, steps);
+  };
+
+  const handleResetLineBoard = () => {
+    onError(null);
+    if (authoringMode === 'step') {
+      handleApplyStartingOrStepFen(STANDARD_FEN);
+      return;
+    }
+    setLineStartFen(STANDARD_FEN);
+    setLineMovesSan([]);
+    setFenDraftInput(STANDARD_FEN);
+    setSteps([createEmptyStepDraft(STANDARD_FEN)]);
+    setActiveStepIdx(0);
+  };
+
+  const handleApplyPgnMoves = () => {
+    onError(null);
+    onNotice(null);
+    const parsed = parsePgnOrMovesToLessonLine({
+      input: pgnInput,
+      orientation: lessonOrientation,
+      fallbackStartFen: lineStartFen,
+    });
+    if (!parsed.ok) {
+      onError(parsed.error);
+      return;
+    }
+    setLineStartFen(parsed.startFen);
+    setLineMovesSan(parsed.movesSan);
+    setFenDraftInput(parsed.startFen);
+    syncStepsFromLine(parsed.startFen, parsed.movesSan, lessonOrientation, []);
+    setAuthoringMode('line');
+    onNotice(
+      `Создано шагов: ${parsed.result.steps.length}. Заполните тексты вручную, оставьте автозаполнение по умолчанию или нажмите «Заполнить тексты через ИИ».`
+    );
+  };
+
+  const handleOrientationChange = (nextOrientation: BoardOrientation) => {
+    setLessonOrientation(nextOrientation);
+    if (authoringMode === 'line' && lineMovesSan.length > 0) {
+      syncStepsFromLine(lineStartFen, lineMovesSan, nextOrientation, steps);
+    }
+  };
 
   const handleSelectStepIndex = (idx: number) => {
     const target = steps[idx];
     if (!target) return;
     setActiveStepIdx(idx);
     setFenDraftInput(target.fen);
-    setRecordMode('expected');
   };
 
-  const handleAddStep = () => {
+  const handleAddIndependentStep = () => {
     onError(null);
     const lastStep = steps[steps.length - 1];
     const computedFen =
@@ -424,20 +542,69 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
         : null;
     const nextFen = computedFen ?? lastStep?.fen ?? STANDARD_FEN;
     const nextDraft = createEmptyStepDraft(nextFen);
+    setAuthoringMode('step');
     setSteps((prev) => [...prev, nextDraft]);
     setActiveStepIdx(steps.length);
     setFenDraftInput(nextFen);
-    setRecordMode('expected');
   };
 
   const handleRemoveCurrentStep = () => {
     if (steps.length <= 1) return;
     const nextSteps = steps.filter((_, idx) => idx !== activeStepIdx);
     const nextIdx = Math.max(0, activeStepIdx - 1);
+    setAuthoringMode('step');
     setSteps(nextSteps);
     setActiveStepIdx(nextIdx);
     setFenDraftInput(nextSteps[nextIdx]?.fen ?? STANDARD_FEN);
-    setRecordMode('expected');
+  };
+
+  const handleAutofillTextsInBuilder = async () => {
+    const validSteps = steps.filter((s) => s.expectedMoves.length > 0);
+    if (validSteps.length === 0) {
+      onError('Сначала сделайте хотя бы один ход на доске или загрузите ходы из PGN.');
+      return;
+    }
+    onError(null);
+    onNotice(null);
+    setIsAutofillingTexts(true);
+    try {
+      const res = await autofillLessonWithGemini({
+        courseTitle: selectedCourse?.title,
+        courseCategory: selectedCourse?.category,
+        orientation: lessonOrientation,
+        steps: validSteps.map((s) => ({
+          fen: s.fen,
+          expectedMoves: s.expectedMoves,
+          opponentReplySan: s.opponentReplySan,
+          instruction: s.instruction,
+        })),
+        notes: aiNotesInput.trim() || lessonTitle.trim() || undefined,
+      });
+      setLessonTitle((prev) => (prev.trim() ? prev : res.title));
+      setLessonSummary((prev) => (prev.trim() ? prev : res.summary));
+      setSteps((prev) => {
+        let validCursor = 0;
+        return prev.map((step) => {
+          if (step.expectedMoves.length === 0) return step;
+          const patch = res.steps[validCursor];
+          validCursor += 1;
+          if (!patch) return step;
+          return {
+            ...step,
+            instruction: patch.instruction,
+            hintText: patch.hintText,
+            successNote: patch.successNote,
+          };
+        });
+      });
+      onNotice(
+        `ИИ заполнил название, теорию и тексты для ${validSteps.length} шагов${formatAiMetaNote(res.meta)}.`
+      );
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Не удалось заполнить тексты через Gemini.');
+    } finally {
+      setIsAutofillingTexts(false);
+    }
   };
 
   const handleSaveLesson = async (event: React.FormEvent) => {
@@ -446,20 +613,35 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
     onNotice(null);
 
     if (!selectedCourse) {
-      onError('Сначала создайте или выберите курс слева.');
+      onError('Сначала создайте или выберите курс в списке выше.');
       return;
     }
+
+    const recordedSteps = steps.filter((s) => s.expectedMoves.length > 0);
+    if (recordedSteps.length === 0) {
+      onError('Сделайте хотя бы один ход на доске или вставьте ходы из PGN.');
+      return;
+    }
+
+    const effectiveTitle =
+      lessonTitle.trim() ||
+      (builderBoardInfo.movesPreview
+        ? `Урок: ${builderBoardInfo.movesPreview.slice(0, 48)}`
+        : 'Практический урок');
 
     const res = upsertLessonInCourse(selectedCourse.id, {
       id: editingLessonId ?? undefined,
       category: selectedCourse.category,
-      title: lessonTitle,
-      summary: lessonSummary,
+      title: effectiveTitle,
+      summary: lessonSummary.trim() || 'Отработка точных ходов на доске.',
       orientation: lessonOrientation,
-      steps: steps.map((s) => ({
+      steps: recordedSteps.map((s, idx) => ({
         id: s.id,
         fen: s.fen,
-        instruction: s.instruction,
+        instruction:
+          s.instruction.trim().length >= 3
+            ? s.instruction.trim()
+            : buildDefaultStepInstruction(idx, lessonOrientation),
         hintText: s.hintText,
         hintArrows: s.hintArrows,
         expectedMoves: s.expectedMoves,
@@ -505,7 +687,42 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
     setSteps(editableSteps);
     setActiveStepIdx(0);
     setFenDraftInput(editableSteps[0]?.fen ?? STANDARD_FEN);
-    setRecordMode('expected');
+
+    // Detect if steps form one continuous line so the user can edit/extend by playing moves
+    let isSequentialLine = editableSteps.length > 0;
+    const collectedMoves: string[] = [];
+    for (let i = 0; i < editableSteps.length; i += 1) {
+      const step = editableSteps[i];
+      if (!step.expectedMoves[0]) {
+        isSequentialLine = false;
+        break;
+      }
+      if (i > 0) {
+        const expectedNextFen = computeNextLearnStepFen(editableSteps[i - 1]);
+        if (!expectedNextFen || expectedNextFen.split(' ')[0] !== step.fen.split(' ')[0]) {
+          isSequentialLine = false;
+          break;
+        }
+      }
+      collectedMoves.push(step.expectedMoves[0]);
+      if (step.opponentReplySan) {
+        collectedMoves.push(step.opponentReplySan);
+      } else if (i < editableSteps.length - 1) {
+        isSequentialLine = false;
+        break;
+      }
+    }
+
+    if (isSequentialLine && editableSteps[0]) {
+      setAuthoringMode('line');
+      setLineStartFen(editableSteps[0].fen);
+      setLineMovesSan(collectedMoves);
+    } else {
+      setAuthoringMode('step');
+      setLineStartFen(editableSteps[0]?.fen ?? STANDARD_FEN);
+      setLineMovesSan([]);
+    }
+    scrollToLessonBuilder();
   };
 
   const handleDeleteLesson = async (lessonId: string) => {
@@ -556,7 +773,9 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
       setSteps(editableSteps);
       setActiveStepIdx(0);
       setFenDraftInput(editableSteps[0]?.fen ?? STANDARD_FEN);
-      setRecordMode('expected');
+      setAuthoringMode('step');
+      setLineStartFen(editableSteps[0]?.fen ?? STANDARD_FEN);
+      setLineMovesSan([]);
       scrollToLessonBuilder();
     },
     [onError, scrollToLessonBuilder]
@@ -1137,33 +1356,37 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
             </div>
 
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-              {/* Left: Step Interactive Board */}
+              {/* Left: Streamlined Live Line / PGN / Independent Step Board */}
               <div className="xl:col-span-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setRecordMode('expected')}
+                      onClick={() => setAuthoringMode('line')}
                       className={`px-2.5 py-1.5 text-[12px] font-medium rounded-control transition-colors cursor-pointer whitespace-nowrap ${
-                        recordMode === 'expected'
+                        authoringMode === 'line'
                           ? 'bg-accent text-[#0C0D10]'
                           : 'bg-sidebar text-text-secondary hover:text-text-primary border border-border-subtle'
                       }`}
                     >
-                      Ход ученика
+                      Сыграть на доске
                     </button>
                     <button
                       type="button"
-                      disabled={!builderBoardInfo.canRecordReply}
-                      onClick={() => setRecordMode('reply')}
-                      className={`px-2.5 py-1.5 text-[12px] font-medium rounded-control transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
-                        recordMode === 'reply'
+                      onClick={() => setAuthoringMode('pgn')}
+                      className={`px-2.5 py-1.5 text-[12px] font-medium rounded-control transition-colors cursor-pointer whitespace-nowrap ${
+                        authoringMode === 'pgn'
                           ? 'bg-accent text-[#0C0D10]'
                           : 'bg-sidebar text-text-secondary hover:text-text-primary border border-border-subtle'
                       }`}
                     >
-                      Ответ соперника
+                      Вставить PGN / ходы
                     </button>
+                    {authoringMode === 'step' && (
+                      <span className="px-2 py-1 text-[11.5px] font-medium rounded-control bg-accent-surface text-accent-text border border-border-accent">
+                        Шаг #{activeStepIdx + 1} (свой FEN)
+                      </span>
+                    )}
                   </div>
 
                   <Button
@@ -1172,90 +1395,187 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                     size="sm"
                     leftIcon={<FlipVertical2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />}
                     onClick={() =>
-                      setLessonOrientation((o) => (o === 'w' ? 'b' : 'w'))
+                      handleOrientationChange(lessonOrientation === 'w' ? 'b' : 'w')
                     }
                   >
                     Повернуть
                   </Button>
                 </div>
 
-                <div className="w-full max-w-[440px] mx-auto xl:mx-0">
-                  <ChessBoard
-                    fen={builderBoardInfo.fen}
-                    orientation={lessonOrientation}
-                    mode="analysis"
-                    lastMove={builderBoardInfo.lastMove}
-                    hintArrows={builderBoardInfo.hintArrow}
-                    boardTheme={settings.boardTheme}
-                    pieceSet={uiPrefs.pieceSet}
-                    showCoordinates={uiPrefs.showCoordinates}
-                    showLegalMoves={settings.showLegalMoves}
-                    onMove={handleBuilderBoardMove}
-                    ariaLabel="Доска конструктора шага урока"
-                  />
-                </div>
-
-                <div className="rounded-subcard bg-sidebar border border-border-subtle p-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-[12px] text-text-secondary">
-                    <span>
-                      {recordMode === 'expected'
-                        ? 'Сделайте правильный ход на доске (ход ' +
-                          (builderBoardInfo.sideToMove === 'w' ? 'белых' : 'чёрных') +
-                          ')'
-                        : 'Сделайте ответный ход соперника (необязательно)'}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      leftIcon={<RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />}
-                      onClick={() => handleApplyStepFen(STANDARD_FEN)}
-                    >
-                      Сброс FEN
-                    </Button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex-1 min-w-[180px]">
-                      <Input
-                        id="crm-lesson-step-fen"
-                        aria-label="FEN позиции шага"
-                        value={fenDraftInput}
-                        onChange={(e) => setFenDraftInput(e.target.value)}
-                        placeholder="FEN позиции..."
-                        size="sm"
+                {authoringMode === 'pgn' ? (
+                  <div className="rounded-subcard bg-sidebar border border-border-subtle p-3.5 space-y-3">
+                    <div>
+                      <label
+                        htmlFor="crm-lesson-pgn-input"
+                        className="block text-[12.5px] font-medium text-text-primary mb-1"
+                      >
+                        Вставьте ходы партии или PGN
+                      </label>
+                      <p className="text-[11.5px] text-text-muted mb-2">
+                        Например: <span className="font-mono">1. e4 e5 2. Nf3 Nc6 3. Nc3 Nf6 4. Bb5</span>. Шаги для ученика создадутся автоматически.
+                      </p>
+                      <textarea
+                        id="crm-lesson-pgn-input"
+                        rows={5}
+                        value={pgnInput}
+                        onChange={(e) => setPgnInput(e.target.value)}
+                        placeholder={'1. e4 e5 2. Nf3 Nc6 3. Bb5 a6...'}
+                        className="w-full rounded-control bg-surface border border-border-subtle px-3 py-2 text-[12.5px] font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent"
                       />
                     </div>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => handleApplyStepFen(fenDraftInput)}
-                    >
-                      Загрузить FEN
-                    </Button>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setAuthoringMode('line')}
+                      >
+                        Назад к доске
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        onClick={handleApplyPgnMoves}
+                      >
+                        Создать шаги из ходов
+                      </Button>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <>
+                    <div className="w-full max-w-[440px] mx-auto xl:mx-0">
+                      <ChessBoard
+                        fen={builderBoardInfo.fen}
+                        orientation={lessonOrientation}
+                        mode="analysis"
+                        lastMove={builderBoardInfo.lastMove}
+                        hintArrows={builderBoardInfo.hintArrow}
+                        boardTheme={settings.boardTheme}
+                        pieceSet={uiPrefs.pieceSet}
+                        showCoordinates={uiPrefs.showCoordinates}
+                        showLegalMoves={settings.showLegalMoves}
+                        onMove={handleBuilderBoardMove}
+                        ariaLabel="Доска конструктора урока"
+                      />
+                    </div>
+
+                    <div className="rounded-subcard bg-sidebar border border-border-subtle p-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                        <span className="text-text-secondary">
+                          {authoringMode === 'line' ? (
+                            <>
+                              Следующий ход:{' '}
+                              <strong className="text-text-primary">
+                                {builderBoardInfo.sideToMove === 'w' ? 'белые' : 'чёрные'}
+                              </strong>{' '}
+                              <span className="text-text-muted">
+                                ({builderBoardInfo.sideToMove === lessonOrientation
+                                  ? 'ход ученика'
+                                  : 'ответ соперника'}
+                                )
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              Позиция шага #{activeStepIdx + 1} · ход{' '}
+                              <strong className="text-text-primary">
+                                {builderBoardInfo.sideToMove === 'w' ? 'белых' : 'чёрных'}
+                              </strong>
+                            </>
+                          )}
+                        </span>
+
+                        <div className="flex items-center gap-1">
+                          {authoringMode === 'line' && lineMovesSan.length > 0 && (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              leftIcon={<Undo2 className="w-3.5 h-3.5" aria-hidden="true" />}
+                              onClick={handleUndoLineMove}
+                            >
+                              Отменить ход
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            leftIcon={<RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />}
+                            onClick={handleResetLineBoard}
+                          >
+                            Сбросить
+                          </Button>
+                        </div>
+                      </div>
+
+                      {authoringMode === 'line' && (
+                        <div className="rounded-control bg-surface border border-border-subtle px-2.5 py-2 text-[12px] font-mono text-text-secondary min-h-[34px]">
+                          {builderBoardInfo.movesPreview ? (
+                            <span className="text-text-primary">{builderBoardInfo.movesPreview}</span>
+                          ) : (
+                            <span className="font-sans text-text-muted">
+                              Просто делайте ходы на доске по очереди — шаги урока и ответы соперника создадутся сами.
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setFenExpanded((v) => !v)}
+                          className="text-[11.5px] text-accent-text hover:underline cursor-pointer"
+                        >
+                          {fenExpanded ? 'Скрыть стартовый FEN' : 'Задать свой FEN / позицию'}
+                        </button>
+                      </div>
+
+                      {(fenExpanded || authoringMode === 'step') && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <div className="flex-1 min-w-[180px]">
+                            <Input
+                              id="crm-lesson-step-fen"
+                              aria-label="FEN позиции"
+                              value={fenDraftInput}
+                              onChange={(e) => setFenDraftInput(e.target.value)}
+                              placeholder="FEN позиции..."
+                              size="sm"
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => handleApplyStartingOrStepFen(fenDraftInput)}
+                          >
+                            Загрузить FEN
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
               </div>
 
-              {/* Right: Lesson & Steps Form */}
+              {/* Right: Minimalist Texts + AI Autofill + Steps */}
               <form onSubmit={(e) => void handleSaveLesson(e)} className="xl:col-span-7 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Input
                     id="crm-lesson-title"
-                    label="Название урока"
+                    label="Название урока (или заполнит ИИ)"
                     value={lessonTitle}
                     onChange={(e) => setLessonTitle(e.target.value)}
-                    placeholder="Например, Королевская вилка конём"
+                    placeholder="Например, Дебют четырёх коней"
                     maxLength={120}
-                    required
                   />
                   <Select
                     id="crm-lesson-orientation"
                     label="Сторона ученика"
                     value={lessonOrientation}
                     onChange={(e) =>
-                      setLessonOrientation(e.target.value as BoardOrientation)
+                      handleOrientationChange(e.target.value as BoardOrientation)
                     }
                   >
                     <option value="w">Белые</option>
@@ -1268,7 +1588,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                     htmlFor="crm-lesson-summary"
                     className="block text-[12.5px] font-medium text-text-secondary mb-1.5"
                   >
-                    Краткая теория / описание урока
+                    Краткая теория (опционально)
                   </label>
                   <textarea
                     id="crm-lesson-summary"
@@ -1276,12 +1596,36 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                     maxLength={400}
                     value={lessonSummary}
                     onChange={(e) => setLessonSummary(e.target.value)}
-                    placeholder="Объясните идею урока простыми словами..."
+                    placeholder="Короткое пояснение цели урока (или нажмите кнопку ИИ ниже)..."
                     className="w-full rounded-control bg-sidebar border border-border-subtle px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent"
                   />
                 </div>
 
-                {/* Multi-step bar */}
+                {/* AI Text Autofill Strip */}
+                <div className="rounded-subcard bg-accent-surface/25 border border-border-accent/60 p-3 flex flex-wrap items-center gap-2">
+                  <div className="flex-1 min-w-[180px]">
+                    <Input
+                      id="crm-lesson-ai-notes"
+                      aria-label="Тема или пожелание для ИИ"
+                      value={aiNotesInput}
+                      onChange={(e) => setAiNotesInput(e.target.value)}
+                      placeholder="Тема для ИИ (необязательно, например: для новичков)"
+                      size="sm"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="subtle"
+                    size="sm"
+                    loading={isAutofillingTexts}
+                    leftIcon={<Wand2 className="w-3.5 h-3.5" aria-hidden="true" />}
+                    onClick={() => void handleAutofillTextsInBuilder()}
+                  >
+                    Заполнить тексты через ИИ
+                  </Button>
+                </div>
+
+                {/* Multi-step bar & quick step editor */}
                 <div className="rounded-subcard bg-sidebar border border-border-subtle p-3.5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -1298,16 +1642,18 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                         >
                           Шаг {idx + 1}
                           {s.expectedMoves[0] ? ` · ${s.expectedMoves[0]}` : ''}
+                          {s.opponentReplySan ? `→${s.opponentReplySan}` : ''}
                         </button>
                       ))}
                       <Button
                         type="button"
-                        variant="subtle"
+                        variant="ghost"
                         size="sm"
                         leftIcon={<Plus className="w-3.5 h-3.5" aria-hidden="true" />}
-                        onClick={handleAddStep}
+                        onClick={handleAddIndependentStep}
+                        title="Добавить отдельную позицию с другим FEN"
                       >
-                        Добавить шаг
+                        Отдельная позиция
                       </Button>
                     </div>
 
@@ -1330,7 +1676,10 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                           htmlFor="crm-step-instruction"
                           className="block text-[12.5px] font-medium text-text-secondary mb-1.5"
                         >
-                          Задание на доске (шаг {activeStepIdx + 1})
+                          Задание на шаге {activeStepIdx + 1}{' '}
+                          <span className="text-text-muted font-normal">
+                            (можно оставить пустым — подставится автоматически)
+                          </span>
                         </label>
                         <textarea
                           id="crm-step-instruction"
@@ -1340,8 +1689,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                           onChange={(e) =>
                             updateCurrentStep((s) => ({...s, instruction: e.target.value}))
                           }
-                          placeholder="Например, Найдите ход конём с двойным ударом на короля и ладью."
-                          required
+                          placeholder={buildDefaultStepInstruction(activeStepIdx, lessonOrientation)}
                           className="w-full rounded-control bg-surface border border-border-subtle px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent"
                         />
                       </div>
@@ -1349,7 +1697,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <Input
                           id="crm-step-expected"
-                          label="Правильные ходы (SAN через запятую)"
+                          label="Правильные ходы (SAN)"
                           value={currentStep.expectedMovesText}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -1359,8 +1707,7 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                               expectedMoves: parseAlternativeMovesInput(val),
                             }));
                           }}
-                          placeholder="Например: Nc7+"
-                          required
+                          placeholder="Заполняется ходом на доске..."
                         />
                         <Input
                           id="crm-step-reply"
@@ -1372,35 +1719,39 @@ export const LearnCoursesCrmTab: React.FC<LearnCoursesCrmTabProps> = ({
                               opponentReplySan: e.target.value,
                             }))
                           }
-                          placeholder="Например: Kd7"
+                          placeholder="Заполняется следующим ходом..."
                         />
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <Input
                           id="crm-step-hint"
-                          label="Текст подсказки (опционально)"
+                          label="Подсказка (опционально)"
                           value={currentStep.hintText ?? ''}
                           onChange={(e) =>
                             updateCurrentStep((s) => ({...s, hintText: e.target.value}))
                           }
-                          placeholder="Поставьте коня на c7..."
+                          placeholder="Заполнится или введите вручную..."
                         />
                         <Input
                           id="crm-step-success"
-                          label="Комментарий после успеха (опционально)"
+                          label="Комментарий после хода (опционально)"
                           value={currentStep.successNote ?? ''}
                           onChange={(e) =>
                             updateCurrentStep((s) => ({...s, successNote: e.target.value}))
                           }
-                          placeholder="Отлично! Вилка выигрывает ладью."
+                          placeholder="Верно! Сильный ход."
                         />
                       </div>
                     </div>
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border-subtle">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-subtle">
+                  <span className="text-[12px] text-text-muted inline-flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-accent-text" aria-hidden="true" />
+                    Пустые тексты заполнятся автоматически или кнопкой ИИ
+                  </span>
                   <Button type="submit" variant="primary" size="md" loading={isSavingLesson}>
                     {editingLessonId ? 'Обновить урок' : 'Сохранить урок в курс'}
                   </Button>

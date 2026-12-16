@@ -31,5 +31,6 @@ export * from './uiPreferences';
 export * from './learnTypes';
 export * from './learnCurriculum';
 export * from './learnStorage';
+export * from './learnLineParser';
 
 

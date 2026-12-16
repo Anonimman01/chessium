@@ -95,7 +95,7 @@ export const CrmCourseAiPanel: React.FC<CrmCourseAiPanelProps> = ({
   onNotice,
   onError,
 }) => {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const [mode, setMode] = useState<AssistantMode>('lessons');
   const [prompt, setPrompt] = useState('');
   const [lessonCount, setLessonCount] = useState(1);
