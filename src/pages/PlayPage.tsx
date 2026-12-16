@@ -148,7 +148,13 @@ export const PlayPage: React.FC = () => {
     return resolveRatingPoolFromTimeControl(selectedPreset);
   }, [useCustom, customMinutes, customIncrement, selectedPreset]);
 
-  const online = useOnlineChessGame(urlRoomCode, selectedRatingPool);
+  const shouldConnectOnline =
+    playOpponentMode === 'online' || Boolean(urlRoomCode);
+  const online = useOnlineChessGame(
+    urlRoomCode,
+    selectedRatingPool,
+    shouldConnectOnline
+  );
   const bot = useBotChessGame();
 
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -430,6 +436,12 @@ export const PlayPage: React.FC = () => {
         label: `Stockfish · ${selectedBotDifficulty.rating}`,
       };
     }
+    if (authStatus !== 'authenticated') {
+      return {
+        variant: 'default' as const,
+        label: 'Нужен вход',
+      };
+    }
     switch (online.connectionStatus) {
       case 'connected':
         return {
@@ -445,6 +457,7 @@ export const PlayPage: React.FC = () => {
     }
   }, [
     activeSessionKind,
+    authStatus,
     selectedBotDifficulty.rating,
     online.connectionStatus,
     online.lobbyStats.onlinePlayers,
@@ -1556,6 +1569,24 @@ export const PlayPage: React.FC = () => {
                   </div>
                 ) : (
                   <>
+                    {online.connectionStatus === 'disconnected' && (
+                      <div className="rounded-subcard bg-danger/10 border border-danger/35 px-3 py-2 flex items-center justify-between gap-2">
+                        <span className="text-[12px] text-[#f4a4a4] leading-snug">
+                          Игровой сервер недоступен
+                        </span>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={online.reconnect}
+                          leftIcon={<RefreshCw className="w-3.5 h-3.5" strokeWidth={1.9} />}
+                          className="shrink-0"
+                        >
+                          Повторить
+                        </Button>
+                      </div>
+                    )}
+
                     <div className="space-y-2 pt-1">
                       <Button
                         variant="primary"

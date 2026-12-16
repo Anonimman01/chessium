@@ -154,9 +154,13 @@ export function resolveGameServerWsUrl(): string {
   return `${protocol}//${window.location.host}/ws`;
 }
 
+const MAX_INITIAL_WS_RETRIES = 2;
+const MAX_SESSION_WS_RETRIES = 5;
+
 export function useOnlineChessGame(
   initialRoomCode: string | null,
-  preferredPool: RatingPool = 'blitz'
+  preferredPool: RatingPool = 'blitz',
+  shouldConnect = true
 ) {
   const {authStatus, user, isConfigured} = useAuth();
   const profile = usePlayerProfile();
@@ -208,6 +212,8 @@ export function useOnlineChessGame(
   const reconnectTimerRef = useRef<number | null>(null);
   const pingTimerRef = useRef<number | null>(null);
   const reconnectAttemptRef = useRef(0);
+  const hasEverConnectedRef = useRef(false);
+  const connectFnRef = useRef<(() => void) | null>(null);
   const disposedRef = useRef(false);
   const serverOffsetMsRef = useRef(0);
 
@@ -399,9 +405,35 @@ export function useOnlineChessGame(
     []
   );
 
-  // WebSocket connection + auto-reconnect lifecycle
+  const wsEnabled =
+    shouldConnect && (authStatus === 'authenticated' || matchPhase !== 'lobby');
+
+  // WebSocket connection + bounded auto-reconnect lifecycle
   useEffect(() => {
+    if (!wsEnabled) {
+      disposedRef.current = true;
+      connectFnRef.current = null;
+      reconnectAttemptRef.current = 0;
+      hasEverConnectedRef.current = false;
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      if (pingTimerRef.current !== null) {
+        window.clearInterval(pingTimerRef.current);
+        pingTimerRef.current = null;
+      }
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+      setConnectionStatus('disconnected');
+      return;
+    }
+
     disposedRef.current = false;
+    reconnectAttemptRef.current = 0;
+    hasEverConnectedRef.current = false;
 
     const clearTimers = () => {
       if (reconnectTimerRef.current !== null) {
@@ -416,8 +448,20 @@ export function useOnlineChessGame(
 
     const connect = () => {
       if (disposedRef.current) return;
-      clearTimers();
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        clearTimers();
+        setConnectionStatus('disconnected');
+        return;
+      }
+      if (
+        wsRef.current &&
+        (wsRef.current.readyState === WebSocket.OPEN ||
+          wsRef.current.readyState === WebSocket.CONNECTING)
+      ) {
+        return;
+      }
 
+      clearTimers();
       setConnectionStatus(
         reconnectAttemptRef.current > 0 ? 'reconnecting' : 'connecting'
       );
@@ -437,6 +481,7 @@ export function useOnlineChessGame(
           ws.close();
           return;
         }
+        hasEverConnectedRef.current = true;
         reconnectAttemptRef.current = 0;
         lastAutoJoinKeyRef.current = null;
         setConnectionStatus('connected');
@@ -594,28 +639,58 @@ export function useOnlineChessGame(
         if (disposedRef.current) return;
         clearTimers();
         wsRef.current = null;
+
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setConnectionStatus('disconnected');
+          return;
+        }
+
+        const maxRetries = hasEverConnectedRef.current
+          ? MAX_SESSION_WS_RETRIES
+          : MAX_INITIAL_WS_RETRIES;
+        if (reconnectAttemptRef.current >= maxRetries) {
+          setConnectionStatus('disconnected');
+          return;
+        }
+
         reconnectAttemptRef.current += 1;
         setConnectionStatus('reconnecting');
-        const delayMs = Math.min(8000, 1000 * 2 ** Math.min(reconnectAttemptRef.current - 1, 3));
+        const delayMs = Math.min(8000, 1500 * 2 ** Math.min(reconnectAttemptRef.current - 1, 3));
         reconnectTimerRef.current = window.setTimeout(connect, delayMs);
       };
 
       ws.onerror = () => {
-        // onclose handles reconnect
+        // onclose handles bounded reconnect
       };
     };
 
+    connectFnRef.current = connect;
     connect();
+
+    const handleOnline = () => {
+      if (disposedRef.current) return;
+      reconnectAttemptRef.current = 0;
+      connect();
+    };
+    window.addEventListener('online', handleOnline);
 
     return () => {
       disposedRef.current = true;
+      connectFnRef.current = null;
+      window.removeEventListener('online', handleOnline);
       clearTimers();
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
       }
     };
-  }, [applyServerGameState, sendPayload]);
+  }, [wsEnabled, applyServerGameState, sendPayload]);
+
+  const reconnect = useCallback(() => {
+    if (!wsEnabled || !connectFnRef.current) return;
+    reconnectAttemptRef.current = 0;
+    connectFnRef.current();
+  }, [wsEnabled]);
 
   // Reset any active session when user is not authenticated; auto-join/rejoin only for authenticated users
   useEffect(() => {
@@ -1057,5 +1132,6 @@ export function useOnlineChessGame(
     requestRematch,
     flipBoard,
     setViewPly,
+    reconnect,
   };
 }
