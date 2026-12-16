@@ -527,7 +527,7 @@ app.post('/analyze-game', (req, res) => {
   const job: QueuedJob = {
     estimatedSeconds: fixedDepth
       ? Math.max(5, Math.round(fens.length * (depth >= 18 ? 1.8 : 1.0) * (multiPv / 2)))
-      : Math.max(2, Math.round((fens.length * movetimeMs) / 1000)),
+      : Math.max(2, Math.round((fens.length * movetimeMs * 0.7) / 1000)),
     aborted: false,
     run: async () => {
       try {

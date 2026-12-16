@@ -6,7 +6,6 @@ import {
   EngineSourceMode,
   FullGameAnalysisReport,
   GAME_ANALYSIS_MULTIPV,
-  GAME_ANALYSIS_SERVER_MOVETIME_MS,
   MoveRecord,
   OPENING_BOOK_CATALOG,
   POSITION_SERVER_MOVETIME_MS,
@@ -18,6 +17,7 @@ import {
   evaluatePosition,
   fetchRemoteStockfishStatus,
   getConfiguredStockfishServerUrl,
+  getGamePlyMovetimeBudget,
   isAbortError,
   stockfishWasm,
 } from '../chess';
@@ -471,6 +471,12 @@ export function useHybridStockfishAnalysis(
           await stockfishWasm.newGame();
           if (controller.signal.aborted) return;
 
+          const wasmPlyMovetimeMs = getGamePlyMovetimeBudget(
+            analysisDepth,
+            fens.length,
+            'wasm'
+          );
+
           // Evaluate backwards so Stockfish keeps deeper endgame/middlegame TT entries warm
           for (let i = fens.length - 1; i >= 0; i -= 1) {
             if (controller.signal.aborted) return;
@@ -485,9 +491,10 @@ export function useHybridStockfishAnalysis(
                 depth: cached.depth,
               };
             } else {
-              // Fixed depth (no movetime cut-off) with MultiPV=3 so Great moves (!) & top lines are accurate
+              // Target depth with a per-ply time cap so long middlegames at depth 16-18 never stall
               const res = await stockfishWasm.analyzeFen(fen, {
                 depth: analysisDepth,
+                movetimeMs: wasmPlyMovetimeMs,
                 multiPv: GAME_ANALYSIS_MULTIPV,
                 signal: controller.signal,
               });
@@ -554,13 +561,18 @@ export function useHybridStockfishAnalysis(
             });
           }
 
+          const serverPlyMovetimeMs = getGamePlyMovetimeBudget(
+            analysisDepth,
+            fens.length,
+            'server'
+          );
+
           const streamRes = await analyzeGameWithRemoteStream(serverUrl, fens, {
             signal: controller.signal,
-            // fixedDepth: true is used by updated Oracle worker; movetimeMs: 400 stays as safe fallback for old worker
-            movetimeMs: GAME_ANALYSIS_SERVER_MOVETIME_MS,
+            movetimeMs: serverPlyMovetimeMs,
             depth: analysisDepth,
             multiPv: GAME_ANALYSIS_MULTIPV,
-            fixedDepth: true,
+            fixedDepth: false,
             onQueueStatus: (q) => {
               if (q.overloaded) {
                 setQueuePrompt({

@@ -12,6 +12,7 @@ import {
   evalToWhiteCp,
   evalToWhiteWinPct,
   formatCandidateLineMoves,
+  getGamePlyMovetimeBudget,
   isAbortError,
   parseUciInfoLine,
 } from './stockfishEngine';
@@ -372,5 +373,16 @@ test('MultiPV=3 config, strict Win% best threshold, tactical great move, and ope
   assert.equal(report.byPly[7]?.classification, 'great');
   assert.equal(report.byPly[7]?.reason, 'Единственный сильный ход');
 });
+
+test('getGamePlyMovetimeBudget scales down cleanly on very long games (170+ plies)', () => {
+  const normal18 = getGamePlyMovetimeBudget(18, 60, 'server');
+  const marathon18 = getGamePlyMovetimeBudget(18, 177, 'server');
+  const normal16 = getGamePlyMovetimeBudget(16, 60, 'server');
+
+  assert.equal(normal18, 1100);
+  assert.equal(normal16, 650);
+  assert.ok(marathon18 < normal18 && marathon18 >= 550 && marathon18 <= 700);
+});
+
 
 

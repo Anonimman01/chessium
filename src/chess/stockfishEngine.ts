@@ -156,6 +156,27 @@ export const GAME_ANALYSIS_SERVER_MOVETIME_MS = 400;
 export const POSITION_WASM_SAFETY_MS = 20000;
 export const GAME_WASM_SAFETY_MS = 28000;
 
+export function getGamePlyMovetimeBudget(
+  depth: AnalysisDepthOption,
+  totalPlies: number,
+  source: 'server' | 'wasm'
+): number {
+  const baseMs =
+    source === 'server'
+      ? depth >= 18
+        ? 1100
+        : depth >= 16
+          ? 650
+          : 380
+      : depth >= 18
+        ? 1400
+        : depth >= 16
+          ? 850
+          : 500;
+  const scale = totalPlies > 100 ? Math.max(0.55, 100 / totalPlies) : 1;
+  return Math.max(250, Math.round(baseMs * scale));
+}
+
 export function getConfiguredStockfishServerUrl(): string | null {
   const raw =
     typeof import.meta !== 'undefined' && import.meta.env
