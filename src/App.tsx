@@ -38,7 +38,14 @@ export default function App() {
   const {pathname} = useLocation();
   const {authStatus, signOut} = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
-  const [hasUnreadNotifications, setHasUnreadNotifications] = useState(true);
+  const [hasUnreadNotifications, setHasUnreadNotifications] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('chessium.notifications_seen.v1') !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [selectedMode, setSelectedMode] = useState<TimeControlId>('bullet');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
@@ -113,6 +120,24 @@ export default function App() {
     }
   }, [mobileMoreOpen]);
 
+  // Handle push notification click deep links posted by the Service Worker
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event.data as {type?: string; url?: string} | null;
+      if (data?.type === 'CHESSIUM_NOTIFICATION_CLICK' && typeof data.url === 'string') {
+        const target = data.url.trim();
+        if (target.startsWith('/') && !target.startsWith('//')) {
+          navigate(target);
+        }
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    };
+  }, [navigate]);
+
   const sidebarCompact = !isDesktopWidth && !tabletSidebarExpanded;
 
   return (
@@ -158,7 +183,14 @@ export default function App() {
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             hasUnreadNotifications={hasUnreadNotifications}
-            onMarkNotificationsRead={() => setHasUnreadNotifications(false)}
+            onMarkNotificationsRead={() => {
+              setHasUnreadNotifications(false);
+              try {
+                window.localStorage.setItem('chessium.notifications_seen.v1', '1');
+              } catch {
+                // ignore storage errors
+              }
+            }}
             onProfileClick={() => navigate('/profile')}
             onNavigate={(path) => navigate(path)}
           />

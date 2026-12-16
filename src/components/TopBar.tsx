@@ -2,21 +2,22 @@ import React, {useEffect, useRef, useState} from 'react';
 import {
   BarChart3,
   Bell,
+  BellRing,
   CheckCheck,
   ChevronDown,
   ChevronRight,
   LogIn,
   LogOut,
-  Puzzle,
+  Megaphone,
   Search,
+  Send,
   Settings,
-  Trophy,
   User,
   X,
 } from 'lucide-react';
 import {Link, useLocation} from 'react-router-dom';
 import {useAuth} from '../contexts/AuthContext';
-import {usePlayerProfile} from '../hooks';
+import {usePlayerProfile, usePushNotifications} from '../hooks';
 import {ChessiumLogoIcon} from './Icons';
 import {resolveTopBarRouteMeta} from './layout';
 import {PWAInstallButton} from './pwa';
@@ -46,6 +47,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const profile = usePlayerProfile();
   const {authStatus, user, signOut} = useAuth();
+  const push = usePushNotifications();
   const isAuthenticated = authStatus === 'authenticated';
 
   const menuContainerRef = useRef<HTMLDivElement>(null);
@@ -373,41 +375,86 @@ export const TopBar: React.FC<TopBarProps> = ({
                 )}
               </div>
 
-              <div className="rounded-subcard bg-elevated border border-border-subtle p-3 space-y-1.5">
+              <div className="rounded-subcard bg-elevated border border-border-subtle p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12.5px] font-semibold text-text-primary">
-                    {isAuthenticated ? 'Синхронизация аккаунта' : 'Гостевой режим'}
+                  <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-text-primary">
+                    <BellRing className="w-3.5 h-3.5 text-accent-text shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                    <span>Push-уведомления</span>
                   </span>
-                  {hasUnreadNotifications && (
-                    <span
-                      aria-hidden="true"
-                      className="w-2 h-2 rounded-full bg-accent shrink-0"
-                    />
-                  )}
+                  <span className="text-[11px] text-text-muted">
+                    {push.status === 'enabled'
+                      ? 'Включены'
+                      : push.status === 'denied'
+                        ? 'Заблокированы'
+                        : push.status === 'ios-install-required'
+                          ? 'Нужен PWA'
+                          : 'Выключены'}
+                  </span>
                 </div>
                 <p className="text-[12px] text-text-muted leading-relaxed">
-                  {isAuthenticated
-                    ? 'Профиль, настройки, задачи и сохранённые анализы синхронизируются с вашим аккаунтом. Онлайн-уведомления появятся после подключения матчмейкинга.'
-                    : 'Войдите в аккаунт, чтобы сохранять задачи, профиль, настройки и сохранённые анализы на своих устройствах.'}
+                  {push.status === 'enabled'
+                    ? 'Вы будете получать push-уведомления о новостях DevTeam, партиях и событиях.'
+                    : push.status === 'denied'
+                      ? 'Доступ к уведомлениям запрещён. Разрешите показ в настройках браузера.'
+                      : push.status === 'ios-install-required'
+                        ? 'Добавьте Chessium на экран «Домой» в Safari, чтобы включить push-уведомления на iOS.'
+                        : 'Включите push-уведомления, чтобы получать важные события и обновления на устройство.'}
                 </p>
+
+                {push.status === 'disabled' && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    fullWidth
+                    loading={push.busy}
+                    onClick={() => {
+                      void push.enable().then((ok) => {
+                        if (ok) onMarkNotificationsRead();
+                      });
+                    }}
+                    leftIcon={<BellRing className="w-3.5 h-3.5" strokeWidth={2} />}
+                  >
+                    Включить пуш-уведомления
+                  </Button>
+                )}
+
+                {push.status === 'enabled' && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    fullWidth
+                    loading={push.busy}
+                    onClick={() => void push.sendTest()}
+                    leftIcon={<Send className="w-3.5 h-3.5 text-accent-text" strokeWidth={1.85} />}
+                  >
+                    Проверить уведомление
+                  </Button>
+                )}
+
+                {push.feedback && (
+                  <p className="text-[11.5px] text-success-text leading-snug">{push.feedback}</p>
+                )}
+                {push.error && (
+                  <p className="text-[11.5px] text-[#f08b8b] leading-snug">{push.error}</p>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-2 pt-0.5">
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => handleNavigate('/puzzles')}
-                  leftIcon={<Puzzle className="w-3.5 h-3.5 text-accent-text" strokeWidth={1.75} />}
+                  onClick={() => handleNavigate('/messages')}
+                  leftIcon={<Megaphone className="w-3.5 h-3.5 text-accent-text" strokeWidth={1.75} />}
                 >
-                  Задачи
+                  Канал DevTeam
                 </Button>
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => handleNavigate('/tournaments')}
-                  leftIcon={<Trophy className="w-3.5 h-3.5 text-gold" strokeWidth={1.75} />}
+                  onClick={() => handleNavigate('/settings')}
+                  leftIcon={<Settings className="w-3.5 h-3.5 text-text-secondary" strokeWidth={1.75} />}
                 >
-                  Турниры
+                  Настройки
                 </Button>
               </div>
             </div>

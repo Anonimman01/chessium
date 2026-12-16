@@ -111,7 +111,7 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <Link
-                        to={row.isCurrentUser ? '/profile' : `/player/${encodeURIComponent(row.playerId)}`}
+                        to={row.isCurrentUser ? '/profile' : `/player/${encodeURIComponent(row.username || row.playerId)}`}
                         state={row.isCurrentUser ? undefined : {leaderboardRow: row, pool}}
                         className="text-[13px] font-medium text-text-primary hover:text-accent-text transition-colors truncate"
                       >
@@ -189,7 +189,7 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
                           size="sm"
                         />
                         <Link
-                          to={row.isCurrentUser ? '/profile' : `/player/${encodeURIComponent(row.playerId)}`}
+                          to={row.isCurrentUser ? '/profile' : `/player/${encodeURIComponent(row.username || row.playerId)}`}
                           state={row.isCurrentUser ? undefined : {leaderboardRow: row, pool}}
                           className="font-medium text-text-primary hover:text-accent-text transition-colors truncate"
                         >

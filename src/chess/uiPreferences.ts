@@ -34,6 +34,7 @@ export interface ChessiumUiPreferences {
   notifyGames: boolean;
   notifyPuzzles: boolean;
   notifyTournaments: boolean;
+  notifyUpdates: boolean;
 }
 
 export const UI_PREFERENCES_KEY = 'chessium.ui_preferences.v1';
@@ -47,6 +48,7 @@ export const DEFAULT_UI_PREFERENCES: ChessiumUiPreferences = {
   notifyGames: true,
   notifyPuzzles: true,
   notifyTournaments: false,
+  notifyUpdates: true,
 };
 
 export function loadUiPreferences(): ChessiumUiPreferences {
@@ -90,6 +92,10 @@ export function loadUiPreferences(): ChessiumUiPreferences {
         typeof parsed.notifyTournaments === 'boolean'
           ? parsed.notifyTournaments
           : DEFAULT_UI_PREFERENCES.notifyTournaments,
+      notifyUpdates:
+        typeof parsed.notifyUpdates === 'boolean'
+          ? parsed.notifyUpdates
+          : DEFAULT_UI_PREFERENCES.notifyUpdates,
     };
   } catch {
     return DEFAULT_UI_PREFERENCES;

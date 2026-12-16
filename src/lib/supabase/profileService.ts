@@ -52,6 +52,22 @@ export async function fetchCloudProfile(
   }
 }
 
+const PUBLIC_PROFILE_TIMEOUT_MS = 5500;
+
+async function withProfileTimeout<T>(promise: PromiseLike<T>, ms = PUBLIC_PROFILE_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('Превышено время ожидания загрузки профиля.'));
+    }, ms);
+  });
+  try {
+    return await Promise.race([Promise.resolve(promise), timeoutPromise]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export async function fetchPublicPlayerProfile(
   client: SupabaseClient<Database>,
   identifier: string
@@ -68,40 +84,39 @@ export async function fetchPublicPlayerProfile(
     let profileRow: ProfileRow | null = null;
 
     if (isValidUuid(clean)) {
-      const {data, error} = await client
-        .from('profiles')
-        .select('*')
-        .eq('id', clean)
-        .maybeSingle();
+      const {data, error} = await withProfileTimeout(
+        client
+          .from('profiles')
+          .select('*')
+          .eq('id', clean)
+          .maybeSingle()
+      );
       if (error) {
         return {ok: false, error: translateAuthError(error)};
       }
       profileRow = data ?? null;
     } else {
-      const {data: byUsername, error: userErr} = await client
-        .from('profiles')
-        .select('*')
-        .ilike('username', clean)
-        .limit(1)
-        .maybeSingle();
+      const [byUsernameRes, byDisplayNameRes] = await withProfileTimeout(
+        Promise.all([
+          client
+            .from('profiles')
+            .select('*')
+            .ilike('username', clean)
+            .limit(1)
+            .maybeSingle(),
+          client
+            .from('profiles')
+            .select('*')
+            .ilike('display_name', clean)
+            .limit(1)
+            .maybeSingle(),
+        ])
+      );
 
-      if (userErr) {
-        return {ok: false, error: translateAuthError(userErr)};
+      if (byUsernameRes.error && byDisplayNameRes.error) {
+        return {ok: false, error: translateAuthError(byUsernameRes.error)};
       }
-      if (byUsername) {
-        profileRow = byUsername;
-      } else {
-        const {data: byDisplayName, error: nameErr} = await client
-          .from('profiles')
-          .select('*')
-          .ilike('display_name', clean)
-          .limit(1)
-          .maybeSingle();
-        if (nameErr) {
-          return {ok: false, error: translateAuthError(nameErr)};
-        }
-        profileRow = byDisplayName ?? null;
-      }
+      profileRow = byUsernameRes.data ?? byDisplayNameRes.data ?? null;
     }
 
     if (!profileRow) {
@@ -110,40 +125,42 @@ export async function fetchPublicPlayerProfile(
 
     const ratingStore = createEmptyRatingStore();
 
-    const {data: ratingRows} = await client
-      .from('player_ratings')
-      .select('*')
-      .eq('user_id', profileRow.id);
+    const [ratingsRes, historyRes, recentRes] = await withProfileTimeout(
+      Promise.all([
+        client
+          .from('player_ratings')
+          .select('*')
+          .eq('user_id', profileRow.id),
+        client
+          .from('rating_history')
+          .select('*')
+          .eq('user_id', profileRow.id)
+          .order('played_at', {ascending: false})
+          .limit(20),
+        client
+          .from('recent_played_games')
+          .select('*')
+          .eq('user_id', profileRow.id)
+          .order('played_at', {ascending: false})
+          .limit(15),
+      ])
+    );
 
-    if (Array.isArray(ratingRows)) {
-      for (const row of ratingRows) {
+    if (Array.isArray(ratingsRes.data)) {
+      for (const row of ratingsRes.data) {
         ratingStore.profiles[row.pool] = mapPlayerRatingRowToProfile(row);
       }
     }
 
-    const {data: historyRows} = await client
-      .from('rating_history')
-      .select('*')
-      .eq('user_id', profileRow.id)
-      .order('played_at', {ascending: false})
-      .limit(20);
-
-    if (Array.isArray(historyRows)) {
-      ratingStore.history = historyRows.map(mapRatingHistoryRowToEntry);
+    if (Array.isArray(historyRes.data)) {
+      ratingStore.history = historyRes.data.map(mapRatingHistoryRowToEntry);
       ratingStore.processedGameIds = ratingStore.history.map((h) => h.gameId);
     }
 
     let recentGames: RecentPlayedGameRecord[] = [];
-    const {data: recentRows} = await client
-      .from('recent_played_games')
-      .select('*')
-      .eq('user_id', profileRow.id)
-      .order('played_at', {ascending: false})
-      .limit(15);
-
-    if (Array.isArray(recentRows)) {
+    if (Array.isArray(recentRes.data)) {
       recentGames = pruneExpiredRecentGames(
-        recentRows.map(mapRecentPlayedGameRowToRecord)
+        recentRes.data.map(mapRecentPlayedGameRowToRecord)
       );
     }
 

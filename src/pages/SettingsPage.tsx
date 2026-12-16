@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
 import {
   Bell,
+  BellRing,
   Contrast,
   Grid2x2,
   LogIn,
@@ -9,6 +10,7 @@ import {
   Moon,
   MoonStar,
   Pencil,
+  Send,
   Settings,
   Smartphone,
   UserPlus,
@@ -27,7 +29,12 @@ import {PageHeader} from '../components/layout';
 import {PWAInstallButton} from '../components/pwa';
 import {Avatar, Badge, Button, Card, Select} from '../components/ui';
 import {useAuth} from '../contexts/AuthContext';
-import {useChessiumSettings, usePlayerProfile, useUiPreferences} from '../hooks';
+import {
+  useChessiumSettings,
+  usePlayerProfile,
+  usePushNotifications,
+  useUiPreferences,
+} from '../hooks';
 
 interface ToggleSwitchRowProps {
   id: string;
@@ -94,6 +101,7 @@ export const SettingsPage: React.FC = () => {
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const {uiPrefs, updateUiPref} = useUiPreferences();
+  const push = usePushNotifications();
 
   const {boardTheme, soundEnabled, confirmMove, showLegalMoves} = settings;
   const isAuthenticated = authStatus === 'authenticated';
@@ -527,15 +535,116 @@ export const SettingsPage: React.FC = () => {
           as="section"
           padding="lg"
           aria-label="Уведомления"
-          className="flex flex-col justify-between gap-3"
+          className="flex flex-col justify-between gap-3.5"
         >
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 mb-1">
-              <Bell className="w-4 h-4 text-text-secondary" strokeWidth={1.75} aria-hidden="true" />
-              <h2 className="text-[16px] font-semibold text-text-primary">Уведомления</h2>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Bell className="w-4 h-4 text-text-secondary" strokeWidth={1.75} aria-hidden="true" />
+                <h2 className="text-[16px] font-semibold text-text-primary">Уведомления</h2>
+              </div>
+              <span className="text-[12px] text-text-muted whitespace-nowrap">
+                {push.status === 'enabled'
+                  ? 'Push активны'
+                  : push.status === 'denied'
+                    ? 'Заблокированы'
+                    : push.status === 'ios-install-required'
+                      ? 'Нужен PWA на iOS'
+                      : push.status === 'unsupported'
+                        ? 'Не поддерживаются'
+                        : push.status === 'loading'
+                          ? 'Проверка…'
+                          : 'Не подключены'}
+              </span>
+            </div>
+
+            {/* Browser / Device Push Control */}
+            <div className="rounded-subcard bg-sidebar border border-border-subtle p-3.5 space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <span className="w-8 h-8 rounded-control bg-accent-surface border border-border-accent flex items-center justify-center text-accent-text shrink-0">
+                  <BellRing className="w-4 h-4" strokeWidth={1.85} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[13.5px] font-semibold text-text-primary">
+                    Push-уведомления на устройстве
+                  </div>
+                  <p className="text-[12px] text-text-muted leading-relaxed mt-0.5">
+                    {push.status === 'enabled'
+                      ? 'Вы получаете уведомления о новостях DevTeam, ходе соперников и событиях даже при свёрнутом приложении.'
+                      : push.status === 'denied'
+                        ? 'Разрешение заблокировано. Включите показ уведомлений для этого сайта в настройках браузера.'
+                        : push.status === 'ios-install-required'
+                          ? 'На iPhone и iPad добавьте Chessium на экран «Домой» через меню «Поделиться», чтобы получать push-уведомления.'
+                          : push.status === 'unsupported'
+                            ? 'Этот браузер не поддерживает Web Push-уведомления.'
+                            : 'Подключите push-уведомления, чтобы не пропускать обновления DevTeam и приглашения в партии.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {push.status === 'enabled' ? (
+                  <>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      loading={push.busy}
+                      onClick={() => void push.sendTest()}
+                      leftIcon={<Send className="w-3.5 h-3.5 text-accent-text" strokeWidth={1.85} />}
+                      className="min-h-[40px]"
+                    >
+                      Проверить пуш
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={push.busy}
+                      onClick={() => void push.disable()}
+                      className="min-h-[40px]"
+                    >
+                      Отключить
+                    </Button>
+                  </>
+                ) : push.status === 'disabled' ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    loading={push.busy}
+                    onClick={() => void push.enable()}
+                    leftIcon={<BellRing className="w-3.5 h-3.5" strokeWidth={2} />}
+                    className="min-h-[40px]"
+                  >
+                    Включить пуш-уведомления
+                  </Button>
+                ) : null}
+              </div>
+
+              {push.feedback && (
+                <p
+                  role="status"
+                  className="text-[12px] text-success-text leading-snug"
+                >
+                  {push.feedback}
+                </p>
+              )}
+
+              {push.error && (
+                <p
+                  role="alert"
+                  className="text-[12px] text-[#f08b8b] leading-snug"
+                >
+                  {push.error}
+                </p>
+              )}
             </div>
 
             <div className="divide-y divide-border-divider">
+              <ToggleSwitchRow
+                id="toggle-notify-updates"
+                label="Новости и обновления DevTeam"
+                checked={uiPrefs.notifyUpdates}
+                onToggle={() => updateUiPref('notifyUpdates', !uiPrefs.notifyUpdates)}
+              />
               <ToggleSwitchRow
                 id="toggle-notify-games"
                 label="Уведомления о партиях"

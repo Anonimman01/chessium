@@ -44,7 +44,7 @@ import {Button, Card, EmptyState, Input} from '../components/ui';
 import {useAuth} from '../contexts/AuthContext';
 import {supabase} from '../lib/supabase/client';
 import {fetchPublicPlayerProfile} from '../lib/supabase/profileService';
-import {loadCloudRatingCache} from '../lib/supabase/ratingService';
+import {isValidUuid, loadCloudRatingCache} from '../lib/supabase/ratingService';
 import {loadCloudRecentGamesCache} from '../lib/supabase/recentGamesService';
 import {ONLINE_PLAYERS} from '../utils/dashboardLogic';
 import {
@@ -155,15 +155,19 @@ function buildFallbackPlayerData(
 
   const store = createEmptyRatingStore();
   if (lbRow && state?.pool) {
-    const draws = Math.max(0, lbRow.gamesPlayed - lbRow.wins);
+    const draws = typeof lbRow.draws === 'number' ? lbRow.draws : 0;
+    const losses =
+      typeof lbRow.losses === 'number'
+        ? lbRow.losses
+        : Math.max(0, lbRow.gamesPlayed - lbRow.wins - draws);
     store.profiles[state.pool] = {
       pool: state.pool,
       currentRating: lbRow.rating,
       initialRating: DEFAULT_RATING_CONFIG.initialRating,
       peakRating: lbRow.rating,
       wins: lbRow.wins,
-      losses: draws,
-      draws: 0,
+      losses,
+      draws,
       gamesPlayed: lbRow.gamesPlayed,
       currentWinStreak: 0,
       bestWinStreak: lbRow.wins > 0 ? 1 : 0,
@@ -241,17 +245,33 @@ export const PlayerProfilePage: React.FC = () => {
 
   const locationState = (location.state as PublicPlayerLocationState | null) ?? null;
 
+  const isUuidIdentifier = isValidUuid(decodedIdentifier);
+
   const isOwnAccount = useMemo(() => {
     if (!decodedIdentifier) return false;
     const lower = decodedIdentifier.replace(/^@/, '').toLowerCase();
     if (user?.id && user.id.toLowerCase() === lower) return true;
+    if (
+      locationState?.leaderboardRow?.playerId &&
+      user?.id &&
+      locationState.leaderboardRow.playerId.toLowerCase() === user.id.toLowerCase()
+    ) {
+      return true;
+    }
     if (ownProfileRow?.username && ownProfileRow.username.toLowerCase() === lower) {
       return true;
     }
     return false;
-  }, [decodedIdentifier, user?.id, ownProfileRow?.username]);
+  }, [decodedIdentifier, locationState?.leaderboardRow?.playerId, user?.id, ownProfileRow?.username]);
 
-  const [lookupInput, setLookupInput] = useState(decodedIdentifier);
+  const initialLookupValue = !isUuidIdentifier
+    ? decodedIdentifier
+    : (locationState?.leaderboardRow?.username ??
+        locationState?.opponentName ??
+        locationState?.username ??
+        '');
+
+  const [lookupInput, setLookupInput] = useState(initialLookupValue);
   const [loading, setLoading] = useState(Boolean(decodedIdentifier));
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [playerData, setPlayerData] = useState<{
@@ -271,8 +291,21 @@ export const PlayerProfilePage: React.FC = () => {
   );
 
   useEffect(() => {
-    setLookupInput(decodedIdentifier);
-  }, [decodedIdentifier]);
+    setLookupInput(
+      !isUuidIdentifier
+        ? decodedIdentifier
+        : (locationState?.leaderboardRow?.username ??
+            locationState?.opponentName ??
+            locationState?.username ??
+            '')
+    );
+  }, [
+    decodedIdentifier,
+    isUuidIdentifier,
+    locationState?.leaderboardRow?.username,
+    locationState?.opponentName,
+    locationState?.username,
+  ]);
 
   useEffect(() => {
     if (!decodedIdentifier || isOwnAccount) {
@@ -283,20 +316,40 @@ export const PlayerProfilePage: React.FC = () => {
     }
 
     let cancelled = false;
-    setLoading(true);
     setFetchError(null);
 
+    const currentFriends = loadFriendsList();
+    const fallback = buildFallbackPlayerData(
+      decodedIdentifier,
+      locationState,
+      user?.id ?? null,
+      authStatus,
+      currentFriends
+    );
+
+    if (fallback) {
+      // Render available player card immediately instead of blocking on network round-trips
+      setPlayerData(fallback);
+      setLoading(false);
+    } else {
+      setPlayerData(null);
+      setLoading(true);
+    }
+
     const resolvePlayer = async () => {
-      const currentFriends = loadFriendsList();
       if (isConfigured && supabase) {
-        const res = await fetchPublicPlayerProfile(supabase, decodedIdentifier);
+        const lookupTarget =
+          locationState?.leaderboardRow?.playerId ||
+          locationState?.opponentId ||
+          decodedIdentifier;
+        const res = await fetchPublicPlayerProfile(supabase, lookupTarget);
         if (cancelled) return;
         if (res.ok && res.data) {
           setPlayerData({
             playerId: res.data.playerId,
             profile: res.data.profile,
             lastSeenAt: res.data.lastSeenAt,
-            isOnline: false,
+            isOnline: fallback?.isOnline ?? false,
             badgeLabel: 'Аккаунт Chessium',
             ratingStore: res.data.ratingStore,
             recentGames: res.data.recentGames,
@@ -304,20 +357,12 @@ export const PlayerProfilePage: React.FC = () => {
           setLoading(false);
           return;
         }
-        if (!res.ok) {
+        if (!res.ok && !fallback) {
           setFetchError(res.error);
         }
       }
 
-      const fallback = buildFallbackPlayerData(
-        decodedIdentifier,
-        locationState,
-        user?.id ?? null,
-        authStatus,
-        currentFriends
-      );
       if (!cancelled) {
-        setPlayerData(fallback);
         setLoading(false);
       }
     };
@@ -435,21 +480,35 @@ export const PlayerProfilePage: React.FC = () => {
     return <Navigate to="/profile" replace />;
   }
 
+  const knownDisplayName =
+    playerData?.profile.displayName ||
+    locationState?.leaderboardRow?.username ||
+    locationState?.opponentName ||
+    locationState?.username ||
+    locationState?.friendContact?.name ||
+    (!isUuidIdentifier ? decodedIdentifier : '');
+
+  const safeNotFoundLabel = knownDisplayName || 'Указанный игрок';
+
   return (
     <div className="space-y-3.5 sm:space-y-5">
       <PageHeader
         title={
-          playerData
-            ? playerData.profile.displayName
+          knownDisplayName
+            ? knownDisplayName
             : decodedIdentifier
-              ? `Профиль · ${decodedIdentifier}`
+              ? 'Профиль игрока'
               : 'Поиск игрока'
         }
         description="Просмотр рейтинга, статистики и достижений других игроков Chessium."
         breadcrumbs={[
           {label: 'Главная', to: '/'},
           {label: 'Рейтинг', to: '/rating'},
-          {label: playerData ? `@${playerData.profile.username}` : 'Игрок'},
+          {
+            label: playerData
+              ? `@${playerData.profile.username}`
+              : knownDisplayName || 'Игрок',
+          },
         ]}
         action={
           <Button
@@ -467,7 +526,7 @@ export const PlayerProfilePage: React.FC = () => {
       <Card as="section" padding="md" aria-label="Поиск профиля игрока">
         <form
           onSubmit={handleSearchSubmit}
-          className="flex flex-col sm:flex-row sm:items-end gap-2.5"
+          className="flex flex-col sm:flex-row sm:items-end gap-2"
         >
           <Input
             label="Найти игрока по никнейму"
@@ -526,7 +585,11 @@ export const PlayerProfilePage: React.FC = () => {
         <Card padding="lg">
           <EmptyState
             icon={<UserRoundSearch className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
-            title={`Игрок «${decodedIdentifier}» не найден`}
+            title={
+              isUuidIdentifier && !knownDisplayName
+                ? 'Профиль игрока не найден'
+                : `Игрок «${safeNotFoundLabel}» не найден`
+            }
             description={
               fetchError
                 ? fetchError

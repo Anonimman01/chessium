@@ -26,6 +26,8 @@ export type {
 export {usePWAInstall} from './usePWAInstall';
 export {useOnlineStatus} from './useOnlineStatus';
 export {useUiPreferences} from './useUiPreferences';
+export {usePushNotifications} from './usePushNotifications';
+export type {UsePushNotificationsResult} from './usePushNotifications';
 export {useBotChessGame} from './useBotChessGame';
 export type {BotMatchPhase, StartBotMatchOptions} from './useBotChessGame';
 
