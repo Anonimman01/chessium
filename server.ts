@@ -64,6 +64,25 @@ async function startServer(): Promise<void> {
     res.json(getGeminiPoolStatus());
   });
 
+  app.get('/api/admin/online-users', async (req, res) => {
+    const authCheck = await verifySupabaseAdminFromToken(req.headers.authorization);
+    if (!authCheck.ok) {
+      const errorMessage =
+        authCheck.statusCode === 403
+          ? 'Доступ к списку онлайн-игроков разрешён только администраторам.'
+          : authCheck.error;
+      res.status(authCheck.statusCode).json({error: errorMessage});
+      return;
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      onlineUsers: manager.getConnectedUsersSnapshot(),
+      stats: manager.getStats(),
+      serverNow: Date.now(),
+    });
+  });
+
   app.post('/api/crm/ai/generate-puzzles', async (req, res) => {
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
     if (prompt.length < 3) {

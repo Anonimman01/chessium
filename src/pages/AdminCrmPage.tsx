@@ -59,7 +59,11 @@ import {
   upsertLocalCustomPuzzle,
   validateFenString,
 } from '../chess';
-import {CrmPuzzleAiPanel, LearnCoursesCrmTab} from '../components/admin';
+import {
+  CrmPuzzleAiPanel,
+  LearnCoursesCrmTab,
+  UsersPresenceCrmTab,
+} from '../components/admin';
 import {ChessBoard, ChessMovePayload} from '../components/chess';
 import {PageHeader} from '../components/layout';
 import {CreateTournamentDialog} from '../components/tournaments';
@@ -74,14 +78,17 @@ import {
   deleteSharedTournament,
   fetchAdminCustomPuzzles,
   fetchAdminLearnCourses,
+  fetchAdminLiveWsUsers,
+  fetchAdminUsersPresence,
   fetchSharedTournaments,
   saveCustomPuzzleToCloud,
   saveLearnCourseToCloud,
   updateSharedTournament,
 } from '../lib/supabase/adminService';
 import {supabase} from '../lib/supabase/client';
+import type {AdminUserPresenceRecord, LiveWsUserPresence} from '../utils/presenceHelpers';
 
-type CrmTab = 'puzzles' | 'courses' | 'tournaments';
+type CrmTab = 'puzzles' | 'courses' | 'tournaments' | 'users';
 type BuilderStage = 'browse' | 'record';
 
 const SAMPLE_PGN = `[Event "Клубный блиц-турнир"]
@@ -96,7 +103,7 @@ const TOPIC_CATEGORIES = PUZZLE_CATEGORIES.filter(
 
 export const AdminCrmPage: React.FC = () => {
   const navigate = useNavigate();
-  const {user, authStatus} = useAuth();
+  const {user, session, authStatus} = useAuth();
   const {isAdmin, isSupabaseConfigured, isLoading} = useAdminAccess();
   const {settings} = useChessiumSettings();
 
@@ -166,6 +173,16 @@ export const AdminCrmPage: React.FC = () => {
   const [isSyncingCourses, setIsSyncingCourses] = useState(false);
   const [coursesCloudMissingTable, setCoursesCloudMissingTable] = useState(false);
   const [coursesCloudError, setCoursesCloudError] = useState<string | null>(null);
+
+  // Users presence CRM state
+  const [presenceUsers, setPresenceUsers] = useState<AdminUserPresenceRecord[]>([]);
+  const [liveWsUsers, setLiveWsUsers] = useState<LiveWsUserPresence[]>([]);
+  const [totalUsersCount, setTotalUsersCount] = useState(0);
+  const [loadingPresence, setLoadingPresence] = useState(false);
+  const [missingPresenceRpc, setMissingPresenceRpc] = useState(false);
+  const [presenceError, setPresenceError] = useState<string | null>(null);
+  const [liveWsError, setLiveWsError] = useState<string | null>(null);
+  const [presenceRefreshedAt, setPresenceRefreshedAt] = useState<number | null>(null);
 
   const localScopeKey = useMemo(() => {
     if (authStatus === 'authenticated' && user) return `user:${user.id}`;
@@ -245,6 +262,53 @@ export const AdminCrmPage: React.FC = () => {
     [isSupabaseConfigured, user]
   );
 
+  const loadPresenceData = useCallback(async () => {
+    if (!isAdmin) return;
+
+    setLoadingPresence(true);
+    try {
+      const dbPromise =
+        isSupabaseConfigured && supabase
+          ? fetchAdminUsersPresence(supabase, 250, 0)
+          : Promise.resolve(null);
+
+      const wsPromise =
+        isSupabaseConfigured && session?.access_token
+          ? fetchAdminLiveWsUsers(session.access_token)
+          : Promise.resolve(null);
+
+      const [dbRes, wsRes] = await Promise.all([dbPromise, wsPromise]);
+
+      if (dbRes) {
+        if (dbRes.ok) {
+          setPresenceUsers(dbRes.data);
+          setTotalUsersCount(dbRes.totalCount);
+          setMissingPresenceRpc(false);
+          setPresenceError(null);
+        } else {
+          setMissingPresenceRpc(Boolean(dbRes.missingRpc));
+          setPresenceError(dbRes.error);
+        }
+      }
+
+      if (wsRes) {
+        if (wsRes.ok) {
+          setLiveWsUsers(wsRes.onlineUsers);
+          setLiveWsError(null);
+          setPresenceRefreshedAt(wsRes.serverNow);
+        } else {
+          setLiveWsError(wsRes.error);
+          setPresenceRefreshedAt(Date.now());
+        }
+      } else {
+        setLiveWsError(null);
+        setPresenceRefreshedAt(Date.now());
+      }
+    } finally {
+      setLoadingPresence(false);
+    }
+  }, [isAdmin, isSupabaseConfigured, session?.access_token]);
+
   // Load custom puzzles, courses & tournaments
   const loadAllData = useCallback(async () => {
     if (!isAdmin) return;
@@ -281,6 +345,18 @@ export const AdminCrmPage: React.FC = () => {
   useEffect(() => {
     void loadAllData();
   }, [loadAllData]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    void loadPresenceData();
+    if (activeTab !== 'users') return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadPresenceData();
+      }
+    }, 20_000);
+    return () => window.clearInterval(timer);
+  }, [activeTab, isAdmin, loadPresenceData]);
 
   const handlePersistLearnCourseToCloud = useCallback(
     async (course: LearnCourseRecord): Promise<boolean> => {
@@ -995,6 +1071,11 @@ export const AdminCrmPage: React.FC = () => {
             {id: 'puzzles', label: 'Задачи из PGN', count: customPuzzles.length},
             {id: 'courses', label: 'Курсы обучения', count: learnCourses.length},
             {id: 'tournaments', label: 'Турниры', count: tournaments.length},
+            {
+              id: 'users',
+              label: 'Игроки и онлайн',
+              count: Math.max(totalUsersCount, presenceUsers.length, liveWsUsers.length),
+            },
           ]}
         />
         {activeTab === 'tournaments' && (
@@ -1607,6 +1688,20 @@ export const AdminCrmPage: React.FC = () => {
           onImportCourses={handleImportLearnCourses}
           onNotice={setNotice}
           onError={setErrorBanner}
+        />
+      ) : activeTab === 'users' ? (
+        <UsersPresenceCrmTab
+          users={presenceUsers}
+          liveWsUsers={liveWsUsers}
+          totalUsersCount={totalUsersCount}
+          isCloudEnabled={isSupabaseConfigured && Boolean(supabase && user)}
+          isLoading={loadingPresence}
+          missingPresenceRpc={missingPresenceRpc}
+          presenceError={presenceError}
+          liveWsError={liveWsError}
+          lastRefreshedAt={presenceRefreshedAt}
+          currentAdminUserId={user?.id ?? null}
+          onRefresh={loadPresenceData}
         />
       ) : (
         /* Tab 3: Tournaments Admin Table */

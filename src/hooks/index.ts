@@ -33,4 +33,6 @@ export {usePushNotifications} from './usePushNotifications';
 export type {UsePushNotificationsResult} from './usePushNotifications';
 export {useBotChessGame} from './useBotChessGame';
 export type {BotMatchPhase, StartBotMatchOptions} from './useBotChessGame';
+export {usePresenceHeartbeat} from './usePresenceHeartbeat';
+
 

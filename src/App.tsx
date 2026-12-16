@@ -27,6 +27,7 @@ import {
   ResetPasswordPage,
 } from './pages/auth';
 import {useAuth} from './contexts/AuthContext';
+import {usePresenceHeartbeat} from './hooks';
 import {
   ONLINE_PLAYERS,
   TimeControlId,
@@ -37,6 +38,7 @@ export default function App() {
   const navigate = useNavigate();
   const {pathname} = useLocation();
   const {authStatus, signOut} = useAuth();
+  usePresenceHeartbeat();
   const [searchQuery, setSearchQuery] = useState('');
   const [hasUnreadNotifications, setHasUnreadNotifications] = useState(() => {
     if (typeof window === 'undefined') return false;

@@ -16,6 +16,7 @@ import {
   mapRatingHistoryRowToEntry,
 } from './ratingService';
 import {mapRecentPlayedGameRowToRecord} from './recentGamesService';
+import {executeWithJwtRetry} from './sessionGuard';
 
 export interface ProfileServiceUpdateResult {
   ok: boolean;
@@ -229,3 +230,58 @@ export async function updateCloudProfile(
     return {ok: false, error: translateAuthError(err)};
   }
 }
+
+function isMissingTouchPresenceRpcError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as {code?: string; message?: string};
+  const code = (err.code ?? '').toUpperCase();
+  const message = (err.message ?? '').toLowerCase();
+  return (
+    code === '42883' ||
+    code === 'PGRST202' ||
+    message.includes('could not find the function') ||
+    (message.includes('touch_user_presence') && message.includes('does not exist'))
+  );
+}
+
+export async function touchCloudUserPresence(
+  client: SupabaseClient<Database>,
+  userId: string
+): Promise<{ok: boolean; lastSeenAt?: string}> {
+  if (!isValidUuid(userId)) {
+    return {ok: false};
+  }
+
+  try {
+    const rpcRes = await executeWithJwtRetry(client, async () =>
+      await client.rpc('touch_user_presence')
+    );
+
+    if (!rpcRes.error) {
+      return {
+        ok: true,
+        lastSeenAt:
+          typeof rpcRes.data === 'string' && rpcRes.data
+            ? rpcRes.data
+            : new Date().toISOString(),
+      };
+    }
+
+    if (!isMissingTouchPresenceRpcError(rpcRes.error)) {
+      return {ok: false};
+    }
+
+    const nowIso = new Date().toISOString();
+    const updateRes = await executeWithJwtRetry(client, async () =>
+      await client
+        .from('profiles')
+        .update({last_seen_at: nowIso})
+        .eq('id', userId)
+    );
+
+    return updateRes.error ? {ok: false} : {ok: true, lastSeenAt: nowIso};
+  } catch {
+    return {ok: false};
+  }
+}
+

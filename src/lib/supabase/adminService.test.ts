@@ -3,7 +3,9 @@ import {describe, it} from 'node:test';
 import type {SupabaseClient} from '@supabase/supabase-js';
 import type {CustomPuzzleRecord, LearnCourseRecord} from '../../chess';
 import {
+  fetchAdminUsersPresence,
   fetchPublishedLearnCourses,
+  isMissingAdminPresenceRpcError,
   isMissingLearnCoursesTableError,
   saveCustomPuzzleToCloud,
   saveLearnCourseToCloud,
@@ -291,4 +293,60 @@ describe('adminService — custom_puzzles sanitization and DB error translation'
     assert.equal(refreshCalls, 1);
     assert.equal(signOutCalls, 1);
   });
+
+  it('fetches admin users presence via RPC and flags missing migration clearly', async () => {
+    const okClient = {
+      async rpc(fnName: string, args: {p_limit: number; p_offset: number}) {
+        assert.equal(fnName, 'get_admin_users_presence');
+        assert.equal(args.p_limit, 100);
+        return {
+          data: [
+            {
+              id: validUserId,
+              username: 'michael',
+              display_name: 'Michael',
+              avatar_url: null,
+              role: 'admin',
+              last_seen_at: '2026-12-16T12:00:00.000Z',
+              created_at: '2026-12-01T10:00:00.000Z',
+              total_count: 1,
+            },
+          ],
+          error: null,
+        };
+      },
+    } as unknown as SupabaseClient<Database>;
+
+    const okRes = await fetchAdminUsersPresence(okClient, 100, 0);
+    assert.equal(okRes.ok, true);
+    if (!okRes.ok) return;
+    assert.equal(okRes.totalCount, 1);
+    assert.equal(okRes.data[0].username, 'michael');
+    assert.equal(okRes.data[0].role, 'admin');
+
+    const missingRpcClient = {
+      async rpc() {
+        return {
+          data: null,
+          error: {
+            code: 'PGRST202',
+            message: 'Could not find the function public.get_admin_users_presence',
+          },
+        };
+      },
+    } as unknown as SupabaseClient<Database>;
+
+    const missingRes = await fetchAdminUsersPresence(missingRpcClient);
+    assert.equal(missingRes.ok, false);
+    if (missingRes.ok) return;
+    assert.equal(missingRes.missingRpc, true);
+    assert.equal(
+      isMissingAdminPresenceRpcError({
+        code: '42883',
+        message: 'function public.get_admin_users_presence does not exist',
+      }),
+      true
+    );
+  });
 });
+

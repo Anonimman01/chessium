@@ -17,6 +17,7 @@ import {
   resignLocalMatch,
   resolveTimeoutState,
 } from '../src/chess';
+import type {LiveWsActivity, LiveWsUserPresence} from '../src/utils/presenceHelpers';
 
 export type PreferredSide = 'w' | 'b' | 'random';
 
@@ -240,6 +241,72 @@ export class ChessGameServerManager {
       activeGames,
       queuedPlayers: this.queue.length,
     };
+  }
+
+  public getConnectedUsersSnapshot(): LiveWsUserPresence[] {
+    const activityPriority: Record<LiveWsActivity, number> = {
+      in_game: 3,
+      waiting_room: 2,
+      searching: 1,
+      online: 0,
+    };
+    const byUserId = new Map<string, LiveWsUserPresence>();
+
+    for (const client of this.clients.values()) {
+      if (client.isGuest || !client.identity.id) continue;
+
+      let activity: LiveWsActivity = 'online';
+      let timeControl: string | undefined;
+      let roomId: string | undefined;
+
+      if (client.roomId) {
+        const room = this.rooms.get(client.roomId);
+        if (room) {
+          if (room.game.status === 'in_progress') {
+            activity = 'in_game';
+            timeControl = room.game.timeControl.displayTime;
+            roomId = room.id;
+          } else if (room.game.status === 'waiting') {
+            activity = 'waiting_room';
+            timeControl = room.game.timeControl.displayTime;
+            roomId = room.id;
+          }
+        }
+      }
+
+      if (activity === 'online') {
+        const queued = this.queue.find((entry) => entry.socketId === client.socketId);
+        if (queued) {
+          activity = 'searching';
+          timeControl = queued.timeControl.displayTime;
+        }
+      }
+
+      const existing = byUserId.get(client.identity.id);
+      if (!existing) {
+        byUserId.set(client.identity.id, {
+          userId: client.identity.id,
+          username: client.identity.username,
+          avatarUrl: client.identity.avatarUrl,
+          activity,
+          timeControl,
+          roomId,
+          connectionsCount: 1,
+        });
+      } else {
+        existing.connectionsCount += 1;
+        if (activityPriority[activity] > activityPriority[existing.activity]) {
+          existing.activity = activity;
+          existing.timeControl = timeControl;
+          existing.roomId = roomId;
+        }
+        if (!existing.avatarUrl && client.identity.avatarUrl) {
+          existing.avatarUrl = client.identity.avatarUrl;
+        }
+      }
+    }
+
+    return Array.from(byUserId.values());
   }
 
   public registerConnection(ws: WebSocket): string {

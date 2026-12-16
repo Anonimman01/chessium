@@ -32,6 +32,11 @@ import type {
   LearnCourseRow,
   TournamentRow,
 } from './database.types';
+import type {
+  AdminUserPresenceRecord,
+  LiveWsActivity,
+  LiveWsUserPresence,
+} from '../../utils/presenceHelpers';
 
 export type AdminServiceResult<T> =
   | {ok: true; data: T}
@@ -963,3 +968,145 @@ export async function deleteLearnCourseFromCloud(
     return {ok: false, error: translateAdminDbError(err)};
   }
 }
+
+export function isMissingAdminPresenceRpcError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as PostgrestErrorLike;
+  const code = (err.code ?? '').toUpperCase();
+  const message = (err.message ?? '').toLowerCase();
+  return (
+    code === '42883' ||
+    code === 'PGRST202' ||
+    message.includes('could not find the function') ||
+    (message.includes('get_admin_users_presence') &&
+      message.includes('does not exist'))
+  );
+}
+
+export async function fetchAdminUsersPresence(
+  client: SupabaseClient<Database>,
+  limit = 250,
+  offset = 0
+): Promise<
+  | {ok: true; data: AdminUserPresenceRecord[]; totalCount: number}
+  | {ok: false; error: string; missingRpc?: boolean}
+> {
+  const safeLimit = Math.max(1, Math.min(500, Math.round(limit)));
+  const safeOffset = Math.max(0, Math.round(offset));
+
+  try {
+    const {data, error} = await executeWithJwtRetry(client, async () =>
+      await client.rpc('get_admin_users_presence', {
+        p_limit: safeLimit,
+        p_offset: safeOffset,
+      })
+    );
+
+    if (error) {
+      const missingRpc = isMissingAdminPresenceRpcError(error);
+      return {
+        ok: false,
+        error: missingRpc
+          ? 'RPC-функция get_admin_users_presence не найдена в Supabase: примените SQL-миграцию supabase/migrations/202612160002_admin_users_presence.sql.'
+          : translateAdminDbError(error),
+        missingRpc,
+      };
+    }
+
+    const rows = Array.isArray(data) ? data : [];
+    const totalCount =
+      rows.length > 0 && typeof rows[0].total_count === 'number'
+        ? rows[0].total_count
+        : rows.length;
+
+    const mapped: AdminUserPresenceRecord[] = rows.map((row) => ({
+      id: row.id,
+      username: row.username,
+      displayName: row.display_name,
+      avatarUrl: row.avatar_url ?? null,
+      role: row.role === 'admin' ? 'admin' : 'user',
+      lastSeenAt: row.last_seen_at ?? null,
+      createdAt: row.created_at,
+    }));
+
+    return {ok: true, data: mapped, totalCount};
+  } catch (err) {
+    return {ok: false, error: translateAdminDbError(err)};
+  }
+}
+
+export async function fetchAdminLiveWsUsers(
+  accessToken: string | null | undefined
+): Promise<
+  | {ok: true; onlineUsers: LiveWsUserPresence[]; serverNow: number}
+  | {ok: false; error: string}
+> {
+  const token = (accessToken ?? '').trim();
+  if (!token) {
+    return {ok: false, error: 'Требуется авторизованная сессия администратора.'};
+  }
+
+  try {
+    const res = await fetch('/api/admin/online-users', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+      },
+      cache: 'no-store',
+    });
+
+    const payload = (await res.json().catch(() => ({}))) as {
+      onlineUsers?: unknown;
+      serverNow?: unknown;
+      error?: unknown;
+    };
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        error:
+          typeof payload.error === 'string' && payload.error.trim()
+            ? payload.error
+            : `Ошибка сервера онлайн-статусов (${res.status}).`,
+      };
+    }
+
+    const rawList = Array.isArray(payload.onlineUsers) ? payload.onlineUsers : [];
+    const onlineUsers: LiveWsUserPresence[] = rawList
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item): LiveWsUserPresence => {
+        const activity: LiveWsActivity =
+          item.activity === 'in_game' ||
+          item.activity === 'waiting_room' ||
+          item.activity === 'searching'
+            ? item.activity
+            : 'online';
+        return {
+          userId: typeof item.userId === 'string' ? item.userId : '',
+          username: typeof item.username === 'string' ? item.username : 'Игрок',
+          avatarUrl: typeof item.avatarUrl === 'string' ? item.avatarUrl : undefined,
+          activity,
+          timeControl: typeof item.timeControl === 'string' ? item.timeControl : undefined,
+          roomId: typeof item.roomId === 'string' ? item.roomId : undefined,
+          connectionsCount:
+            typeof item.connectionsCount === 'number' && Number.isFinite(item.connectionsCount)
+              ? item.connectionsCount
+              : 1,
+        };
+      })
+      .filter((u) => Boolean(u.userId));
+
+    return {
+      ok: true,
+      onlineUsers,
+      serverNow:
+        typeof payload.serverNow === 'number' && Number.isFinite(payload.serverNow)
+          ? payload.serverNow
+          : Date.now(),
+    };
+  } catch {
+    return {ok: false, error: 'Не удалось получить данные о подключениях к серверу.'};
+  }
+}
+

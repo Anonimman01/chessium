@@ -640,6 +640,26 @@ export interface Database {
           total_count: number;
         }>;
       };
+      touch_user_presence: {
+        Args: Record<PropertyKey, never>;
+        Returns: string;
+      };
+      get_admin_users_presence: {
+        Args: {
+          p_limit?: number;
+          p_offset?: number;
+        };
+        Returns: Array<{
+          id: string;
+          username: string;
+          display_name: string;
+          avatar_url: string | null;
+          role: 'user' | 'admin';
+          last_seen_at: string | null;
+          created_at: string;
+          total_count: number;
+        }>;
+      };
     };
     Enums: {
       [_ in never]: never;
