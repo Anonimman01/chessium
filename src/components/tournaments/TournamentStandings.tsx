@@ -1,13 +1,14 @@
 import React from 'react';
-import {GitBranch, ListOrdered, Trophy} from 'lucide-react';
+import {GitBranch, ListOrdered, Play, Trophy} from 'lucide-react';
 import {Link} from 'react-router-dom';
 import {Tournament, TournamentMatch, TournamentMatchResult} from '../../chess';
-import {Badge, Card, EmptyState} from '../ui';
+import {Badge, Button, Card, EmptyState} from '../ui';
 
 export interface TournamentStandingsProps {
   tournament: Tournament;
   currentUserId: string;
   isAdmin?: boolean;
+  onPlayMatch?: (matchId: string) => void;
   onRecordMatchResult?: (
     matchId: string,
     result: Exclude<TournamentMatchResult, 'bye'>
@@ -31,6 +32,7 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
   tournament,
   currentUserId,
   isAdmin = false,
+  onPlayMatch,
   onRecordMatchResult,
 }) => {
   if (tournament.format === 'single_elimination') {
@@ -86,84 +88,114 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
                   </div>
 
                   <div className="flex flex-col justify-around gap-3 flex-1">
-                    {round.matches.map((match) => (
-                      <div
-                        key={match.id}
-                        className="rounded-subcard bg-sidebar border border-border-subtle overflow-hidden"
-                      >
-                        <div className="flex items-center justify-between px-2.5 py-1.5 bg-elevated/60 border-b border-border-subtle text-[11px] text-text-muted">
-                          <span className="font-mono tabular-nums">
-                            Матч {match.matchIndex + 1}
-                          </span>
-                          <Badge variant={match.isBye ? 'info' : 'default'}>
-                            {formatMatchResult(match)}
-                          </Badge>
-                        </div>
-                        <div className="divide-y divide-border-subtle text-[12.5px]">
-                          <div
-                            className={`flex items-center justify-between gap-2 px-2.5 py-2 ${
-                              match.winnerId && match.winnerId === match.whiteId
-                                ? 'text-success-text font-semibold'
-                                : 'text-text-primary'
-                            }`}
-                          >
-                            <span className="truncate">
-                              {getPlayerName(tournament, match.whiteId)}
+                    {round.matches.map((match) => {
+                      const canPlayMatch =
+                        Boolean(onPlayMatch) &&
+                        tournament.status === 'in_progress' &&
+                        !match.isBye &&
+                        Boolean(match.whiteId && match.blackId) &&
+                        match.result === null &&
+                        (match.whiteId === currentUserId ||
+                          match.blackId === currentUserId);
+
+                      return (
+                        <div
+                          key={match.id}
+                          className={`rounded-subcard bg-sidebar border overflow-hidden ${
+                            canPlayMatch
+                              ? 'border-border-accent'
+                              : 'border-border-subtle'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between px-2.5 py-1.5 bg-elevated/60 border-b border-border-subtle text-[11px] text-text-muted">
+                            <span className="font-mono tabular-nums">
+                              Матч {match.matchIndex + 1}
                             </span>
-                            <span className="text-[10.5px] font-mono text-text-muted shrink-0">
-                              Б
-                            </span>
+                            <Badge variant={match.isBye ? 'info' : 'default'}>
+                              {formatMatchResult(match)}
+                            </Badge>
                           </div>
-                          <div
-                            className={`flex items-center justify-between gap-2 px-2.5 py-2 ${
-                              match.winnerId && match.winnerId === match.blackId
-                                ? 'text-success-text font-semibold'
-                                : match.isBye
-                                  ? 'text-text-muted italic'
+                          <div className="divide-y divide-border-subtle text-[12.5px]">
+                            <div
+                              className={`flex items-center justify-between gap-2 px-2.5 py-2 ${
+                                match.winnerId && match.winnerId === match.whiteId
+                                  ? 'text-success-text font-semibold'
                                   : 'text-text-primary'
-                            }`}
-                          >
-                            <span className="truncate">
-                              {match.isBye
-                                ? 'Проход без игры'
-                                : getPlayerName(tournament, match.blackId)}
-                            </span>
-                            {!match.isBye && (
-                              <span className="text-[10.5px] font-mono text-text-muted shrink-0">
-                                Ч
+                              }`}
+                            >
+                              <span className="truncate">
+                                {getPlayerName(tournament, match.whiteId)}
                               </span>
-                            )}
+                              <span className="text-[10.5px] font-mono text-text-muted shrink-0">
+                                Б
+                              </span>
+                            </div>
+                            <div
+                              className={`flex items-center justify-between gap-2 px-2.5 py-2 ${
+                                match.winnerId && match.winnerId === match.blackId
+                                  ? 'text-success-text font-semibold'
+                                  : match.isBye
+                                    ? 'text-text-muted italic'
+                                    : 'text-text-primary'
+                              }`}
+                            >
+                              <span className="truncate">
+                                {match.isBye
+                                  ? 'Проход без игры'
+                                  : getPlayerName(tournament, match.blackId)}
+                              </span>
+                              {!match.isBye && (
+                                <span className="text-[10.5px] font-mono text-text-muted shrink-0">
+                                  Ч
+                                </span>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                        {isAdmin &&
-                          onRecordMatchResult &&
-                          tournament.status === 'in_progress' &&
-                          !match.isBye &&
-                          match.whiteId &&
-                          match.blackId &&
-                          match.result === null && (
-                            <div className="flex items-center justify-between gap-1 px-2 py-1.5 bg-elevated/40 border-t border-border-subtle">
-                              <span className="text-[10.5px] text-text-muted">Результат:</span>
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => onRecordMatchResult(match.id, 'white_win')}
-                                  className="min-h-[30px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
-                                >
-                                  1–0
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => onRecordMatchResult(match.id, 'black_win')}
-                                  className="min-h-[30px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
-                                >
-                                  0–1
-                                </button>
-                              </div>
+                          {canPlayMatch && onPlayMatch && (
+                            <div className="p-2 bg-accent-surface/30 border-t border-border-accent/50">
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                fullWidth
+                                onClick={() => onPlayMatch(match.id)}
+                                leftIcon={
+                                  <Play className="w-3.5 h-3.5" fill="currentColor" />
+                                }
+                              >
+                                Играть онлайн
+                              </Button>
                             </div>
                           )}
-                      </div>
-                    ))}
+                          {isAdmin &&
+                            onRecordMatchResult &&
+                            tournament.status === 'in_progress' &&
+                            !match.isBye &&
+                            match.whiteId &&
+                            match.blackId &&
+                            match.result === null && (
+                              <div className="flex items-center justify-between gap-1 px-2 py-1.5 bg-elevated/40 border-t border-border-subtle">
+                                <span className="text-[10.5px] text-text-muted">Результат:</span>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => onRecordMatchResult(match.id, 'white_win')}
+                                    className="min-h-[30px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
+                                  >
+                                    1–0
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onRecordMatchResult(match.id, 'black_win')}
+                                    className="min-h-[30px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
+                                  >
+                                    0–1
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               ))}
@@ -323,59 +355,82 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
                   {round.name}
                 </div>
                 <ul className="divide-y divide-border-subtle text-[12.5px]">
-                  {round.matches.map((match) => (
-                    <li
-                      key={match.id}
-                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
-                    >
-                      <span className="flex-1 min-w-0 truncate text-text-primary">
-                        {getPlayerName(tournament, match.whiteId)}{' '}
-                        <span className="text-text-muted">vs</span>{' '}
-                        {match.isBye ? (
-                          <span className="text-text-muted italic">BYE</span>
-                        ) : (
-                          getPlayerName(tournament, match.blackId)
-                        )}
-                      </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {isAdmin &&
-                        onRecordMatchResult &&
-                        tournament.status === 'in_progress' &&
-                        !match.isBye &&
-                        match.whiteId &&
-                        match.blackId &&
-                        match.result === null ? (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => onRecordMatchResult(match.id, 'white_win')}
-                              className="min-h-[30px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
+                  {round.matches.map((match) => {
+                    const canPlayMatch =
+                      Boolean(onPlayMatch) &&
+                      tournament.status === 'in_progress' &&
+                      !match.isBye &&
+                      Boolean(match.whiteId && match.blackId) &&
+                      match.result === null &&
+                      (match.whiteId === currentUserId ||
+                        match.blackId === currentUserId);
+
+                    return (
+                      <li
+                        key={match.id}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                      >
+                        <span className="flex-1 min-w-0 truncate text-text-primary">
+                          {getPlayerName(tournament, match.whiteId)}{' '}
+                          <span className="text-text-muted">vs</span>{' '}
+                          {match.isBye ? (
+                            <span className="text-text-muted italic">BYE</span>
+                          ) : (
+                            getPlayerName(tournament, match.blackId)
+                          )}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {canPlayMatch && onPlayMatch && (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              onClick={() => onPlayMatch(match.id)}
+                              leftIcon={
+                                <Play className="w-3 h-3" fill="currentColor" />
+                              }
                             >
-                              1–0
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onRecordMatchResult(match.id, 'draw')}
-                              className="min-h-[30px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
-                            >
-                              ½–½
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onRecordMatchResult(match.id, 'black_win')}
-                              className="min-h-[30px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
-                            >
-                              0–1
-                            </button>
-                          </div>
-                        ) : (
-                          <Badge variant={match.isBye ? 'info' : 'default'}>
-                            {formatMatchResult(match)}
-                          </Badge>
-                        )}
-                      </div>
-                    </li>
-                  ))}
+                              Играть
+                            </Button>
+                          )}
+                          {isAdmin &&
+                          onRecordMatchResult &&
+                          tournament.status === 'in_progress' &&
+                          !match.isBye &&
+                          match.whiteId &&
+                          match.blackId &&
+                          match.result === null ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => onRecordMatchResult(match.id, 'white_win')}
+                                className="min-h-[30px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
+                              >
+                                1–0
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onRecordMatchResult(match.id, 'draw')}
+                                className="min-h-[30px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
+                              >
+                                ½–½
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onRecordMatchResult(match.id, 'black_win')}
+                                className="min-h-[30px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded bg-elevated hover:bg-accent-surface border border-border-subtle text-[11px] font-mono text-text-primary cursor-pointer"
+                              >
+                                0–1
+                              </button>
+                            </div>
+                          ) : !canPlayMatch ? (
+                            <Badge variant={match.isBye ? 'info' : 'default'}>
+                              {formatMatchResult(match)}
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             ))}

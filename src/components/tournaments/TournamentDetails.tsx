@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Play,
+  Swords,
   UserMinus,
   UserPlus,
   Users,
@@ -32,6 +33,7 @@ export interface TournamentDetailsProps {
   onUnregister: () => void;
   onStart: () => void;
   onCancel: () => void;
+  onPlayMatch?: (matchId: string) => void;
   onRecordMatchResult?: (
     matchId: string,
     result: Exclude<TournamentMatchResult, 'bye'>
@@ -62,6 +64,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
   onUnregister,
   onStart,
   onCancel,
+  onPlayMatch,
   onRecordMatchResult,
 }) => {
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -91,6 +94,45 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
     tournament.status === 'registration' || tournament.status === 'upcoming';
 
   const canCancel = !isClosed;
+
+  const activeUserMatch = useMemo(() => {
+    if (
+      tournament.status !== 'in_progress' ||
+      !currentUserId ||
+      currentUserId === 'guest'
+    ) {
+      return null;
+    }
+    for (const round of tournament.rounds) {
+      for (const match of round.matches) {
+        if (
+          !match.isBye &&
+          match.result === null &&
+          match.whiteId &&
+          match.blackId &&
+          (match.whiteId === currentUserId || match.blackId === currentUserId)
+        ) {
+          const isWhite = match.whiteId === currentUserId;
+          const opponentId = isWhite ? match.blackId : match.whiteId;
+          const opponentName =
+            tournament.participants.find((p) => p.id === opponentId)
+              ?.displayName ?? 'Соперник';
+          return {
+            roundName: round.name,
+            match,
+            myColorLabel: isWhite ? 'Белые' : 'Чёрные',
+            opponentName,
+          };
+        }
+      }
+    }
+    return null;
+  }, [
+    tournament.status,
+    tournament.rounds,
+    tournament.participants,
+    currentUserId,
+  ]);
 
   return (
     <div className="space-y-4">
@@ -279,9 +321,37 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
         <p className="text-[12px] text-text-muted leading-relaxed">
           {tournament.isLocal
             ? 'Локальный турнир — данные сохраняются только в этом браузере. Очки турнира не влияют на рейтинг Elo.'
-            : 'Общий клубный турнир — регистрация открыта для авторизованных игроков, а запуск и фиксация результатов выполняются организатором.'}
+            : 'Общий клубный турнир — участники играют партии онлайн прямо из сетки или расписания, а результат и PGN фиксируются автоматически (очки не влияют на Elo).'}
         </p>
       </Card>
+
+      {activeUserMatch && onPlayMatch && (
+        <Card
+          padding="md"
+          className="border-border-accent bg-accent-surface/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="min-w-0 space-y-1">
+            <div className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-accent-text">
+              <Swords className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Ваш текущий матч · {activeUserMatch.roundName}</span>
+            </div>
+            <p className="text-[13.5px] font-medium text-text-primary">
+              Соперник: <span className="font-semibold">{activeUserMatch.opponentName}</span> ·
+              Ваш цвет: <span className="font-semibold">{activeUserMatch.myColorLabel}</span> ·{' '}
+              <span className="font-mono">{tournament.timeControl.displayTime}</span>
+            </p>
+          </div>
+          <Button
+            variant="primary"
+            size="md"
+            onClick={() => onPlayMatch(activeUserMatch.match.id)}
+            leftIcon={<Play className="w-4 h-4" fill="currentColor" strokeWidth={1.5} />}
+            className="shrink-0"
+          >
+            Играть партию онлайн
+          </Button>
+        </Card>
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <div className="xl:col-span-5 min-w-0">
@@ -296,6 +366,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
             tournament={tournament}
             currentUserId={currentUserId}
             isAdmin={isAdmin}
+            onPlayMatch={onPlayMatch}
             onRecordMatchResult={onRecordMatchResult}
           />
         </div>

@@ -11,6 +11,7 @@ import {
   PuzzleTopicCategory,
   TimeControlConfig,
   Tournament,
+  TournamentMatchResult,
   TournamentParticipant,
   TournamentResult,
   TournamentRound,
@@ -19,6 +20,7 @@ import {
   VALID_PUZZLE_TOPIC_CATEGORIES,
   isValidCustomPuzzleRecord,
   isValidLearnCourseRecord,
+  recordMatchResult,
   sanitizeSourcePgnForStorage,
 } from '../../chess';
 import {translateAuthError} from './authErrors';
@@ -136,6 +138,10 @@ export function translateAdminDbError(error: unknown): string {
       message.includes('fetch failed')
     ) {
       return 'Не удалось подключиться к Supabase. Проверьте интернет-соединение.';
+    }
+
+    if (code === 'P0001' && err.message) {
+      return err.message;
     }
 
     if (code || err.message) {
@@ -632,6 +638,124 @@ export async function leaveSharedTournament(
       return {ok: false, error: 'Не удалось получить данные турнира.'};
     }
     return {ok: true, data: mapTournamentRowToTournament(data)};
+  } catch (err) {
+    return {ok: false, error: translateAdminDbError(err)};
+  }
+}
+
+export async function fetchSharedTournamentById(
+  client: SupabaseClient<Database>,
+  tournamentId: string
+): Promise<AdminServiceResult<Tournament>> {
+  try {
+    const {data, error} = await executeWithJwtRetry(
+      client,
+      async () =>
+        await client
+          .from('tournaments')
+          .select('*')
+          .eq('id', tournamentId)
+          .maybeSingle(),
+      {allowAnonFallback: true}
+    );
+
+    if (error) {
+      return {ok: false, error: translateAdminDbError(error)};
+    }
+    if (!data) {
+      return {ok: false, error: 'Турнир не найден.'};
+    }
+    return {ok: true, data: mapTournamentRowToTournament(data)};
+  } catch (err) {
+    return {ok: false, error: translateAdminDbError(err)};
+  }
+}
+
+function isMissingTournamentRpcError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as PostgrestErrorLike;
+  const code = (err.code ?? '').toUpperCase();
+  const message = (err.message ?? '').toLowerCase();
+  return (
+    code === '42883' ||
+    code === 'PGRST202' ||
+    message.includes('could not find the function') ||
+    (message.includes('record_tournament_match_result') &&
+      message.includes('does not exist'))
+  );
+}
+
+function findMatchInTournament(tournament: Tournament, matchId: string) {
+  for (const round of tournament.rounds) {
+    const match = round.matches.find((m) => m.id === matchId);
+    if (match) return match;
+  }
+  return null;
+}
+
+export async function recordSharedTournamentMatchResult(
+  client: SupabaseClient<Database>,
+  params: {
+    tournamentId: string;
+    matchId: string;
+    result: Exclude<TournamentMatchResult, 'bye'>;
+    pgn?: string | null;
+    allowAdminUpdateFallback?: boolean;
+  }
+): Promise<AdminServiceResult<Tournament>> {
+  try {
+    const {data, error} = await executeWithJwtRetry(client, async () =>
+      await client.rpc('record_tournament_match_result', {
+        p_tournament_id: params.tournamentId,
+        p_match_id: params.matchId,
+        p_result: params.result,
+        p_pgn: params.pgn ?? null,
+      })
+    );
+
+    if (!error && data) {
+      return {ok: true, data: mapTournamentRowToTournament(data)};
+    }
+
+    if (isMissingTournamentRpcError(error)) {
+      const latestRes = await fetchSharedTournamentById(client, params.tournamentId);
+      if (!latestRes.ok) {
+        return latestRes;
+      }
+      const existingMatch = findMatchInTournament(latestRes.data, params.matchId);
+      if (existingMatch && existingMatch.result === params.result) {
+        return {ok: true, data: latestRes.data};
+      }
+      const applied = recordMatchResult(
+        latestRes.data,
+        params.matchId,
+        params.result,
+        params.pgn ?? null
+      );
+      if (!applied.ok) {
+        return {ok: false, error: applied.error};
+      }
+      if (params.allowAdminUpdateFallback) {
+        return await updateSharedTournament(client, applied.tournament);
+      }
+      return {
+        ok: false,
+        error:
+          'Для автоматической записи результатов от игроков примените SQL-миграцию supabase/migrations/202612160001_tournament_online_match_rpc.sql в Supabase SQL Editor.',
+      };
+    }
+
+    const msg = error ? translateAdminDbError(error) : 'Не удалось сохранить результат матча.';
+    if (msg.includes('Результат этого матча уже зафиксирован')) {
+      const latestRes = await fetchSharedTournamentById(client, params.tournamentId);
+      if (latestRes.ok) {
+        const existingMatch = findMatchInTournament(latestRes.data, params.matchId);
+        if (existingMatch && existingMatch.result === params.result) {
+          return {ok: true, data: latestRes.data};
+        }
+      }
+    }
+    return {ok: false, error: msg};
   } catch (err) {
     return {ok: false, error: translateAdminDbError(err)};
   }

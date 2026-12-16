@@ -69,37 +69,50 @@ export const TournamentsPage: React.FC = () => {
     setActionNotice(null);
   }, [selectedId]);
 
-  const refreshTournaments = useCallback(async () => {
-    if (isSupabaseConfigured && supabase) {
-      setLoadingCloud(true);
-      const res = await fetchSharedTournaments(supabase);
-      setLoadingCloud(false);
-      if (res.ok) {
-        setTournaments(res.data);
-        setGlobalError(null);
-      } else {
-        setGlobalError(res.error);
+  const refreshTournaments = useCallback(
+    async (silent = false) => {
+      if (isSupabaseConfigured && supabase) {
+        if (!silent) {
+          setLoadingCloud(true);
+        }
+        const res = await fetchSharedTournaments(supabase);
+        if (!silent) {
+          setLoadingCloud(false);
+        }
+        if (res.ok) {
+          setTournaments(res.data);
+          setGlobalError(null);
+        } else if (!silent) {
+          setGlobalError(res.error);
+        }
+        return;
       }
-      return;
-    }
 
-    setTournaments(
-      tournamentScopeKey ? loadTournaments(undefined, tournamentScopeKey) : []
-    );
-  }, [isSupabaseConfigured, tournamentScopeKey]);
+      setTournaments(
+        tournamentScopeKey ? loadTournaments(undefined, tournamentScopeKey) : []
+      );
+    },
+    [isSupabaseConfigured, tournamentScopeKey]
+  );
 
   useEffect(() => {
-    void refreshTournaments();
+    void refreshTournaments(false);
   }, [refreshTournaments]);
 
   useEffect(() => {
     if (isSupabaseConfigured) {
       const handleRefresh = () => {
-        void refreshTournaments();
+        void refreshTournaments(true);
       };
+      const pollTimer = window.setInterval(() => {
+        if (document.visibilityState === 'visible') {
+          void refreshTournaments(true);
+        }
+      }, 5000);
       window.addEventListener(TOURNAMENTS_UPDATED_EVENT, handleRefresh);
       window.addEventListener('focus', handleRefresh);
       return () => {
+        window.clearInterval(pollTimer);
         window.removeEventListener(TOURNAMENTS_UPDATED_EVENT, handleRefresh);
         window.removeEventListener('focus', handleRefresh);
       };
@@ -365,6 +378,16 @@ export const TournamentsPage: React.FC = () => {
     );
   };
 
+  const handlePlayMatch = useCallback(
+    (matchId: string) => {
+      if (!selectedTournament) return;
+      navigate(
+        `/play?tournament=${encodeURIComponent(selectedTournament.id)}&match=${encodeURIComponent(matchId)}`
+      );
+    },
+    [selectedTournament, navigate]
+  );
+
   const handleResetFilters = () => {
     setStatusFilter('all');
     setFormatFilter('all');
@@ -384,6 +407,7 @@ export const TournamentsPage: React.FC = () => {
           onUnregister={() => void handleUnregister()}
           onStart={handleStart}
           onCancel={handleCancel}
+          onPlayMatch={handlePlayMatch}
           onRecordMatchResult={handleRecordMatchResult}
         />
       ) : (

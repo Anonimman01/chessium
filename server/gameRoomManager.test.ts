@@ -203,3 +203,116 @@ test('ChessGameServerManager rejects guest connections from matchmaking, rooms, 
   assert.equal(manager.getStats().activeGames, 0);
 });
 
+test('ChessGameServerManager creates tournament match rooms with fixed White/Black slots, reconnect, and draw tiebreak guard', () => {
+  const manager = new ChessGameServerManager();
+  const blackPlayer = createMockSocket();
+  const whitePlayer = createMockSocket();
+  const outsider = createMockSocket();
+
+  const blackSocketId = manager.registerConnection(blackPlayer.fakeWs);
+  const whiteSocketId = manager.registerConnection(whitePlayer.fakeWs);
+  const outsiderSocketId = manager.registerConnection(outsider.fakeWs);
+
+  const matchPayload = {
+    type: 'join_tournament_match',
+    tournamentId: 'trn-1',
+    tournamentName: 'Кубок клуба',
+    format: 'single_elimination',
+    matchId: 'trn-1-r1-m1',
+    roundName: 'Финал',
+    expectedWhiteId: 'u-white',
+    expectedBlackId: 'u-black',
+    expectedWhiteName: 'WhiteSeed',
+    expectedBlackName: 'BlackSeed',
+    timeControl: {id: '5+0', initialSeconds: 300, incrementSeconds: 0},
+  };
+
+  // Outsider is rejected
+  manager.handleMessage(
+    outsiderSocketId,
+    JSON.stringify({
+      ...matchPayload,
+      identity: {id: 'u-outsider', username: 'Outsider', rating: 1400},
+    })
+  );
+  assert.equal(outsider.sent.some((m) => m.type === 'error'), true);
+
+  // Black player joins first -> gets assigned 'b' and waits
+  manager.handleMessage(
+    blackSocketId,
+    JSON.stringify({
+      ...matchPayload,
+      identity: {id: 'u-black', username: 'BlackSeed', rating: 1550},
+    })
+  );
+  const createdBlack = blackPlayer.sent.find((m) => m.type === 'room_created');
+  assert.ok(createdBlack);
+  assert.equal(createdBlack.myColor, 'b');
+
+  // White player joins second -> match starts with exact colors and tournament mode
+  manager.handleMessage(
+    whiteSocketId,
+    JSON.stringify({
+      ...matchPayload,
+      identity: {id: 'u-white', username: 'WhiteSeed', rating: 1620},
+    })
+  );
+  const startedWhite = whitePlayer.sent.find((m) => m.type === 'match_started');
+  const startedBlack = blackPlayer.sent.find((m) => m.type === 'match_started');
+  assert.ok(startedWhite);
+  assert.ok(startedBlack);
+  assert.equal(startedWhite.myColor, 'w');
+  assert.equal(startedBlack.myColor, 'b');
+  assert.equal(
+    (startedWhite.game as {mode: string; timeControl: {displayTime: string}}).mode,
+    'tournament'
+  );
+  assert.equal(
+    (startedWhite.game as {timeControl: {displayTime: string}}).timeControl.displayTime,
+    '5+0'
+  );
+
+  // Play 1. e4 e5 and agree to draw -> rematch IS allowed on single_elimination draw
+  manager.handleMessage(
+    whiteSocketId,
+    JSON.stringify({type: 'make_move', move: {from: 'e2', to: 'e4'}})
+  );
+  manager.handleMessage(
+    blackSocketId,
+    JSON.stringify({type: 'make_move', move: {from: 'e7', to: 'e5'}})
+  );
+  manager.handleMessage(whiteSocketId, JSON.stringify({type: 'offer_draw'}));
+  manager.handleMessage(blackSocketId, JSON.stringify({type: 'accept_draw'}));
+
+  manager.handleMessage(whiteSocketId, JSON.stringify({type: 'request_rematch'}));
+  manager.handleMessage(blackSocketId, JSON.stringify({type: 'request_rematch'}));
+
+  // Colors swap in the tiebreak game
+  const tiebreakWhite = [...whitePlayer.sent]
+    .reverse()
+    .find((m) => m.type === 'match_started');
+  assert.ok(tiebreakWhite);
+  assert.equal(tiebreakWhite.myColor, 'b');
+
+  // Reconnect by user ID restores active slot without token
+  manager.handleDisconnect(whiteSocketId);
+  const whiteReconnect = createMockSocket();
+  const whiteReconnectId = manager.registerConnection(whiteReconnect.fakeWs);
+  manager.handleMessage(
+    whiteReconnectId,
+    JSON.stringify({
+      ...matchPayload,
+      identity: {id: 'u-white', username: 'WhiteSeed', rating: 1620},
+    })
+  );
+  const rejoinedWhite = whiteReconnect.sent.find((m) => m.type === 'match_started');
+  assert.ok(rejoinedWhite);
+  assert.equal(rejoinedWhite.myColor, 'b');
+
+  // Resign decisive game -> further rematch must be rejected
+  manager.handleMessage(whiteReconnectId, JSON.stringify({type: 'resign'}));
+  manager.handleMessage(whiteReconnectId, JSON.stringify({type: 'request_rematch'}));
+  assert.equal(whiteReconnect.sent.some((m) => m.type === 'error'), true);
+});
+
+

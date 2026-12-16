@@ -1,8 +1,11 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  AlertCircle,
+  ArrowLeft,
   BookOpen,
   Bot,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -37,20 +40,34 @@ import {
   RatingPool,
   STANDARD_INITIAL_FEN,
   TIME_CONTROL_PRESETS,
+  TOURNAMENTS_UPDATED_EVENT,
   TimeControlCategory,
   TimeControlConfig,
+  Tournament,
+  TournamentMatch,
+  TournamentMatchResult,
   clearSavedLocalGame,
   computeMaterialBalance,
   createAnalysisFromLocalGame,
   createCustomTimeControl,
   detectOpeningFromMoves,
+  exportAnalysisToPgn,
   formatGameResultText,
   formatScoreBadge,
   getPresetByCategory,
   getRatingPoolLabel,
+  isTerminalStatus,
+  loadTournaments,
+  recordMatchResult,
   saveLastAnalysisSession,
+  saveTournaments,
 } from '../chess';
 import {resolveRatingPoolFromTimeControl} from '../lib/supabase/ratingService';
+import {
+  fetchSharedTournamentById,
+  recordSharedTournamentMatchResult,
+} from '../lib/supabase/adminService';
+import {supabase} from '../lib/supabase/client';
 import {ChessBoard} from '../components/chess';
 import {
   DrawHandshakeIcon,
@@ -68,6 +85,8 @@ import {useAuth} from '../contexts/AuthContext';
 import {
   PreferredColor,
   RoomTimeControlRequest,
+  TournamentMatchLaunchConfig,
+  useAdminAccess,
   useBotChessGame,
   useChessiumSettings,
   useOnlineChessGame,
@@ -92,6 +111,9 @@ export const PlayPage: React.FC = () => {
   const initialCategory = searchParams.get('mode') as TimeControlCategory | null;
   const urlRoomCode = searchParams.get('room');
   const urlOpponent = searchParams.get('opponent');
+  const urlTournamentId = searchParams.get('tournament');
+  const urlTournamentMatchId = searchParams.get('match');
+  const isTournamentUrlMode = Boolean(urlTournamentId && urlTournamentMatchId);
   const authRedirectPath = `${location.pathname}${location.search}`;
 
   const initialPreset = useMemo(() => {
@@ -109,11 +131,12 @@ export const PlayPage: React.FC = () => {
   const {settings} = useChessiumSettings();
   const {uiPrefs} = useUiPreferences();
   const {authStatus, user, isConfigured} = useAuth();
+  const {isAdmin} = useAdminAccess();
   const profile = usePlayerProfile();
   const isAuthenticated = authStatus === 'authenticated';
 
   const [playOpponentMode, setPlayOpponentMode] = useState<'online' | 'bot'>(() =>
-    !urlRoomCode && urlOpponent === 'bot' ? 'bot' : 'online'
+    !urlRoomCode && !isTournamentUrlMode && urlOpponent === 'bot' ? 'bot' : 'online'
   );
   const [botDifficultyId, setBotDifficultyId] = useState<BotDifficultyId>('club');
   const [previewOrientation, setPreviewOrientation] = useState<'w' | 'b'>('w');
@@ -130,6 +153,18 @@ export const PlayPage: React.FC = () => {
   const [mobileBoardMenuOpen, setMobileBoardMenuOpen] = useState(false);
   const [resultModalOpen, setResultModalOpen] = useState(false);
 
+  const [loadedTournament, setLoadedTournament] = useState<Tournament | null>(null);
+  const [tournamentLoadState, setTournamentLoadState] = useState<
+    'idle' | 'loading' | 'ready' | 'error'
+  >(isTournamentUrlMode ? 'loading' : 'idle');
+  const [tournamentLoadError, setTournamentLoadError] = useState<string | null>(null);
+  const [tournamentRecordStatus, setTournamentRecordStatus] = useState<
+    'idle' | 'saving' | 'saved' | 'error' | 'tiebreak_required'
+  >('idle');
+  const [tournamentRecordError, setTournamentRecordError] = useState<string | null>(
+    null
+  );
+
   const selectedPreset =
     TIME_CONTROL_PRESETS.find((preset) => preset.id === selectedPresetId) ??
     TIME_CONTROL_PRESETS[2];
@@ -139,6 +174,9 @@ export const PlayPage: React.FC = () => {
     BOT_DIFFICULTY_LEVELS[2];
 
   const selectedRatingPool: RatingPool = useMemo(() => {
+    if (loadedTournament) {
+      return resolveRatingPoolFromTimeControl(loadedTournament.timeControl);
+    }
     if (useCustom) {
       const custom = createCustomTimeControl(customMinutes, customIncrement);
       if (custom.ok) {
@@ -146,19 +184,175 @@ export const PlayPage: React.FC = () => {
       }
     }
     return resolveRatingPoolFromTimeControl(selectedPreset);
-  }, [useCustom, customMinutes, customIncrement, selectedPreset]);
+  }, [loadedTournament, useCustom, customMinutes, customIncrement, selectedPreset]);
+
+  useEffect(() => {
+    if (!isTournamentUrlMode || !urlTournamentId) {
+      setLoadedTournament(null);
+      setTournamentLoadState('idle');
+      setTournamentLoadError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setTournamentLoadState('loading');
+    setTournamentLoadError(null);
+
+    const loadTargetTournament = async () => {
+      if (isConfigured && supabase) {
+        const res = await fetchSharedTournamentById(supabase, urlTournamentId);
+        if (cancelled) return;
+        if (!res.ok) {
+          setLoadedTournament(null);
+          setTournamentLoadState('error');
+          setTournamentLoadError(res.error);
+          return;
+        }
+        setLoadedTournament(res.data);
+        setTournamentLoadState('ready');
+        return;
+      }
+
+      const scopeKey = user ? `user:${user.id}` : 'guest';
+      const localList = loadTournaments(undefined, scopeKey);
+      const found = localList.find((item) => item.id === urlTournamentId) ?? null;
+      if (cancelled) return;
+      if (!found) {
+        setLoadedTournament(null);
+        setTournamentLoadState('error');
+        setTournamentLoadError('Турнир не найден.');
+        return;
+      }
+      setLoadedTournament(found);
+      setTournamentLoadState('ready');
+    };
+
+    void loadTargetTournament();
+    return () => {
+      cancelled = true;
+    };
+  }, [isTournamentUrlMode, urlTournamentId, isConfigured, user]);
+
+  const targetTournamentEntry = useMemo<{
+    roundName: string;
+    match: TournamentMatch;
+  } | null>(() => {
+    if (!loadedTournament || !urlTournamentMatchId) return null;
+    for (const round of loadedTournament.rounds) {
+      const match = round.matches.find((m) => m.id === urlTournamentMatchId);
+      if (match) {
+        return {roundName: round.name, match};
+      }
+    }
+    return null;
+  }, [loadedTournament, urlTournamentMatchId]);
+
+  const tournamentValidationError = useMemo(() => {
+    if (!isTournamentUrlMode) return null;
+    if (tournamentLoadState === 'error') {
+      return tournamentLoadError ?? 'Не удалось загрузить турнир.';
+    }
+    if (tournamentLoadState !== 'ready' || !loadedTournament) return null;
+    if (!targetTournamentEntry) {
+      return 'Матч в этом турнире не найден.';
+    }
+    if (loadedTournament.status === 'cancelled') {
+      return 'Этот турнир был отменён.';
+    }
+    const {match} = targetTournamentEntry;
+    if (match.result !== null) {
+      return 'Результат этого матча уже зафиксирован в турнире.';
+    }
+    if (loadedTournament.status !== 'in_progress') {
+      return 'Турнир ещё не запущен или уже завершён.';
+    }
+    if (match.isBye || !match.whiteId || !match.blackId) {
+      return 'Участники этого матча ещё не определены.';
+    }
+    if (
+      isAuthenticated &&
+      user &&
+      user.id !== match.whiteId &&
+      user.id !== match.blackId
+    ) {
+      return 'Вы не являетесь участником этого турнирного матча.';
+    }
+    if (
+      loadedTournament.format !== 'round_robin' &&
+      loadedTournament.format !== 'single_elimination'
+    ) {
+      return 'Этот формат турнира пока не поддерживает онлайн-партии.';
+    }
+    return null;
+  }, [
+    isTournamentUrlMode,
+    tournamentLoadState,
+    tournamentLoadError,
+    loadedTournament,
+    targetTournamentEntry,
+    isAuthenticated,
+    user,
+  ]);
+
+  const tournamentLaunch = useMemo<TournamentMatchLaunchConfig | null>(() => {
+    if (
+      !isTournamentUrlMode ||
+      !isAuthenticated ||
+      !user ||
+      !loadedTournament ||
+      !targetTournamentEntry ||
+      tournamentValidationError
+    ) {
+      return null;
+    }
+    const {match, roundName} = targetTournamentEntry;
+    if (!match.whiteId || !match.blackId) return null;
+    if (
+      loadedTournament.format !== 'round_robin' &&
+      loadedTournament.format !== 'single_elimination'
+    ) {
+      return null;
+    }
+    const whitePlayer = loadedTournament.participants.find(
+      (p) => p.id === match.whiteId
+    );
+    const blackPlayer = loadedTournament.participants.find(
+      (p) => p.id === match.blackId
+    );
+    return {
+      tournamentId: loadedTournament.id,
+      tournamentName: loadedTournament.name,
+      format: loadedTournament.format,
+      matchId: match.id,
+      roundName,
+      expectedWhiteId: match.whiteId,
+      expectedBlackId: match.blackId,
+      expectedWhiteName: whitePlayer?.displayName ?? 'Белые',
+      expectedBlackName: blackPlayer?.displayName ?? 'Чёрные',
+      timeControl: loadedTournament.timeControl,
+    };
+  }, [
+    isTournamentUrlMode,
+    isAuthenticated,
+    user,
+    loadedTournament,
+    targetTournamentEntry,
+    tournamentValidationError,
+  ]);
 
   const shouldConnectOnline =
-    playOpponentMode === 'online' || Boolean(urlRoomCode);
+    playOpponentMode === 'online' || Boolean(urlRoomCode) || isTournamentUrlMode;
   const online = useOnlineChessGame(
     urlRoomCode,
     selectedRatingPool,
-    shouldConnectOnline
+    shouldConnectOnline,
+    tournamentLaunch
   );
   const bot = useBotChessGame();
 
   const dropdownRef = useRef<HTMLDivElement>(null);
   const lastFinishedKeyRef = useRef<string | null>(null);
+  const recordedTournamentKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     clearSavedLocalGame();
@@ -170,10 +364,15 @@ export const PlayPage: React.FC = () => {
   }, [initialPreset]);
 
   useEffect(() => {
-    if (!urlRoomCode && urlOpponent === 'bot' && online.matchPhase === 'lobby') {
+    if (
+      !urlRoomCode &&
+      !isTournamentUrlMode &&
+      urlOpponent === 'bot' &&
+      online.matchPhase === 'lobby'
+    ) {
       setPlayOpponentMode('bot');
     }
-  }, [urlRoomCode, urlOpponent, online.matchPhase]);
+  }, [urlRoomCode, isTournamentUrlMode, urlOpponent, online.matchPhase]);
 
   const isBotMatchActive =
     bot.matchPhase === 'playing' || bot.matchPhase === 'finished';
@@ -221,6 +420,7 @@ export const PlayPage: React.FC = () => {
 
   // Keep ?room=CODE in sync while waiting in invite room, clear only for authenticated lobby return
   useEffect(() => {
+    if (isTournamentUrlMode) return;
     if (online.matchPhase === 'waiting_friend' && online.roomId) {
       if (searchParams.get('room') !== online.roomId) {
         setSearchParams({room: online.roomId}, {replace: true});
@@ -232,7 +432,14 @@ export const PlayPage: React.FC = () => {
     ) {
       setSearchParams({}, {replace: true});
     }
-  }, [isAuthenticated, online.matchPhase, online.roomId, searchParams, setSearchParams]);
+  }, [
+    isTournamentUrlMode,
+    isAuthenticated,
+    online.matchPhase,
+    online.roomId,
+    searchParams,
+    setSearchParams,
+  ]);
 
   useEffect(() => {
     if (!dropdownOpen) return;
@@ -357,18 +564,155 @@ export const PlayPage: React.FC = () => {
   const clearActiveError =
     activeSessionKind === 'bot' ? bot.clearError : online.clearError;
 
+  const submitTournamentMatchResult = useCallback(
+    async (forceRetry = false) => {
+      const ctx = online.tournamentContext;
+      const finishedGame = online.game;
+      if (
+        online.matchPhase !== 'finished' ||
+        !ctx ||
+        !finishedGame ||
+        !isTerminalStatus(finishedGame.status) ||
+        finishedGame.winner === null
+      ) {
+        return;
+      }
+
+      if (
+        ctx.format === 'single_elimination' &&
+        finishedGame.winner === 'draw'
+      ) {
+        setTournamentRecordStatus('tiebreak_required');
+        setTournamentRecordError(null);
+        return;
+      }
+
+      const submissionKey = `${ctx.tournamentId}:${ctx.matchId}:${finishedGame.id}:${finishedGame.createdAt}`;
+      if (!forceRetry && recordedTournamentKeysRef.current.has(submissionKey)) {
+        return;
+      }
+      recordedTournamentKeysRef.current.add(submissionKey);
+
+      let result: Exclude<TournamentMatchResult, 'bye'>;
+      if (finishedGame.winner === 'draw') {
+        result = 'draw';
+      } else {
+        const winnerPlayerId =
+          finishedGame.winner === 'w'
+            ? finishedGame.white.id
+            : finishedGame.black.id;
+        result =
+          winnerPlayerId === ctx.expectedWhiteId ? 'white_win' : 'black_win';
+      }
+
+      const analysisSession = createAnalysisFromLocalGame(finishedGame);
+      analysisSession.metadata.event = `${ctx.tournamentName} — ${ctx.roundName}`;
+      analysisSession.metadata.sourceLabel = `Турнирная партия (${ctx.tournamentName})`;
+      analysisSession.headers.Event = analysisSession.metadata.event;
+      const pgn = exportAnalysisToPgn(analysisSession, {line: 'mainline'});
+
+      setTournamentRecordStatus('saving');
+      setTournamentRecordError(null);
+
+      if (isConfigured && supabase) {
+        const res = await recordSharedTournamentMatchResult(supabase, {
+          tournamentId: ctx.tournamentId,
+          matchId: ctx.matchId,
+          result,
+          pgn,
+          allowAdminUpdateFallback: isAdmin,
+        });
+        if (!res.ok) {
+          setTournamentRecordStatus('error');
+          setTournamentRecordError(res.error);
+          return;
+        }
+        setLoadedTournament(res.data);
+        setTournamentRecordStatus('saved');
+        window.dispatchEvent(new Event(TOURNAMENTS_UPDATED_EVENT));
+        return;
+      }
+
+      const scopeKey = user ? `user:${user.id}` : 'guest';
+      const localList = loadTournaments(undefined, scopeKey);
+      const target = localList.find((item) => item.id === ctx.tournamentId);
+      if (!target) {
+        setTournamentRecordStatus('error');
+        setTournamentRecordError('Локальный турнир не найден для записи результата.');
+        return;
+      }
+      const existingMatch = target.rounds
+        .flatMap((r) => r.matches)
+        .find((m) => m.id === ctx.matchId);
+      if (existingMatch && existingMatch.result === result) {
+        setLoadedTournament(target);
+        setTournamentRecordStatus('saved');
+        return;
+      }
+      const applied = recordMatchResult(target, ctx.matchId, result, pgn);
+      if (!applied.ok) {
+        setTournamentRecordStatus('error');
+        setTournamentRecordError(applied.error);
+        return;
+      }
+      const nextList = localList.map((item) =>
+        item.id === applied.tournament.id ? applied.tournament : item
+      );
+      if (!saveTournaments(nextList, Date.now(), undefined, scopeKey)) {
+        setTournamentRecordStatus('error');
+        setTournamentRecordError('Не удалось сохранить результат в локальное хранилище.');
+        return;
+      }
+      setLoadedTournament(applied.tournament);
+      setTournamentRecordStatus('saved');
+      window.dispatchEvent(new Event(TOURNAMENTS_UPDATED_EVENT));
+    },
+    [
+      online.matchPhase,
+      online.tournamentContext,
+      online.game,
+      isConfigured,
+      isAdmin,
+      user,
+    ]
+  );
+
+  useEffect(() => {
+    if (
+      online.matchPhase === 'finished' &&
+      online.tournamentContext &&
+      online.game &&
+      isTerminalStatus(online.game.status)
+    ) {
+      void submitTournamentMatchResult(false);
+    } else {
+      setTournamentRecordStatus('idle');
+      setTournamentRecordError(null);
+    }
+  }, [
+    online.matchPhase,
+    online.tournamentContext,
+    online.game,
+    submitTournamentMatchResult,
+  ]);
+
   const handleAnalyzeGame = () => {
     if (!activeGame) return;
     const scopeKey =
       authStatus === 'authenticated' && user ? `user:${user.id}` : 'guest';
     const session = createAnalysisFromLocalGame(activeGame);
     const isBot = activeGame.mode === 'bot';
+    const tournamentCtx = online.tournamentContext;
     session.metadata.event = isBot
       ? `Партия против ${bot.difficulty.label} (Stockfish)`
-      : 'Онлайн-партия Chessium';
+      : tournamentCtx
+        ? `${tournamentCtx.tournamentName} — ${tournamentCtx.roundName}`
+        : 'Онлайн-партия Chessium';
     session.metadata.sourceLabel = isBot
       ? 'Игра против бота (/play)'
-      : 'Онлайн-игра (/play)';
+      : tournamentCtx
+        ? `Турнирная партия (${tournamentCtx.tournamentName})`
+        : 'Онлайн-игра (/play)';
     session.headers.Event = session.metadata.event;
     saveLastAnalysisSession(session, scopeKey);
     setResultModalOpen(false);
@@ -384,6 +728,18 @@ export const PlayPage: React.FC = () => {
       online.leaveRoom();
     }
   };
+
+  const handleReturnToTournament = useCallback(() => {
+    const targetId = online.tournamentContext?.tournamentId ?? urlTournamentId;
+    setResultModalOpen(false);
+    setConfirmResign(false);
+    online.leaveRoom();
+    if (targetId) {
+      navigate(`/tournaments?id=${encodeURIComponent(targetId)}`);
+    } else {
+      navigate('/tournaments');
+    }
+  }, [online, urlTournamentId, navigate]);
 
   const isInRoom =
     activeSessionKind === 'bot'
@@ -513,6 +869,19 @@ export const PlayPage: React.FC = () => {
           : activeGame.timeControl.label
       }`
     : undefined;
+
+  const activeTournamentCtx =
+    activeSessionKind === 'online' ? online.tournamentContext : null;
+  const canRequestMatchRematch =
+    activeSessionKind === 'bot'
+      ? true
+      : activeTournamentCtx
+        ? Boolean(
+            activeTournamentCtx.format === 'single_elimination' &&
+              activeGame?.winner === 'draw' &&
+              online.opponentConnected
+          )
+        : online.opponentConnected;
 
   const activeRatingOutcome =
     activeSessionKind === 'bot'
@@ -936,7 +1305,7 @@ export const PlayPage: React.FC = () => {
                       >
                         Реванш
                       </Button>
-                    ) : online.opponentConnected ? (
+                    ) : canRequestMatchRematch ? (
                       <Button
                         variant="secondary"
                         size="sm"
@@ -944,11 +1313,26 @@ export const PlayPage: React.FC = () => {
                         onClick={online.requestRematch}
                         leftIcon={<RefreshCw className="w-3.5 h-3.5 shrink-0" />}
                       >
-                        {myRematchSent
-                          ? 'Ждём...'
-                          : opponentRematchSent
-                            ? 'Принять реванш'
-                            : 'Реванш'}
+                        {activeTournamentCtx
+                          ? myRematchSent
+                            ? 'Ждём...'
+                            : opponentRematchSent
+                              ? 'Принять переигровку'
+                              : 'Переигровка'
+                          : myRematchSent
+                            ? 'Ждём...'
+                            : opponentRematchSent
+                              ? 'Принять реванш'
+                              : 'Реванш'}
+                      </Button>
+                    ) : activeTournamentCtx ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={handleReturnToTournament}
+                        leftIcon={<Trophy className="w-3.5 h-3.5 shrink-0" />}
+                      >
+                        В турнир
                       </Button>
                     ) : (
                       <Button
@@ -1126,7 +1510,9 @@ export const PlayPage: React.FC = () => {
           </div>
 
           {/* Opponent Mode Switcher in Lobby */}
-          {online.matchPhase === 'lobby' && bot.matchPhase === 'lobby' && (
+          {online.matchPhase === 'lobby' &&
+            bot.matchPhase === 'lobby' &&
+            !isTournamentUrlMode && (
             <div className="px-3.5 pt-3 shrink-0">
               <div
                 role="tablist"
@@ -1195,9 +1581,134 @@ export const PlayPage: React.FC = () => {
             </div>
           )}
 
+          {/* PHASE: LOBBY (TOURNAMENT LAUNCH / LOADING / VALIDATION) */}
+          {activeSessionKind === 'online' &&
+            online.matchPhase === 'lobby' &&
+            isTournamentUrlMode &&
+            authStatus !== 'loading' && (
+              <div className="flex-1 overflow-y-auto p-4 sm:p-5 flex flex-col justify-between gap-4">
+                {!isAuthenticated ? (
+                  <div className="rounded-subcard bg-sidebar border border-border-subtle p-4 sm:p-5 text-center space-y-3.5">
+                    <div className="w-11 h-11 mx-auto rounded-full bg-accent-surface border border-border-accent flex items-center justify-center">
+                      <Lock className="w-5 h-5 text-accent-text" strokeWidth={1.9} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <h3 className="text-[16px] font-semibold text-text-primary">
+                        Войдите, чтобы сыграть турнирный матч
+                      </h3>
+                      <p className="text-[12.5px] text-text-secondary leading-relaxed">
+                        Для участия в турнирной партии необходима авторизация в аккаунте.
+                      </p>
+                    </div>
+                    <div className="space-y-2 pt-1">
+                      {isConfigured && (
+                        <>
+                          <Button
+                            variant="primary"
+                            size="md"
+                            fullWidth
+                            onClick={() =>
+                              navigate('/login', {state: {from: authRedirectPath}})
+                            }
+                            leftIcon={<LogIn className="w-4 h-4" strokeWidth={1.75} />}
+                          >
+                            Войти в аккаунт
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="md"
+                            fullWidth
+                            onClick={() =>
+                              navigate('/register', {state: {from: authRedirectPath}})
+                            }
+                            leftIcon={<UserPlus className="w-4 h-4" strokeWidth={1.75} />}
+                          >
+                            Создать аккаунт
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ) : tournamentLoadState === 'loading' ? (
+                  <div className="flex-1 flex flex-col items-center justify-center text-center space-y-3 py-8">
+                    <Loader2 className="w-6 h-6 text-accent-text animate-spin" />
+                    <p className="text-[13px] text-text-secondary">
+                      Загрузка данных турнирного матча...
+                    </p>
+                  </div>
+                ) : tournamentValidationError ? (
+                  <div className="rounded-subcard bg-sidebar border border-border-subtle p-4 space-y-3">
+                    <div className="flex items-start gap-2.5 text-[#f08b8b] text-[13px]">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{tournamentValidationError}</span>
+                    </div>
+                    <Button
+                      variant="primary"
+                      size="md"
+                      fullWidth
+                      onClick={handleReturnToTournament}
+                      leftIcon={<ArrowLeft className="w-4 h-4" />}
+                    >
+                      Вернуться в турнир
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="rounded-subcard bg-sidebar border border-border-subtle p-4 space-y-2">
+                      <div className="flex items-center gap-2 text-[12px] text-gold font-semibold">
+                        <Trophy className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{loadedTournament?.name}</span>
+                      </div>
+                      <div className="text-[14px] font-semibold text-text-primary">
+                        {targetTournamentEntry?.roundName} · Контроль{' '}
+                        {loadedTournament?.timeControl.displayTime}
+                      </div>
+                      <div className="text-[12.5px] text-text-secondary">
+                        {tournamentLaunch?.expectedWhiteName} (Б) —{' '}
+                        {tournamentLaunch?.expectedBlackName} (Ч)
+                      </div>
+                    </div>
+
+                    {online.connectionStatus === 'disconnected' ? (
+                      <div className="rounded-subcard bg-danger/10 border border-danger/35 p-3.5 space-y-2.5">
+                        <p className="text-[12.5px] text-[#f4a4a4]">
+                          Не удалось подключиться к игровому серверу.
+                        </p>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          fullWidth
+                          onClick={online.reconnect}
+                          leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                        >
+                          Повторить подключение
+                        </Button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-center gap-2 py-4 text-[13px] text-text-secondary">
+                        <Loader2 className="w-4 h-4 animate-spin text-accent-text" />
+                        <span>Подключение к турнирной комнате...</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  fullWidth
+                  onClick={handleReturnToTournament}
+                  leftIcon={<ArrowLeft className="w-4 h-4" />}
+                >
+                  Вернуться к турниру
+                </Button>
+              </div>
+            )}
+
           {/* PHASE: LOBBY (ONLINE - UNAUTHENTICATED) */}
           {activeSessionKind === 'online' &&
             online.matchPhase === 'lobby' &&
+            !isTournamentUrlMode &&
             authStatus !== 'loading' &&
             !isAuthenticated && (
               <>
@@ -1306,6 +1817,7 @@ export const PlayPage: React.FC = () => {
 
           {((activeSessionKind === 'online' &&
             online.matchPhase === 'lobby' &&
+            !isTournamentUrlMode &&
             isAuthenticated) ||
             (activeSessionKind === 'bot' && bot.matchPhase === 'lobby')) && (
             <>
@@ -1714,56 +2226,99 @@ export const PlayPage: React.FC = () => {
             </div>
           )}
 
-          {/* PHASE: WAITING FOR FRIEND IN INVITE ROOM */}
+          {/* PHASE: WAITING FOR FRIEND OR TOURNAMENT OPPONENT */}
           {online.matchPhase === 'waiting_friend' && online.roomId && (
             <div className="flex-1 p-5 flex flex-col justify-between space-y-4">
-              <div className="space-y-4">
-                <div className="rounded-subcard bg-sidebar border border-border-subtle p-4 space-y-2 text-center">
-                  <div className="text-[12px] text-text-muted">Код вашей комнаты</div>
-                  <div className="font-mono text-[24px] font-bold tracking-[0.18em] text-accent-text select-all">
-                    {online.roomId}
-                  </div>
-                  <div className="text-[12px] text-text-secondary">
-                    {online.myColor === 'w' ? 'Вы играете белыми' : 'Вы играете чёрными'} ·{' '}
-                    {activeGame?.timeControl.displayTime ?? activeTimeDisplay}
-                  </div>
-                </div>
-
-                {online.inviteUrl && (
-                  <div className="space-y-2">
-                    <div className="text-[12px] font-medium text-text-secondary">
-                      Отправьте эту ссылку другу:
+              {online.tournamentContext ? (
+                <>
+                  <div className="space-y-4">
+                    <div className="rounded-subcard bg-sidebar border border-border-subtle p-4 space-y-2 text-center">
+                      <div className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-gold">
+                        <Trophy className="w-4 h-4 shrink-0" />
+                        <span>{online.tournamentContext.tournamentName}</span>
+                      </div>
+                      <div className="text-[15px] font-semibold text-text-primary">
+                        {online.tournamentContext.roundName}
+                      </div>
+                      <div className="text-[12.5px] text-text-secondary">
+                        {online.myColor === 'w'
+                          ? 'Вы играете белыми'
+                          : 'Вы играете чёрными'}{' '}
+                        · {activeGame?.timeControl.displayTime ?? activeTimeDisplay}
+                      </div>
                     </div>
-                    <div className="rounded-control bg-elevated border border-border-subtle px-3 py-2 text-[12px] font-mono text-text-secondary break-all select-all">
-                      {online.inviteUrl}
+
+                    <div className="rounded-subcard bg-elevated border border-border-subtle px-3.5 py-3 text-[12.5px] text-text-secondary text-center leading-relaxed">
+                      Комната матча создана. Соперник сможет зайти прямо со страницы турнира нажатием «Играть онлайн».
                     </div>
-                    <Button
-                      variant="primary"
-                      size="md"
-                      fullWidth
-                      onClick={handleCopyInvite}
-                      leftIcon={
-                        copiedLink ? (
-                          <Check className="w-4 h-4" />
-                        ) : (
-                          <Copy className="w-4 h-4" />
-                        )
-                      }
-                    >
-                      {copiedLink ? 'Ссылка скопирована' : 'Скопировать ссылку'}
-                    </Button>
+
+                    <div className="flex items-center justify-center gap-2 text-[12.5px] text-text-muted pt-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-accent-text" />
+                      <span>Ожидание подключения соперника...</span>
+                    </div>
                   </div>
-                )}
 
-                <div className="flex items-center justify-center gap-2 text-[12.5px] text-text-muted pt-2">
-                  <Loader2 className="w-4 h-4 animate-spin text-accent-text" />
-                  <span>Ожидание подключения соперника...</span>
-                </div>
-              </div>
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    fullWidth
+                    onClick={handleReturnToTournament}
+                    leftIcon={<ArrowLeft className="w-4 h-4" />}
+                  >
+                    Вернуться в турнир
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <div className="space-y-4">
+                    <div className="rounded-subcard bg-sidebar border border-border-subtle p-4 space-y-2 text-center">
+                      <div className="text-[12px] text-text-muted">Код вашей комнаты</div>
+                      <div className="font-mono text-[24px] font-bold tracking-[0.18em] text-accent-text select-all">
+                        {online.roomId}
+                      </div>
+                      <div className="text-[12px] text-text-secondary">
+                        {online.myColor === 'w' ? 'Вы играете белыми' : 'Вы играете чёрными'} ·{' '}
+                        {activeGame?.timeControl.displayTime ?? activeTimeDisplay}
+                      </div>
+                    </div>
 
-              <Button variant="secondary" size="md" fullWidth onClick={handleLeaveToLobby}>
-                Отменить комнату
-              </Button>
+                    {online.inviteUrl && (
+                      <div className="space-y-2">
+                        <div className="text-[12px] font-medium text-text-secondary">
+                          Отправьте эту ссылку другу:
+                        </div>
+                        <div className="rounded-control bg-elevated border border-border-subtle px-3 py-2 text-[12px] font-mono text-text-secondary break-all select-all">
+                          {online.inviteUrl}
+                        </div>
+                        <Button
+                          variant="primary"
+                          size="md"
+                          fullWidth
+                          onClick={handleCopyInvite}
+                          leftIcon={
+                            copiedLink ? (
+                              <Check className="w-4 h-4" />
+                            ) : (
+                              <Copy className="w-4 h-4" />
+                            )
+                          }
+                        >
+                          {copiedLink ? 'Ссылка скопирована' : 'Скопировать ссылку'}
+                        </Button>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-center gap-2 text-[12.5px] text-text-muted pt-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-accent-text" />
+                      <span>Ожидание подключения соперника...</span>
+                    </div>
+                  </div>
+
+                  <Button variant="secondary" size="md" fullWidth onClick={handleLeaveToLobby}>
+                    Отменить комнату
+                  </Button>
+                </>
+              )}
             </div>
           )}
 
@@ -1773,6 +2328,18 @@ export const PlayPage: React.FC = () => {
               (online.matchPhase === 'playing' || online.matchPhase === 'finished'))) &&
             activeGame && (
               <>
+                {activeTournamentCtx && (
+                  <div className="px-4 py-2 border-b border-border-divider bg-gold/10 flex items-center justify-between gap-2 text-[12px] shrink-0">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-gold min-w-0 truncate">
+                      <Trophy className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{activeTournamentCtx.tournamentName}</span>
+                    </span>
+                    <span className="text-text-secondary shrink-0">
+                      {activeTournamentCtx.roundName}
+                    </span>
+                  </div>
+                )}
+
                 <div className="px-4 py-2.5 border-b border-border-divider bg-sidebar/40 flex items-center justify-between gap-2 text-[12px] shrink-0">
                   <span className="font-medium text-text-secondary">
                     {myColor === 'w' ? 'Вы играете белыми' : 'Вы играете чёрными'}
@@ -1898,11 +2465,50 @@ export const PlayPage: React.FC = () => {
                       </div>
                     )}
 
+                    {activeTournamentCtx && (
+                      <>
+                        {tournamentRecordStatus === 'saving' && (
+                          <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2 flex items-center gap-2 text-[12px] text-text-secondary">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-accent-text shrink-0" />
+                            <span>Сохранение результата в турнире...</span>
+                          </div>
+                        )}
+                        {tournamentRecordStatus === 'saved' && (
+                          <div className="rounded-subcard bg-success-surface border border-border-success px-3 py-2 flex items-center gap-2 text-[12px] text-success-text">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Результат зафиксирован в турнире</span>
+                          </div>
+                        )}
+                        {tournamentRecordStatus === 'tiebreak_required' && (
+                          <div className="rounded-subcard bg-accent-surface border border-border-accent px-3 py-2 text-[12px] text-accent-text">
+                            В системе на выбывание ничья — сыграйте переигровку со сменой цветов.
+                          </div>
+                        )}
+                        {tournamentRecordStatus === 'error' && (
+                          <div className="rounded-subcard bg-danger/10 border border-danger/35 px-3 py-2 space-y-1.5 text-[11.5px] text-[#f08b8b]">
+                            <div>
+                              {tournamentRecordError ||
+                                'Не удалось записать результат в турнир.'}
+                            </div>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => void submitTournamentMatchResult(true)}
+                            >
+                              Повторить запись
+                            </Button>
+                          </div>
+                        )}
+                      </>
+                    )}
+
                     {activeSessionKind === 'online' &&
                       opponentRematchSent &&
                       !myRematchSent && (
                         <div className="text-[12px] font-medium text-accent-text text-center">
-                          Соперник ждёт вас на реванш!
+                          {activeTournamentCtx
+                            ? 'Соперник ждёт переигровку!'
+                            : 'Соперник ждёт вас на реванш!'}
                         </div>
                       )}
 
@@ -1916,7 +2522,7 @@ export const PlayPage: React.FC = () => {
                         >
                           Реванш
                         </Button>
-                      ) : (
+                      ) : canRequestMatchRematch ? (
                         <Button
                           variant="primary"
                           size="sm"
@@ -1924,11 +2530,26 @@ export const PlayPage: React.FC = () => {
                           onClick={online.requestRematch}
                           leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
                         >
-                          {myRematchSent
-                            ? 'Ждём реванш...'
-                            : opponentRematchSent
-                              ? 'Принять реванш'
-                              : 'Реванш'}
+                          {activeTournamentCtx
+                            ? myRematchSent
+                              ? 'Ждём...'
+                              : opponentRematchSent
+                                ? 'Принять переигровку'
+                                : 'Переигровка'
+                            : myRematchSent
+                              ? 'Ждём реванш...'
+                              : opponentRematchSent
+                                ? 'Принять реванш'
+                                : 'Реванш'}
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={handleReturnToTournament}
+                          leftIcon={<Trophy className="w-3.5 h-3.5" />}
+                        >
+                          В турнир
                         </Button>
                       )}
                       <Button
@@ -1942,14 +2563,26 @@ export const PlayPage: React.FC = () => {
                       </Button>
                     </div>
 
-                    <Button
-                      variant="subtle"
-                      size="sm"
-                      fullWidth
-                      onClick={handleLeaveToLobby}
-                    >
-                      Вернуться в лобби
-                    </Button>
+                    {activeTournamentCtx ? (
+                      <Button
+                        variant="subtle"
+                        size="sm"
+                        fullWidth
+                        onClick={handleReturnToTournament}
+                        leftIcon={<ArrowLeft className="w-3.5 h-3.5" />}
+                      >
+                        Вернуться в турнир
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="subtle"
+                        size="sm"
+                        fullWidth
+                        onClick={handleLeaveToLobby}
+                      >
+                        Вернуться в лобби
+                      </Button>
+                    )}
                   </div>
                 ) : (
                   /* Active Match Footer Controls (Desktop only — mobile uses the 5-button dock below the board) */
@@ -2034,11 +2667,23 @@ export const PlayPage: React.FC = () => {
             open={resultModalOpen}
             game={activeGame}
             ratingOutcome={activeRatingOutcome}
+            tournamentInfo={
+              activeTournamentCtx
+                ? {
+                    tournamentName: activeTournamentCtx.tournamentName,
+                    roundName: activeTournamentCtx.roundName,
+                    recordStatus: tournamentRecordStatus,
+                    recordError: tournamentRecordError,
+                    onReturnToTournament: handleReturnToTournament,
+                    onRetrySave: () => void submitTournamentMatchResult(true),
+                  }
+                : undefined
+            }
             onNewGame={handleLeaveToLobby}
             onRematch={
               activeSessionKind === 'bot'
                 ? bot.rematch
-                : online.opponentConnected
+                : canRequestMatchRematch
                   ? online.requestRematch
                   : undefined
             }

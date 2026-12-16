@@ -552,6 +552,15 @@ export interface Database {
         };
         Returns: Database['public']['Tables']['tournaments']['Row'];
       };
+      record_tournament_match_result: {
+        Args: {
+          p_tournament_id: string;
+          p_match_id: string;
+          p_result: 'white_win' | 'black_win' | 'draw';
+          p_pgn?: string | null;
+        };
+        Returns: Database['public']['Tables']['tournaments']['Row'];
+      };
       is_username_available: {
         Args: {
           candidate_username: string;

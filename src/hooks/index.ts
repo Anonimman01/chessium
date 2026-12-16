@@ -21,7 +21,10 @@ export type {
   OnlineConnectionStatus,
   OnlineLobbyStats,
   OnlineMatchPhase,
+  OnlineMatchRatingOutcome,
+  OnlineTournamentContext,
   RoomTimeControlRequest,
+  TournamentMatchLaunchConfig,
 } from './useOnlineChessGame';
 export {usePWAInstall} from './usePWAInstall';
 export {useOnlineStatus} from './useOnlineStatus';

@@ -1,5 +1,5 @@
 import React, {useId, useRef} from 'react';
-import {Loader2, Microscope, Plus, Scale, TrendingUp, Trophy, X} from 'lucide-react';
+import {AlertCircle, CheckCircle2, Loader2, Microscope, Plus, RefreshCw, Scale, TrendingUp, Trophy, X} from 'lucide-react';
 import {
   ChessGameState,
   formatGameResultText,
@@ -10,10 +10,20 @@ import {useDialogAccessibility} from '../../hooks';
 import type {OnlineMatchRatingOutcome} from '../../hooks/useOnlineChessGame';
 import {Badge, Button} from '../ui';
 
+export interface GameResultTournamentInfo {
+  tournamentName: string;
+  roundName: string;
+  recordStatus: 'idle' | 'saving' | 'saved' | 'error' | 'tiebreak_required';
+  recordError?: string | null;
+  onReturnToTournament: () => void;
+  onRetrySave?: () => void;
+}
+
 export interface GameResultModalProps {
   open: boolean;
   game: ChessGameState;
   ratingOutcome?: OnlineMatchRatingOutcome;
+  tournamentInfo?: GameResultTournamentInfo;
   onNewGame: () => void;
   onRematch?: () => void;
   rematchWaiting?: boolean;
@@ -26,6 +36,7 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
   open,
   game,
   ratingOutcome,
+  tournamentInfo,
   onNewGame,
   onRematch,
   rematchWaiting = false,
@@ -152,9 +163,60 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
           </div>
         )}
 
+        {tournamentInfo && (
+          <div className="space-y-2">
+            {tournamentInfo.recordStatus === 'saving' && (
+              <div className="rounded-subcard bg-sidebar border border-border-subtle px-3.5 py-2.5 flex items-center gap-2 text-[12.5px] text-text-secondary">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-accent-text shrink-0" />
+                <span>Сохранение результата в турнире «{tournamentInfo.tournamentName}»...</span>
+              </div>
+            )}
+
+            {tournamentInfo.recordStatus === 'saved' && (
+              <div className="rounded-subcard bg-success-surface border border-border-success px-3.5 py-2.5 flex items-start gap-2 text-[12.5px] text-success-text">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  Результат зафиксирован в турнире «{tournamentInfo.tournamentName}» (
+                  {tournamentInfo.roundName}).
+                </span>
+              </div>
+            )}
+
+            {tournamentInfo.recordStatus === 'tiebreak_required' && (
+              <div className="rounded-subcard bg-accent-surface border border-border-accent px-3.5 py-2.5 text-[12.5px] text-accent-text">
+                В системе на выбывание ничья не продвигает участника дальше — сыграйте переигровку со сменой цветов.
+              </div>
+            )}
+
+            {tournamentInfo.recordStatus === 'error' && (
+              <div className="rounded-subcard bg-danger/10 border border-danger/35 px-3.5 py-2.5 space-y-2 text-[12px] text-[#f08b8b]">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    {tournamentInfo.recordError ||
+                      'Не удалось автоматически записать результат в турнир.'}
+                  </span>
+                </div>
+                {tournamentInfo.onRetrySave && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={tournamentInfo.onRetrySave}
+                    leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                  >
+                    Повторить запись результата
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {rematchOpponentRequested && !rematchWaiting && (
           <div className="rounded-subcard bg-accent-surface border border-border-accent px-3 py-2 text-[12.5px] font-medium text-accent-text">
-            Соперник предлагает реванш со сменой цвета.
+            {tournamentInfo
+              ? 'Соперник готов к переигровке со сменой цвета.'
+              : 'Соперник предлагает реванш со сменой цвета.'}
           </div>
         )}
 
@@ -179,21 +241,38 @@ export const GameResultModal: React.FC<GameResultModalProps> = ({
               disabled={rematchWaiting}
               onClick={onRematch}
             >
-              {rematchWaiting
-                ? 'Ожидание реванша...'
-                : rematchOpponentRequested
-                  ? 'Принять реванш'
-                  : 'Реванш'}
+              {tournamentInfo
+                ? rematchWaiting
+                  ? 'Ожидание переигровки...'
+                  : rematchOpponentRequested
+                    ? 'Принять переигровку'
+                    : 'Переигровка'
+                : rematchWaiting
+                  ? 'Ожидание реванша...'
+                  : rematchOpponentRequested
+                    ? 'Принять реванш'
+                    : 'Реванш'}
             </Button>
           )}
-          <Button
-            variant={onRematch ? 'secondary' : 'primary'}
-            size="md"
-            onClick={onNewGame}
-            leftIcon={<Plus className="w-4 h-4" strokeWidth={1.75} />}
-          >
-            Новая партия
-          </Button>
+          {tournamentInfo ? (
+            <Button
+              variant={onRematch ? 'secondary' : 'primary'}
+              size="md"
+              onClick={tournamentInfo.onReturnToTournament}
+              leftIcon={<Trophy className="w-4 h-4" strokeWidth={1.75} />}
+            >
+              Вернуться в турнир
+            </Button>
+          ) : (
+            <Button
+              variant={onRematch ? 'secondary' : 'primary'}
+              size="md"
+              onClick={onNewGame}
+              leftIcon={<Plus className="w-4 h-4" strokeWidth={1.75} />}
+            >
+              Новая партия
+            </Button>
+          )}
         </div>
       </div>
     </div>

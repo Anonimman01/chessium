@@ -1,5 +1,9 @@
 export {GameControlsPanel, type GameControlsPanelProps} from './GameControlsPanel';
-export {GameResultModal, type GameResultModalProps} from './GameResultModal';
+export {
+  GameResultModal,
+  type GameResultModalProps,
+  type GameResultTournamentInfo,
+} from './GameResultModal';
 export {MoveHistoryPanel, type MoveHistoryPanelProps} from './MoveHistoryPanel';
 export {
   NewGameConfirmDialog,

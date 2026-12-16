@@ -7,6 +7,7 @@ import {
   RatingPool,
   RatingStoreState,
   STANDARD_INITIAL_FEN,
+  TimeControlConfig,
   buildRecentPlayedGameRecord,
   computeLiveClock,
   createEmptyRatingStore,
@@ -61,6 +62,22 @@ export interface RoomTimeControlRequest {
   customIncrement?: number;
 }
 
+export interface OnlineTournamentContext {
+  tournamentId: string;
+  tournamentName: string;
+  format: 'round_robin' | 'single_elimination';
+  matchId: string;
+  roundName: string;
+  expectedWhiteId: string;
+  expectedBlackId: string;
+}
+
+export interface TournamentMatchLaunchConfig extends OnlineTournamentContext {
+  expectedWhiteName: string;
+  expectedBlackName: string;
+  timeControl: TimeControlConfig;
+}
+
 export type OnlineMatchRatingOutcome =
   | {status: 'idle'}
   | {status: 'pending'; pool: RatingPool}
@@ -73,7 +90,12 @@ export type OnlineMatchRatingOutcome =
     }
   | {
       status: 'unrated';
-      reason: 'guest_self' | 'guest_opponent' | 'too_short' | 'not_configured';
+      reason:
+        | 'guest_self'
+        | 'guest_opponent'
+        | 'too_short'
+        | 'not_configured'
+        | 'tournament';
       message: string;
     }
   | {status: 'error'; message: string; queued: boolean};
@@ -157,10 +179,35 @@ export function resolveGameServerWsUrl(): string {
 const MAX_INITIAL_WS_RETRIES = 2;
 const MAX_SESSION_WS_RETRIES = 5;
 
+function parseTournamentContext(raw: unknown): OnlineTournamentContext | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (
+    typeof obj.tournamentId !== 'string' ||
+    typeof obj.matchId !== 'string' ||
+    (obj.format !== 'round_robin' && obj.format !== 'single_elimination') ||
+    typeof obj.expectedWhiteId !== 'string' ||
+    typeof obj.expectedBlackId !== 'string'
+  ) {
+    return null;
+  }
+  return {
+    tournamentId: obj.tournamentId,
+    tournamentName:
+      typeof obj.tournamentName === 'string' ? obj.tournamentName : 'Турнир',
+    format: obj.format,
+    matchId: obj.matchId,
+    roundName: typeof obj.roundName === 'string' ? obj.roundName : 'Матч',
+    expectedWhiteId: obj.expectedWhiteId,
+    expectedBlackId: obj.expectedBlackId,
+  };
+}
+
 export function useOnlineChessGame(
   initialRoomCode: string | null,
   preferredPool: RatingPool = 'blitz',
-  shouldConnect = true
+  shouldConnect = true,
+  tournamentLaunch: TournamentMatchLaunchConfig | null = null
 ) {
   const {authStatus, user, isConfigured} = useAuth();
   const profile = usePlayerProfile();
@@ -193,6 +240,8 @@ export function useOnlineChessGame(
     w: false,
     b: false,
   });
+  const [tournamentContext, setTournamentContext] =
+    useState<OnlineTournamentContext | null>(null);
   const [game, setGame] = useState<ChessGameState | null>(null);
   const [liveClock, setLiveClock] = useState<{whiteMs: number; blackMs: number}>({
     whiteMs: 180_000,
@@ -219,6 +268,7 @@ export function useOnlineChessGame(
 
   const gameRef = useRef<ChessGameState | null>(null);
   const roomIdRef = useRef<string | null>(null);
+  const tournamentContextRef = useRef<OnlineTournamentContext | null>(null);
   const soundEnabledRef = useRef(soundEnabled);
   const recordedGameKeysRef = useRef<Set<string>>(new Set());
   const recordedReplayKeysRef = useRef<Set<string>>(new Set());
@@ -238,6 +288,7 @@ export function useOnlineChessGame(
 
   gameRef.current = game;
   roomIdRef.current = roomId;
+  tournamentContextRef.current = tournamentContext;
   soundEnabledRef.current = soundEnabled;
 
   // Load and sync authenticated user's cloud rating store
@@ -543,6 +594,7 @@ export function useOnlineChessGame(
             setOpponentConnected(Boolean(msg.opponentConnected));
             setDrawOfferBy(null);
             setRematchBy({w: false, b: false});
+            setTournamentContext(parseTournamentContext(msg.tournamentContext));
             setErrorMessage(null);
             setMatchPhase('waiting_friend');
             if (nextGame) {
@@ -572,6 +624,7 @@ export function useOnlineChessGame(
             setRematchBy(
               (msg.rematchBy as {w: boolean; b: boolean}) ?? {w: false, b: false}
             );
+            setTournamentContext(parseTournamentContext(msg.tournamentContext));
             setErrorMessage(null);
             if (nextGame) {
               setMatchPhase(
@@ -597,6 +650,9 @@ export function useOnlineChessGame(
             setRematchBy(
               (msg.rematchBy as {w: boolean; b: boolean}) ?? {w: false, b: false}
             );
+            if (msg.tournamentContext !== undefined) {
+              setTournamentContext(parseTournamentContext(msg.tournamentContext));
+            }
             if (nextGame) {
               setMatchPhase(
                 nextGame.status === 'waiting'
@@ -619,6 +675,7 @@ export function useOnlineChessGame(
             setMyColor(null);
             setDrawOfferBy(null);
             setRematchBy({w: false, b: false});
+            setTournamentContext(null);
             setOpponentConnected(false);
             setViewPlyState(null);
             setMatchPhase('lobby');
@@ -710,6 +767,7 @@ export function useOnlineChessGame(
         setMyColor(null);
         setDrawOfferBy(null);
         setRematchBy({w: false, b: false});
+        setTournamentContext(null);
         setOpponentConnected(false);
         setViewPlyState(null);
       }
@@ -718,6 +776,35 @@ export function useOnlineChessGame(
     }
 
     if (authStatus !== 'authenticated' || !user || connectionStatus !== 'connected') {
+      return;
+    }
+
+    if (tournamentLaunch) {
+      const alreadyInTargetTournamentRoom =
+        Boolean(gameRef.current) &&
+        tournamentContextRef.current?.tournamentId === tournamentLaunch.tournamentId &&
+        tournamentContextRef.current?.matchId === tournamentLaunch.matchId;
+      if (alreadyInTargetTournamentRoom) {
+        return;
+      }
+
+      const actionKey = `tournament:${user.id}:${tournamentLaunch.tournamentId}:${tournamentLaunch.matchId}`;
+      if (lastAutoJoinKeyRef.current === actionKey) return;
+      lastAutoJoinKeyRef.current = actionKey;
+
+      sendPayload({
+        type: 'join_tournament_match',
+        tournamentId: tournamentLaunch.tournamentId,
+        tournamentName: tournamentLaunch.tournamentName,
+        format: tournamentLaunch.format,
+        matchId: tournamentLaunch.matchId,
+        roundName: tournamentLaunch.roundName,
+        expectedWhiteId: tournamentLaunch.expectedWhiteId,
+        expectedBlackId: tournamentLaunch.expectedBlackId,
+        expectedWhiteName: tournamentLaunch.expectedWhiteName,
+        expectedBlackName: tournamentLaunch.expectedBlackName,
+        timeControl: tournamentLaunch.timeControl,
+      });
       return;
     }
 
@@ -758,7 +845,7 @@ export function useOnlineChessGame(
         playerToken: stored.playerToken,
       });
     }
-  }, [authStatus, user, connectionStatus, initialRoomCode, sendPayload]);
+  }, [authStatus, user, connectionStatus, initialRoomCode, tournamentLaunch, sendPayload]);
 
   // Smooth local clock countdown synchronized with server time
   useEffect(() => {
@@ -874,6 +961,7 @@ export function useOnlineChessGame(
     setMyColor(null);
     setDrawOfferBy(null);
     setRematchBy({w: false, b: false});
+    setTournamentContext(null);
     setOpponentConnected(false);
     setViewPlyState(null);
     setMatchPhase('lobby');
@@ -996,6 +1084,15 @@ export function useOnlineChessGame(
       }
     }
 
+    if (game.mode === 'tournament') {
+      setRatingOutcome({
+        status: 'unrated',
+        reason: 'tournament',
+        message: 'Турнирная партия — результат засчитан в турнире (без изменения Elo).',
+      });
+      return;
+    }
+
     const pool = resolveRatingPoolFromTimeControl(game.timeControl);
 
     if (!isConfigured || !supabase) {
@@ -1104,6 +1201,7 @@ export function useOnlineChessGame(
     opponentConnected,
     drawOfferBy,
     rematchBy,
+    tournamentContext,
     game,
     liveClock,
     orientation,

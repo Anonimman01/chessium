@@ -6,6 +6,7 @@ import {
   MoveInput,
   PieceColor,
   TIME_CONTROL_PRESETS,
+  TOURNAMENT_TIME_CONTROLS,
   TimeControlConfig,
   acceptDrawAgreementState,
   applyLocalMove,
@@ -58,6 +59,16 @@ interface RoomPlayerSlot {
   connected: boolean;
 }
 
+export interface TournamentMatchContext {
+  tournamentId: string;
+  tournamentName: string;
+  format: 'round_robin' | 'single_elimination';
+  matchId: string;
+  roundName: string;
+  expectedWhiteId: string;
+  expectedBlackId: string;
+}
+
 export interface GameRoomRecord {
   id: string;
   inviteOnly: boolean;
@@ -67,6 +78,7 @@ export interface GameRoomRecord {
   preferredHostColor: PreferredSide;
   drawOfferBy: PieceColor | null;
   rematchBy: {w: boolean; b: boolean};
+  tournamentContext?: TournamentMatchContext;
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -156,6 +168,33 @@ export function resolveRoomTimeControl(
   return TIME_CONTROL_PRESETS[2]; // 3+0 Blitz default
 }
 
+export function resolveTournamentTimeControl(raw: unknown): TimeControlConfig {
+  if (raw && typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    if (typeof obj.id === 'string') {
+      const tPreset = TOURNAMENT_TIME_CONTROLS.find((p) => p.id === obj.id);
+      if (tPreset) return tPreset;
+      const rPreset = TIME_CONTROL_PRESETS.find((p) => p.id === obj.id);
+      if (rPreset) return rPreset;
+    }
+    if (
+      typeof obj.initialSeconds === 'number' &&
+      Number.isFinite(obj.initialSeconds) &&
+      obj.initialSeconds >= 60
+    ) {
+      const minutes = Math.max(1, Math.round(obj.initialSeconds / 60));
+      const increment =
+        typeof obj.incrementSeconds === 'number' &&
+        Number.isFinite(obj.incrementSeconds)
+          ? Math.max(0, Math.round(obj.incrementSeconds))
+          : 0;
+      const custom = createCustomTimeControl(minutes, increment);
+      if (custom.ok) return custom.config;
+    }
+  }
+  return resolveRoomTimeControl(raw as RoomTimeControlInput | undefined);
+}
+
 function chooseMatchColors(
   prefA: PreferredSide,
   prefB: PreferredSide
@@ -171,6 +210,7 @@ function chooseMatchColors(
 export class ChessGameServerManager {
   private readonly clients = new Map<string, ConnectedSocketMeta>();
   private readonly rooms = new Map<string, GameRoomRecord>();
+  private readonly tournamentRoomIds = new Map<string, string>();
   private readonly queue: QueueEntry[] = [];
   private clockInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -252,7 +292,7 @@ export class ChessGameServerManager {
           !room.whiteSlot?.connected &&
           !room.blackSlot?.connected
         ) {
-          this.rooms.delete(room.id);
+          this.deleteRoom(room.id);
         }
       }
     }
@@ -302,6 +342,10 @@ export class ChessGameServerManager {
       case 'join_room':
         if (!this.requireAuthenticatedClient(client)) return;
         this.handleJoinRoom(client, msg);
+        break;
+      case 'join_tournament_match':
+        if (!this.requireAuthenticatedClient(client)) return;
+        this.handleJoinTournamentMatch(client, msg);
         break;
       case 'rejoin_room':
         if (!this.requireAuthenticatedClient(client)) return;
@@ -636,6 +680,260 @@ export class ChessGameServerManager {
     this.broadcastRoomState(room);
   }
 
+  private buildTournamentRoomKey(tournamentId: string, matchId: string): string {
+    return `${tournamentId}::${matchId}`;
+  }
+
+  private deleteRoom(roomId: string): void {
+    const room = this.rooms.get(roomId);
+    if (room?.tournamentContext) {
+      const key = this.buildTournamentRoomKey(
+        room.tournamentContext.tournamentId,
+        room.tournamentContext.matchId
+      );
+      if (this.tournamentRoomIds.get(key) === roomId) {
+        this.tournamentRoomIds.delete(key);
+      }
+    }
+    this.rooms.delete(roomId);
+  }
+
+  private handleJoinTournamentMatch(
+    client: ConnectedSocketMeta,
+    msg: Record<string, unknown>
+  ): void {
+    const tournamentId =
+      typeof msg.tournamentId === 'string' ? msg.tournamentId.trim().slice(0, 128) : '';
+    const matchId =
+      typeof msg.matchId === 'string' ? msg.matchId.trim().slice(0, 128) : '';
+    const tournamentName =
+      typeof msg.tournamentName === 'string' && msg.tournamentName.trim()
+        ? msg.tournamentName.trim().slice(0, 120)
+        : 'Турнир';
+    const roundName =
+      typeof msg.roundName === 'string' && msg.roundName.trim()
+        ? msg.roundName.trim().slice(0, 64)
+        : 'Матч';
+    const format =
+      msg.format === 'single_elimination'
+        ? 'single_elimination'
+        : msg.format === 'round_robin'
+          ? 'round_robin'
+          : null;
+    const expectedWhiteId =
+      typeof msg.expectedWhiteId === 'string'
+        ? msg.expectedWhiteId.trim().slice(0, 128)
+        : '';
+    const expectedBlackId =
+      typeof msg.expectedBlackId === 'string'
+        ? msg.expectedBlackId.trim().slice(0, 128)
+        : '';
+
+    if (
+      !tournamentId ||
+      !matchId ||
+      !format ||
+      !expectedWhiteId ||
+      !expectedBlackId ||
+      expectedWhiteId === expectedBlackId
+    ) {
+      this.sendError(client, 'Некорректные данные турнирного матча.');
+      return;
+    }
+
+    if (
+      client.identity.id !== expectedWhiteId &&
+      client.identity.id !== expectedBlackId
+    ) {
+      this.sendError(client, 'Вы не являетесь участником этого турнирного матча.');
+      return;
+    }
+
+    const myColor: PieceColor =
+      client.identity.id === expectedWhiteId ? 'w' : 'b';
+    const key = this.buildTournamentRoomKey(tournamentId, matchId);
+    const existingRoomId = this.tournamentRoomIds.get(key);
+    const existingRoom = existingRoomId ? this.rooms.get(existingRoomId) : undefined;
+
+    if (existingRoomId && !existingRoom) {
+      this.tournamentRoomIds.delete(key);
+    }
+
+    if (existingRoom) {
+      if (existingRoom.whiteSlot?.identity.id === client.identity.id) {
+        if (client.roomId && client.roomId !== existingRoom.id) {
+          this.detachClientFromWaitingRoom(client);
+        }
+        this.removeFromQueue(client.socketId);
+        this.rebindSlot(existingRoom, existingRoom.whiteSlot, 'w', client);
+        return;
+      }
+
+      if (existingRoom.blackSlot?.identity.id === client.identity.id) {
+        if (client.roomId && client.roomId !== existingRoom.id) {
+          this.detachClientFromWaitingRoom(client);
+        }
+        this.removeFromQueue(client.socketId);
+        this.rebindSlot(existingRoom, existingRoom.blackSlot, 'b', client);
+        return;
+      }
+
+      if (existingRoom.game.status !== 'waiting') {
+        this.sendError(client, 'Этот турнирный матч уже идёт или завершён.');
+        return;
+      }
+
+      const targetSlotAlreadyOccupied =
+        (myColor === 'w' && existingRoom.whiteSlot !== null) ||
+        (myColor === 'b' && existingRoom.blackSlot !== null);
+      if (targetSlotAlreadyOccupied) {
+        this.sendError(client, 'Место в турнирном матче уже занято.');
+        return;
+      }
+
+      if (client.roomId && client.roomId !== existingRoom.id) {
+        this.detachClientFromWaitingRoom(client);
+      }
+      this.removeFromQueue(client.socketId);
+
+      const joinToken = generateId(12);
+      const joinSlot: RoomPlayerSlot = {
+        token: joinToken,
+        socketId: client.socketId,
+        identity: client.identity,
+        connected: true,
+      };
+
+      if (myColor === 'w') {
+        existingRoom.whiteSlot = joinSlot;
+        existingRoom.game = {
+          ...existingRoom.game,
+          white: {...client.identity, color: 'w'},
+        };
+      } else {
+        existingRoom.blackSlot = joinSlot;
+        existingRoom.game = {
+          ...existingRoom.game,
+          black: {...client.identity, color: 'b'},
+        };
+      }
+
+      existingRoom.game = {
+        ...existingRoom.game,
+        status: 'in_progress',
+        isPaused: false,
+        clock: {
+          ...existingRoom.game.clock,
+          activeColor: 'w',
+          lastTickAt: null,
+        },
+      };
+      existingRoom.updatedAtMs = Date.now();
+
+      client.roomId = existingRoom.id;
+      client.playerToken = joinToken;
+
+      if (existingRoom.whiteSlot?.socketId) {
+        const wClient = this.clients.get(existingRoom.whiteSlot.socketId);
+        if (wClient) {
+          this.notifyRoomJoined(
+            existingRoom,
+            wClient,
+            'w',
+            existingRoom.whiteSlot.token,
+            true
+          );
+        }
+      }
+      if (existingRoom.blackSlot?.socketId) {
+        const bClient = this.clients.get(existingRoom.blackSlot.socketId);
+        if (bClient) {
+          this.notifyRoomJoined(
+            existingRoom,
+            bClient,
+            'b',
+            existingRoom.blackSlot.token,
+            true
+          );
+        }
+      }
+      this.broadcastLobbyStats();
+      return;
+    }
+
+    this.detachClientFromWaitingRoom(client);
+    this.removeFromQueue(client.socketId);
+
+    const timeControl = resolveTournamentTimeControl(msg.timeControl);
+    let roomId = generateRoomCode();
+    while (this.rooms.has(roomId)) {
+      roomId = generateRoomCode();
+    }
+
+    const hostToken = generateId(12);
+    const opponentName =
+      myColor === 'w'
+        ? typeof msg.expectedBlackName === 'string' && msg.expectedBlackName.trim()
+          ? msg.expectedBlackName.trim().slice(0, 48)
+          : 'Ожидание соперника...'
+        : typeof msg.expectedWhiteName === 'string' && msg.expectedWhiteName.trim()
+          ? msg.expectedWhiteName.trim().slice(0, 48)
+          : 'Ожидание соперника...';
+
+    const placeholderOpponent: PlayerIdentityPayload = {
+      id: myColor === 'w' ? expectedBlackId : expectedWhiteId,
+      username: opponentName,
+      rating: null,
+    };
+
+    const game = createInitialGameState({
+      id: roomId,
+      mode: 'tournament',
+      timeControl,
+      white: myColor === 'w' ? client.identity : placeholderOpponent,
+      black: myColor === 'b' ? client.identity : placeholderOpponent,
+    });
+
+    const hostSlot: RoomPlayerSlot = {
+      token: hostToken,
+      socketId: client.socketId,
+      identity: client.identity,
+      connected: true,
+    };
+
+    const tournamentContext: TournamentMatchContext = {
+      tournamentId,
+      tournamentName,
+      format,
+      matchId,
+      roundName,
+      expectedWhiteId,
+      expectedBlackId,
+    };
+
+    const room: GameRoomRecord = {
+      id: roomId,
+      inviteOnly: true,
+      game,
+      whiteSlot: myColor === 'w' ? hostSlot : null,
+      blackSlot: myColor === 'b' ? hostSlot : null,
+      preferredHostColor: myColor,
+      drawOfferBy: null,
+      rematchBy: {w: false, b: false},
+      tournamentContext,
+      createdAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+    };
+
+    this.rooms.set(roomId, room);
+    this.tournamentRoomIds.set(key, roomId);
+    client.roomId = roomId;
+    client.playerToken = hostToken;
+
+    this.notifyRoomJoined(room, client, myColor, hostToken, false);
+    this.broadcastLobbyStats();
+  }
+
   private handleLeaveRoom(client: ConnectedSocketMeta): void {
     this.detachClientFromWaitingRoom(client);
     client.roomId = null;
@@ -649,7 +947,7 @@ export class ChessGameServerManager {
     const room = this.rooms.get(client.roomId);
     if (!room) return;
     if (room.game.status === 'waiting') {
-      this.rooms.delete(room.id);
+      this.deleteRoom(room.id);
     }
     client.roomId = null;
     client.playerToken = null;
@@ -857,6 +1155,18 @@ export class ChessGameServerManager {
     if (!isTerminalStatus(room.game.status)) return;
     if (!room.whiteSlot || !room.blackSlot) return;
 
+    if (
+      room.tournamentContext &&
+      (room.tournamentContext.format !== 'single_elimination' ||
+        room.game.winner !== 'draw')
+    ) {
+      this.sendError(
+        client,
+        'В турнирном матче переигровка доступна только после ничьей в системе на выбывание.'
+      );
+      return;
+    }
+
     room.rematchBy[color] = true;
     room.updatedAtMs = Date.now();
 
@@ -929,7 +1239,7 @@ export class ChessGameServerManager {
         !room.whiteSlot?.connected &&
         !room.blackSlot?.connected
       ) {
-        this.rooms.delete(roomId);
+        this.deleteRoom(roomId);
       }
     }
 
@@ -953,6 +1263,9 @@ export class ChessGameServerManager {
       game: room.game,
       drawOfferBy: room.drawOfferBy,
       rematchBy: room.rematchBy,
+      ...(room.tournamentContext
+        ? {tournamentContext: room.tournamentContext}
+        : {}),
       opponentConnected:
         myColor === 'w'
           ? Boolean(room.blackSlot?.connected)
@@ -978,6 +1291,9 @@ export class ChessGameServerManager {
         game: room.game,
         drawOfferBy: room.drawOfferBy,
         rematchBy: room.rematchBy,
+        ...(room.tournamentContext
+          ? {tournamentContext: room.tournamentContext}
+          : {}),
         opponentConnected: Boolean(opponentSlot?.connected),
         serverNow: now,
       });
