@@ -293,6 +293,7 @@ function makeAuthValue(
     isPasswordRecovery: false,
     signUp: async () => ({ok: false}),
     signIn: async () => ({ok: false}),
+    signInWithGoogle: async () => ({ok: false}),
     signOut: async () => ({ok: true}),
     resetPassword: async () => ({ok: true}),
     updatePassword: async () => ({ok: true}),

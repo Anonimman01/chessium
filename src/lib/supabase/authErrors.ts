@@ -121,6 +121,20 @@ export function translateAuthError(error: unknown): string {
     return 'Не удалось подключиться к серверу. Проверьте интернет-соединение и попробуйте снова.';
   }
 
+  if (
+    code === 'validation_failed' &&
+    (message.includes('provider is not enabled') || message.includes('unsupported provider'))
+  ) {
+    return 'Вход через Google не включён в настройках Supabase.';
+  }
+
+  if (
+    message.includes('provider is not enabled') ||
+    message.includes('unsupported provider')
+  ) {
+    return 'Вход через Google пока не включён в настройках Supabase.';
+  }
+
   if (message.includes('переменные окружения') || message.includes('не настроен')) {
     return 'Сервис аккаунтов не настроен в этом окружении.';
   }

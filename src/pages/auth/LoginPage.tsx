@@ -5,6 +5,7 @@ import {ChessiumLogoIcon} from '../../components/Icons';
 import {Button, Card, Input} from '../../components/ui';
 import {useAuth} from '../../contexts/AuthContext';
 import {validateEmail} from '../../lib/supabase/authValidation';
+import {GoogleOAuthButton} from './GoogleOAuthButton';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -169,6 +170,12 @@ export const LoginPage: React.FC = () => {
               Войти
             </Button>
           </form>
+
+          <GoogleOAuthButton
+            redirectTo={redirectTo}
+            disabled={!isConfigured || submitting}
+            onError={setSubmitError}
+          />
 
           <div className="pt-3 border-t border-border-divider flex flex-col sm:flex-row items-center justify-between gap-2 text-[12.5px] text-text-secondary">
             <span>Нет аккаунта?</span>

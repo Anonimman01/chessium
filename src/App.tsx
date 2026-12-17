@@ -15,10 +15,12 @@ import {MessagesPage} from './pages/MessagesPage';
 import {NotFoundPage} from './pages/NotFoundPage';
 import {PlayPage} from './pages/PlayPage';
 import {PlayerProfilePage} from './pages/PlayerProfilePage';
+import {PrivacyPage} from './pages/PrivacyPage';
 import {ProfilePage} from './pages/ProfilePage';
 import {PuzzlesPage} from './pages/PuzzlesPage';
 import {RatingPage} from './pages/RatingPage';
 import {SettingsPage} from './pages/SettingsPage';
+import {TermsPage} from './pages/TermsPage';
 import {TournamentsPage} from './pages/TournamentsPage';
 import {
   ForgotPasswordPage,
@@ -245,6 +247,8 @@ export default function App() {
                 <Route path="/register" element={<RegisterPage />} />
                 <Route path="/forgot-password" element={<ForgotPasswordPage />} />
                 <Route path="/reset-password" element={<ResetPasswordPage />} />
+                <Route path="/privacy" element={<PrivacyPage />} />
+                <Route path="/terms" element={<TermsPage />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </PageContainer>

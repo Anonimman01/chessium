@@ -149,6 +149,12 @@ export function resolveTopBarRouteMeta(pathname: string): TopBarRouteMeta {
   if (cleanPath === '/reset-password') {
     return {path: '/reset-password', title: 'Новый пароль', group: 'Аккаунт', isNotFound: false};
   }
+  if (cleanPath === '/privacy') {
+    return {path: '/privacy', title: 'Политика конфиденциальности', group: 'Документы', isNotFound: false};
+  }
+  if (cleanPath === '/terms') {
+    return {path: '/terms', title: 'Условия использования', group: 'Документы', isNotFound: false};
+  }
   const matched = ROUTE_META_LIST.find(
     (item) => item.path !== '/' && (cleanPath === item.path || cleanPath.startsWith(`${item.path}/`))
   );

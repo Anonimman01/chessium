@@ -18,6 +18,7 @@ import {
   validateSignUpInput,
   type SignUpValidationErrors,
 } from '../../lib/supabase/authValidation';
+import {GoogleOAuthButton} from './GoogleOAuthButton';
 
 export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
@@ -255,6 +256,12 @@ export const RegisterPage: React.FC = () => {
                   </Button>
                 </div>
               </form>
+
+              <GoogleOAuthButton
+                redirectTo={redirectTo}
+                disabled={!isConfigured || submitting}
+                onError={setSubmitError}
+              />
             </>
           )}
 

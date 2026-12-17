@@ -81,6 +81,7 @@ export interface AuthContextValue {
   isPasswordRecovery: boolean;
   signUp: (input: SignUpParams) => Promise<SignUpResult>;
   signIn: (input: SignInParams) => Promise<AuthActionResult>;
+  signInWithGoogle: (redirectPath?: string) => Promise<AuthActionResult>;
   signOut: () => Promise<AuthActionResult>;
   resetPassword: (email: string) => Promise<AuthActionResult>;
   updatePassword: (newPassword: string) => Promise<AuthActionResult>;
@@ -455,6 +456,44 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({
     [applySessionTransition]
   );
 
+  const signInWithGoogle = useCallback(
+    async (redirectPath = '/profile'): Promise<AuthActionResult> => {
+      if (!supabase) {
+        return {
+          ok: false,
+          error: translateAuthError({message: supabaseConfigError ?? 'не настроен'}),
+        };
+      }
+
+      try {
+        const safePath =
+          redirectPath.startsWith('/') && !redirectPath.startsWith('//')
+            ? redirectPath
+            : '/profile';
+        const redirectTo =
+          typeof window !== 'undefined'
+            ? `${window.location.origin}${safePath}`
+            : undefined;
+
+        const {error} = await supabase.auth.signInWithOAuth({
+          provider: 'google',
+          options: {
+            redirectTo,
+          },
+        });
+
+        if (error) {
+          return {ok: false, error: translateAuthError(error)};
+        }
+
+        return {ok: true};
+      } catch (err) {
+        return {ok: false, error: translateAuthError(err)};
+      }
+    },
+    []
+  );
+
   const signOut = useCallback(async (): Promise<AuthActionResult> => {
     if (!supabase) {
       return {ok: true};
@@ -592,6 +631,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({
       isPasswordRecovery,
       signUp,
       signIn,
+      signInWithGoogle,
       signOut,
       resetPassword,
       updatePassword,
@@ -607,6 +647,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({
       isPasswordRecovery,
       signUp,
       signIn,
+      signInWithGoogle,
       signOut,
       resetPassword,
       updatePassword,
