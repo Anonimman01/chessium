@@ -89,6 +89,9 @@ export const HomePage: React.FC<HomePageProps> = ({
               `/play?challengeTo=${encodeURIComponent(player.id)}&challengeName=${encodeURIComponent(player.name)}&mode=${encodeURIComponent(selectedMode)}`
             )
           }
+          onWatchPlayer={(player) =>
+            navigate(`/play?watchUser=${encodeURIComponent(player.id)}`)
+          }
         />
         <TournamentCard onOpenTournaments={() => navigate('/tournaments')} />
       </div>

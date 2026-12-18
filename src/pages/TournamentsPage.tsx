@@ -388,6 +388,16 @@ export const TournamentsPage: React.FC = () => {
     [selectedTournament, navigate]
   );
 
+  const handleWatchMatch = useCallback(
+    (matchId: string) => {
+      if (!selectedTournament || selectedTournament.isLocal) return;
+      navigate(
+        `/play?spectateTournament=${encodeURIComponent(selectedTournament.id)}&match=${encodeURIComponent(matchId)}`
+      );
+    },
+    [selectedTournament, navigate]
+  );
+
   const handleResetFilters = () => {
     setStatusFilter('all');
     setFormatFilter('all');
@@ -408,6 +418,7 @@ export const TournamentsPage: React.FC = () => {
           onStart={handleStart}
           onCancel={handleCancel}
           onPlayMatch={handlePlayMatch}
+          onWatchMatch={!selectedTournament.isLocal ? handleWatchMatch : undefined}
           onRecordMatchResult={handleRecordMatchResult}
         />
       ) : (

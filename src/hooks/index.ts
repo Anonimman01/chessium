@@ -22,12 +22,14 @@ export {
   resolveGameServerWsUrl,
 } from './useOnlineChessGame';
 export type {
+  LiveSpectatorGameItem,
   OnlineConnectionStatus,
   OnlineLobbyStats,
   OnlineMatchPhase,
   OnlineMatchRatingOutcome,
   OnlineTournamentContext,
   RoomTimeControlRequest,
+  SpectateTarget,
   TournamentJoinStatus,
   TournamentMatchLaunchConfig,
 } from './useOnlineChessGame';

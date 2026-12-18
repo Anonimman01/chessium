@@ -88,6 +88,12 @@ export interface ChessBoardProps {
   showLegalMoves?: boolean;
   /** Require explicit move confirmation in play mode */
   confirmMove?: boolean;
+  /** Allow queueing a premove while waiting for opponent's move */
+  allowPremove?: boolean;
+  /** Currently queued premove to display on the board */
+  queuedPremove?: ChessMovePayload | null;
+  /** Callback fired when a premove is queued or cleared */
+  onPremoveChange?: (move: ChessMovePayload | null) => void;
   /** Callback fired when a legal move (with promotion chosen if required) is made */
   onMove?: (move: ChessMovePayload) => void;
   /** Optional square click notification */

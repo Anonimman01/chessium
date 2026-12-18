@@ -5,6 +5,8 @@ import {
   PromotionPieceType,
   getBoardSquares,
   getLegalMoveTargets,
+  getPremoveTargets,
+  isPremovePromotionSquare,
   isPromotionMove,
   parseFenPosition,
 } from '../../chess';
@@ -219,6 +221,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   pieceSet,
   showLegalMoves = true,
   confirmMove = false,
+  allowPremove = false,
+  queuedPremove = null,
+  onPremoveChange,
   onMove,
   onSquareClick,
   showCoordinates = true,
@@ -248,8 +253,23 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       ? parsed.isGameOver
       : parsed.isCheckmate || parsed.isStalemate;
 
+  const isPremovePhase = Boolean(
+    allowPremove &&
+      allowedColor &&
+      mode === 'play' &&
+      !disabled &&
+      parsed.valid &&
+      !isBoardLockedByPosition &&
+      parsed.turn !== allowedColor
+  );
+
   const isConfirmActive = Boolean(
-    confirmMove && mode === 'play' && !disabled && parsed.valid && !parsed.isGameOver
+    confirmMove &&
+      mode === 'play' &&
+      !disabled &&
+      parsed.valid &&
+      !parsed.isGameOver &&
+      !isPremovePhase
   );
 
   const clearUserAnnotations = useCallback(() => {
@@ -294,9 +314,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     }
   }, [disabled, parsed.valid, isBoardLockedByPosition]);
 
-  // Cancel pending confirmation or clear annotations via Escape key
+  // Cancel pending confirmation, queued premove, or clear annotations via Escape key
   useEffect(() => {
-    if (!pendingConfirmMove && userArrows.length === 0 && squareHighlights.length === 0) {
+    if (
+      !pendingConfirmMove &&
+      !queuedPremove &&
+      userArrows.length === 0 &&
+      squareHighlights.length === 0
+    ) {
       return;
     }
 
@@ -309,6 +334,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           confirmExecutedRef.current = false;
           return;
         }
+        if (queuedPremove && onPremoveChange) {
+          event.preventDefault();
+          onPremoveChange(null);
+          setSelectedSquare(null);
+          return;
+        }
         if (userArrows.length > 0 || squareHighlights.length > 0) {
           clearUserAnnotations();
         }
@@ -317,7 +348,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [pendingConfirmMove, userArrows.length, squareHighlights.length, clearUserAnnotations]);
+  }, [
+    pendingConfirmMove,
+    queuedPremove,
+    onPremoveChange,
+    userArrows.length,
+    squareHighlights.length,
+    clearUserAnnotations,
+  ]);
 
   // Track right-click drag for user annotations
   useEffect(() => {
@@ -391,10 +429,29 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const legalTargets = useMemo(() => {
     if (disabled || pendingConfirmMove || !selectedSquare || !parsed.valid) return [];
     const piece = parsed.pieces[selectedSquare];
-    if (!piece || piece.color !== parsed.turn) return [];
+    if (!piece) return [];
+    if (isPremovePhase && allowedColor) {
+      if (piece.color !== allowedColor) return [];
+      return getPremoveTargets(parsed.fen, selectedSquare, allowedColor).map((to) => ({
+        to,
+        isCapture: Boolean(parsed.pieces[to] && parsed.pieces[to].color !== allowedColor),
+        isPromotion: isPremovePromotionSquare(piece, to),
+        isCastling: false,
+        isEnPassant: false,
+        san: to,
+      }));
+    }
+    if (piece.color !== parsed.turn) return [];
     if (allowedColor && piece.color !== allowedColor) return [];
     return getLegalMoveTargets(parsed.fen, selectedSquare);
-  }, [disabled, pendingConfirmMove, selectedSquare, parsed, allowedColor]);
+  }, [
+    disabled,
+    pendingConfirmMove,
+    selectedSquare,
+    parsed,
+    isPremovePhase,
+    allowedColor,
+  ]);
 
   const legalTargetMap = useMemo(() => {
     const map = new Map<string, (typeof legalTargets)[number]>();
@@ -407,11 +464,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const canInteractWithPiece = useCallback(
     (piece?: BoardPiece) => {
       if (disabled || !piece || !parsed.valid || isBoardLockedByPosition) return false;
+      if (isPremovePhase && allowedColor) {
+        return piece.color === allowedColor;
+      }
       if (piece.color !== parsed.turn) return false;
       if (allowedColor && piece.color !== allowedColor) return false;
       return true;
     },
-    [disabled, parsed.valid, isBoardLockedByPosition, parsed.turn, allowedColor]
+    [disabled, parsed.valid, isBoardLockedByPosition, isPremovePhase, parsed.turn, allowedColor]
   );
 
   const confirmPendingMove = useCallback(() => {
@@ -431,6 +491,25 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
   const executeOrPromptPromotion = useCallback(
     (from: string, to: string) => {
+      if (isPremovePhase) {
+        if (!onPremoveChange || !allowedColor) return;
+        const piece = parsed.pieces[from];
+        if (isPremovePromotionSquare(piece, to)) {
+          setPendingConfirmMove(null);
+          setPendingPromotion({
+            from,
+            to,
+            color: piece?.color ?? allowedColor,
+          });
+          setSelectedSquare(null);
+          return;
+        }
+        setPendingConfirmMove(null);
+        setSelectedSquare(null);
+        onPremoveChange({from, to});
+        return;
+      }
+
       if (!onMove) return;
       if (isPromotionMove(parsed.fen, from, to)) {
         const piece = parsed.pieces[from];
@@ -453,7 +532,16 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       setSelectedSquare(null);
       onMove({from, to});
     },
-    [onMove, parsed.fen, parsed.pieces, parsed.turn, isConfirmActive]
+    [
+      isPremovePhase,
+      onPremoveChange,
+      allowedColor,
+      onMove,
+      parsed.fen,
+      parsed.pieces,
+      parsed.turn,
+      isConfirmActive,
+    ]
   );
 
   // Window pointer tracking while a drag session is active
@@ -500,15 +588,24 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           suppressNextClickRef.current = false;
         }, 0);
 
-        const targets = getLegalMoveTargets(parsed.fen, dragSession.from);
         const isLegalDrop =
-          targetSquare !== null && targets.some((t) => t.to === targetSquare);
+          targetSquare !== null &&
+          (isPremovePhase && allowedColor
+            ? getPremoveTargets(parsed.fen, dragSession.from, allowedColor).includes(
+                targetSquare
+              )
+            : getLegalMoveTargets(parsed.fen, dragSession.from).some(
+                (t) => t.to === targetSquare
+              ));
 
         if (isLegalDrop && targetSquare) {
           executeOrPromptPromotion(dragSession.from, targetSquare);
         } else if (targetSquare === dragSession.from) {
           setSelectedSquare(dragSession.from);
         } else {
+          if (isPremovePhase && queuedPremove && onPremoveChange) {
+            onPremoveChange(null);
+          }
           setSelectedSquare(null);
         }
       }
@@ -531,7 +628,16 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerCancel);
     };
-  }, [dragSession, squares, parsed.fen, executeOrPromptPromotion]);
+  }, [
+    dragSession,
+    squares,
+    parsed.fen,
+    isPremovePhase,
+    allowedColor,
+    queuedPremove,
+    onPremoveChange,
+    executeOrPromptPromotion,
+  ]);
 
   const handleSquarePointerDown = useCallback(
     (e: React.PointerEvent<HTMLButtonElement>, square: string) => {
@@ -543,6 +649,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             currentSquare: square,
             color: resolveAnnotationColor(e),
           });
+        } else if (queuedPremove && onPremoveChange) {
+          e.preventDefault();
+          onPremoveChange(null);
+          setSelectedSquare(null);
         }
         return;
       }
@@ -630,6 +740,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       }
 
       if (selectedSquare === square) {
+        if (isPremovePhase && queuedPremove && queuedPremove.from === square && onPremoveChange) {
+          onPremoveChange(null);
+        }
         setSelectedSquare(null);
         return;
       }
@@ -640,6 +753,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         return;
       }
 
+      if (isPremovePhase && queuedPremove && onPremoveChange) {
+        onPremoveChange(null);
+      }
       if (userArrows.length > 0 || squareHighlights.length > 0) {
         clearUserAnnotations();
       }
@@ -658,6 +774,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       cancelPendingMove,
       executeOrPromptPromotion,
       canInteractWithPiece,
+      isPremovePhase,
+      queuedPremove,
+      onPremoveChange,
       userArrows.length,
       squareHighlights.length,
       clearUserAnnotations,
@@ -666,9 +785,16 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
   const handlePromotionSelect = useCallback(
     (promotion: PromotionPieceType) => {
-      if (!pendingPromotion || !onMove) return;
+      if (!pendingPromotion) return;
       const {from, to} = pendingPromotion;
       setPendingPromotion(null);
+      if (isPremovePhase) {
+        setPendingConfirmMove(null);
+        setSelectedSquare(null);
+        onPremoveChange?.({from, to, promotion});
+        return;
+      }
+      if (!onMove) return;
       if (isConfirmActive) {
         confirmExecutedRef.current = false;
         setPendingConfirmMove({from, to, promotion});
@@ -679,7 +805,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       setSelectedSquare(null);
       onMove({from, to, promotion});
     },
-    [pendingPromotion, onMove, isConfirmActive]
+    [pendingPromotion, isPremovePhase, onPremoveChange, onMove, isConfirmActive]
   );
 
   const handlePromotionCancel = useCallback(() => {
@@ -716,7 +842,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       data-board-orientation={orientation}
       data-board-theme={boardTheme}
       onContextMenu={(e) => {
-        if (allowAnnotations) {
+        if (allowAnnotations || isPremovePhase) {
           e.preventDefault();
         }
       }}
@@ -744,6 +870,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             Boolean(targetInfo);
           const isConfirmOrigin = pendingConfirmMove?.from === meta.square;
           const isConfirmTarget = pendingConfirmMove?.to === meta.square;
+          const isPremoveOrigin = !piecesOverride && queuedPremove?.from === meta.square;
+          const isPremoveTarget = !piecesOverride && queuedPremove?.to === meta.square;
           const annotationColor = !piecesOverride
             ? squareHighlightMap.get(meta.square) ?? null
             : null;
@@ -765,6 +893,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
               isDragOver={isDragOver}
               isConfirmOrigin={isConfirmOrigin}
               isConfirmTarget={isConfirmTarget}
+              isPremoveOrigin={isPremoveOrigin}
+              isPremoveTarget={isPremoveTarget}
               annotationColor={annotationColor}
               isInteractivePiece={canInteractWithPiece(piece)}
               showCoordinates={showCoordinates}

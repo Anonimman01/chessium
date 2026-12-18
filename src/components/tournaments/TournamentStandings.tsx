@@ -1,5 +1,5 @@
 import React from 'react';
-import {GitBranch, ListOrdered, Play, Trophy} from 'lucide-react';
+import {Eye, GitBranch, ListOrdered, Play, Trophy} from 'lucide-react';
 import {Link} from 'react-router-dom';
 import {Tournament, TournamentMatch, TournamentMatchResult} from '../../chess';
 import {Badge, Button, Card, EmptyState} from '../ui';
@@ -9,6 +9,7 @@ export interface TournamentStandingsProps {
   currentUserId: string;
   isAdmin?: boolean;
   onPlayMatch?: (matchId: string) => void;
+  onWatchMatch?: (matchId: string) => void;
   onRecordMatchResult?: (
     matchId: string,
     result: Exclude<TournamentMatchResult, 'bye'>
@@ -33,6 +34,7 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
   currentUserId,
   isAdmin = false,
   onPlayMatch,
+  onWatchMatch,
   onRecordMatchResult,
 }) => {
   if (tournament.format === 'single_elimination') {
@@ -89,14 +91,23 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
 
                   <div className="flex flex-col justify-around gap-3 flex-1">
                     {round.matches.map((match) => {
+                      const isParticipantInMatch =
+                        match.whiteId === currentUserId ||
+                        match.blackId === currentUserId;
                       const canPlayMatch =
                         Boolean(onPlayMatch) &&
                         tournament.status === 'in_progress' &&
                         !match.isBye &&
                         Boolean(match.whiteId && match.blackId) &&
                         match.result === null &&
-                        (match.whiteId === currentUserId ||
-                          match.blackId === currentUserId);
+                        isParticipantInMatch;
+                      const canWatchMatch =
+                        Boolean(onWatchMatch) &&
+                        tournament.status === 'in_progress' &&
+                        !match.isBye &&
+                        Boolean(match.whiteId && match.blackId) &&
+                        match.result === null &&
+                        !isParticipantInMatch;
 
                       return (
                         <div
@@ -163,6 +174,19 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
                                 }
                               >
                                 Играть онлайн
+                              </Button>
+                            </div>
+                          )}
+                          {canWatchMatch && onWatchMatch && (
+                            <div className="p-2 bg-elevated/35 border-t border-border-subtle">
+                              <Button
+                                variant="subtle"
+                                size="sm"
+                                fullWidth
+                                onClick={() => onWatchMatch(match.id)}
+                                leftIcon={<Eye className="w-3.5 h-3.5" />}
+                              >
+                                Смотреть
                               </Button>
                             </div>
                           )}
@@ -356,14 +380,23 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
                 </div>
                 <ul className="divide-y divide-border-subtle text-[12.5px]">
                   {round.matches.map((match) => {
+                    const isParticipantInMatch =
+                      match.whiteId === currentUserId ||
+                      match.blackId === currentUserId;
                     const canPlayMatch =
                       Boolean(onPlayMatch) &&
                       tournament.status === 'in_progress' &&
                       !match.isBye &&
                       Boolean(match.whiteId && match.blackId) &&
                       match.result === null &&
-                      (match.whiteId === currentUserId ||
-                        match.blackId === currentUserId);
+                      isParticipantInMatch;
+                    const canWatchMatch =
+                      Boolean(onWatchMatch) &&
+                      tournament.status === 'in_progress' &&
+                      !match.isBye &&
+                      Boolean(match.whiteId && match.blackId) &&
+                      match.result === null &&
+                      !isParticipantInMatch;
 
                     return (
                       <li
@@ -390,6 +423,16 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
                               }
                             >
                               Играть
+                            </Button>
+                          )}
+                          {canWatchMatch && onWatchMatch && (
+                            <Button
+                              variant="subtle"
+                              size="sm"
+                              onClick={() => onWatchMatch(match.id)}
+                              leftIcon={<Eye className="w-3 h-3" />}
+                            >
+                              Смотреть
                             </Button>
                           )}
                           {isAdmin &&
@@ -422,7 +465,7 @@ export const TournamentStandings: React.FC<TournamentStandingsProps> = ({
                                 0–1
                               </button>
                             </div>
-                          ) : !canPlayMatch ? (
+                          ) : !canPlayMatch && !canWatchMatch ? (
                             <Badge variant={match.isBye ? 'info' : 'default'}>
                               {formatMatchResult(match)}
                             </Badge>

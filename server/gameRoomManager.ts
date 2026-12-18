@@ -40,6 +40,7 @@ interface ConnectedSocketMeta {
   ws: WebSocket;
   roomId: string | null;
   playerToken: string | null;
+  spectatingRoomId: string | null;
   identity: PlayerIdentityPayload;
   isGuest: boolean;
   alive: boolean;
@@ -76,12 +77,25 @@ export interface GameRoomRecord {
   game: ChessGameState;
   whiteSlot: RoomPlayerSlot | null;
   blackSlot: RoomPlayerSlot | null;
+  spectators: Set<string>;
   preferredHostColor: PreferredSide;
   drawOfferBy: PieceColor | null;
   rematchBy: {w: boolean; b: boolean};
   tournamentContext?: TournamentMatchContext;
   createdAtMs: number;
   updatedAtMs: number;
+}
+
+export interface LiveGameSummary {
+  roomId: string;
+  mode: ChessGameState['mode'];
+  timeControl: TimeControlConfig;
+  white: PlayerIdentityPayload;
+  black: PlayerIdentityPayload;
+  movesCount: number;
+  spectatorCount: number;
+  tournamentContext?: TournamentMatchContext;
+  startedAtMs: number;
 }
 
 export interface LobbyStatsPayload {
@@ -243,6 +257,41 @@ export class ChessGameServerManager {
     };
   }
 
+  public getActiveGamesSnapshot(limit = 25): LiveGameSummary[] {
+    const items: Array<LiveGameSummary & {updatedAtMs: number}> = [];
+    for (const room of this.rooms.values()) {
+      if (room.game.status !== 'in_progress') continue;
+      items.push({
+        roomId: room.id,
+        mode: room.game.mode,
+        timeControl: room.game.timeControl,
+        white: room.whiteSlot?.identity ?? {
+          id: room.game.white.id,
+          username: room.game.white.username,
+          rating: room.game.white.rating ?? null,
+          avatarUrl: room.game.white.avatarUrl,
+        },
+        black: room.blackSlot?.identity ?? {
+          id: room.game.black.id,
+          username: room.game.black.username,
+          rating: room.game.black.rating ?? null,
+          avatarUrl: room.game.black.avatarUrl,
+        },
+        movesCount: room.game.moves.length,
+        spectatorCount: room.spectators.size,
+        ...(room.tournamentContext ? {tournamentContext: room.tournamentContext} : {}),
+        startedAtMs: room.createdAtMs,
+        updatedAtMs: room.updatedAtMs,
+      });
+    }
+    items.sort(
+      (a, b) =>
+        b.spectatorCount - a.spectatorCount ||
+        b.updatedAtMs - a.updatedAtMs
+    );
+    return items.slice(0, limit).map(({updatedAtMs: _ignored, ...rest}) => rest);
+  }
+
   public getConnectedUsersSnapshot(): LiveWsUserPresence[] {
     const activityPriority: Record<LiveWsActivity, number> = {
       in_game: 3,
@@ -316,6 +365,7 @@ export class ChessGameServerManager {
       ws,
       roomId: null,
       playerToken: null,
+      spectatingRoomId: null,
       identity: {id: `guest-${socketId}`, username: 'Игрок', rating: null},
       isGuest: true,
       alive: true,
@@ -324,8 +374,9 @@ export class ChessGameServerManager {
     this.sendToClient(meta, {
       type: 'connected',
       socketId,
-      capabilities: ['tournament_match'],
+      capabilities: ['tournament_match', 'spectate_room'],
       stats: this.getStats(),
+      activeGamesList: this.getActiveGamesSnapshot(),
       serverNow: Date.now(),
     });
     this.broadcastLobbyStats();
@@ -342,6 +393,7 @@ export class ChessGameServerManager {
     if (!client) return;
 
     this.removeFromQueue(socketId);
+    this.detachClientFromSpectatingRoom(client);
 
     if (client.roomId && client.playerToken) {
       const room = this.rooms.get(client.roomId);
@@ -393,6 +445,19 @@ export class ChessGameServerManager {
     switch (type) {
       case 'ping':
         this.sendToClient(client, {type: 'pong', serverNow: Date.now()});
+        break;
+      case 'get_active_games':
+        this.sendToClient(client, {
+          type: 'active_games_list',
+          activeGamesList: this.getActiveGamesSnapshot(),
+          serverNow: Date.now(),
+        });
+        break;
+      case 'spectate_room':
+        this.handleSpectateRoom(client, msg);
+        break;
+      case 'leave_spectate':
+        this.handleLeaveSpectate(client);
         break;
       case 'join_queue':
         if (!this.requireAuthenticatedClient(client)) return;
@@ -468,6 +533,7 @@ export class ChessGameServerManager {
     client: ConnectedSocketMeta,
     msg: Record<string, unknown>
   ): void {
+    this.detachClientFromSpectatingRoom(client);
     this.detachClientFromWaitingRoom(client);
     this.removeFromQueue(client.socketId);
 
@@ -539,6 +605,7 @@ export class ChessGameServerManager {
     client: ConnectedSocketMeta,
     msg: Record<string, unknown>
   ): void {
+    this.detachClientFromSpectatingRoom(client);
     this.detachClientFromWaitingRoom(client);
     this.removeFromQueue(client.socketId);
 
@@ -590,6 +657,7 @@ export class ChessGameServerManager {
       game,
       whiteSlot: assignedHostColor === 'w' ? hostSlot : null,
       blackSlot: assignedHostColor === 'b' ? hostSlot : null,
+      spectators: new Set<string>(),
       preferredHostColor: preferredColor,
       drawOfferBy: null,
       rematchBy: {w: false, b: false},
@@ -609,6 +677,7 @@ export class ChessGameServerManager {
     client: ConnectedSocketMeta,
     msg: Record<string, unknown>
   ): void {
+    this.detachClientFromSpectatingRoom(client);
     const rawRoomId =
       typeof msg.roomId === 'string' ? msg.roomId.trim().toUpperCase() : '';
     const room = this.rooms.get(rawRoomId);
@@ -705,6 +774,7 @@ export class ChessGameServerManager {
     client: ConnectedSocketMeta,
     msg: Record<string, unknown>
   ): void {
+    this.detachClientFromSpectatingRoom(client);
     const rawRoomId =
       typeof msg.roomId === 'string' ? msg.roomId.trim().toUpperCase() : '';
     const token =
@@ -754,13 +824,23 @@ export class ChessGameServerManager {
 
   private deleteRoom(roomId: string): void {
     const room = this.rooms.get(roomId);
-    if (room?.tournamentContext) {
-      const key = this.buildTournamentRoomKey(
-        room.tournamentContext.tournamentId,
-        room.tournamentContext.matchId
-      );
-      if (this.tournamentRoomIds.get(key) === roomId) {
-        this.tournamentRoomIds.delete(key);
+    if (room) {
+      for (const specSocketId of room.spectators) {
+        const specClient = this.clients.get(specSocketId);
+        if (specClient) {
+          specClient.spectatingRoomId = null;
+          this.sendToClient(specClient, {type: 'room_expired', roomId});
+        }
+      }
+      room.spectators.clear();
+      if (room.tournamentContext) {
+        const key = this.buildTournamentRoomKey(
+          room.tournamentContext.tournamentId,
+          room.tournamentContext.matchId
+        );
+        if (this.tournamentRoomIds.get(key) === roomId) {
+          this.tournamentRoomIds.delete(key);
+        }
       }
     }
     this.rooms.delete(roomId);
@@ -770,6 +850,7 @@ export class ChessGameServerManager {
     client: ConnectedSocketMeta,
     msg: Record<string, unknown>
   ): void {
+    this.detachClientFromSpectatingRoom(client);
     const tournamentId =
       typeof msg.tournamentId === 'string' ? msg.tournamentId.trim().slice(0, 128) : '';
     const matchId =
@@ -985,6 +1066,7 @@ export class ChessGameServerManager {
       game,
       whiteSlot: myColor === 'w' ? hostSlot : null,
       blackSlot: myColor === 'b' ? hostSlot : null,
+      spectators: new Set<string>(),
       preferredHostColor: myColor,
       drawOfferBy: null,
       rematchBy: {w: false, b: false},
@@ -1002,7 +1084,101 @@ export class ChessGameServerManager {
     this.broadcastLobbyStats();
   }
 
+  private handleSpectateRoom(
+    client: ConnectedSocketMeta,
+    msg: Record<string, unknown>
+  ): void {
+    const rawRoomId =
+      typeof msg.roomId === 'string' ? msg.roomId.trim().toUpperCase() : '';
+    const tournamentId =
+      typeof msg.tournamentId === 'string' ? msg.tournamentId.trim() : '';
+    const matchId =
+      typeof msg.matchId === 'string' ? msg.matchId.trim() : '';
+    const targetUserId =
+      typeof msg.targetUserId === 'string' ? msg.targetUserId.trim() : '';
+
+    let room: GameRoomRecord | undefined;
+    if (rawRoomId) {
+      room = this.rooms.get(rawRoomId);
+    } else if (tournamentId && matchId) {
+      const mappedId = this.tournamentRoomIds.get(
+        this.buildTournamentRoomKey(tournamentId, matchId)
+      );
+      if (mappedId) {
+        room = this.rooms.get(mappedId);
+      }
+    } else if (targetUserId) {
+      for (const candidate of this.rooms.values()) {
+        const matchesUser =
+          candidate.whiteSlot?.identity.id === targetUserId ||
+          candidate.blackSlot?.identity.id === targetUserId;
+        if (!matchesUser) continue;
+        if (candidate.game.status === 'in_progress') {
+          room = candidate;
+          break;
+        }
+        if (!room && candidate.game.status !== 'waiting') {
+          room = candidate;
+        }
+      }
+    }
+
+    if (!room) {
+      this.sendError(client, 'Активная партия не найдена или уже завершена.');
+      return;
+    }
+
+    if (room.game.status === 'waiting') {
+      this.sendError(client, 'Партия ещё не началась — ожидание второго игрока.');
+      return;
+    }
+
+    if (
+      !client.isGuest &&
+      (room.whiteSlot?.identity.id === client.identity.id ||
+        room.blackSlot?.identity.id === client.identity.id)
+    ) {
+      this.sendError(client, 'Вы участник этой партии — подключитесь как игрок.');
+      return;
+    }
+
+    this.detachClientFromWaitingRoom(client);
+    this.removeFromQueue(client.socketId);
+    this.detachClientFromSpectatingRoom(client, room.id);
+
+    room.spectators.add(client.socketId);
+    client.spectatingRoomId = room.id;
+
+    this.sendToClient(client, this.buildSpectatorPayload('spectating_started', room));
+    this.broadcastRoomState(room);
+    this.broadcastLobbyStats();
+  }
+
+  private handleLeaveSpectate(client: ConnectedSocketMeta): void {
+    const hadSpectating = Boolean(client.spectatingRoomId);
+    this.detachClientFromSpectatingRoom(client);
+    this.sendToClient(client, {type: 'room_left'});
+    if (hadSpectating) {
+      this.broadcastLobbyStats();
+    }
+  }
+
+  private detachClientFromSpectatingRoom(
+    client: ConnectedSocketMeta,
+    keepRoomId?: string
+  ): void {
+    const prevRoomId = client.spectatingRoomId;
+    if (!prevRoomId || prevRoomId === keepRoomId) return;
+    client.spectatingRoomId = null;
+    const room = this.rooms.get(prevRoomId);
+    if (!room) return;
+    if (room.spectators.delete(client.socketId)) {
+      this.broadcastRoomState(room);
+    }
+  }
+
   private handleLeaveRoom(client: ConnectedSocketMeta): void {
+    this.detachClientFromSpectatingRoom(client);
     this.detachClientFromWaitingRoom(client);
     client.roomId = null;
     client.playerToken = null;
@@ -1072,6 +1248,7 @@ export class ChessGameServerManager {
         identity: params.blackIdentity,
         connected: true,
       },
+      spectators: new Set<string>(),
       preferredHostColor: 'random',
       drawOfferBy: null,
       rematchBy: {w: false, b: false},
@@ -1279,6 +1456,15 @@ export class ChessGameServerManager {
       if (bClient) {
         this.notifyRoomJoined(room, bClient, 'b', room.blackSlot.token, true);
       }
+      for (const specSocketId of room.spectators) {
+        const specClient = this.clients.get(specSocketId);
+        if (specClient) {
+          this.sendToClient(
+            specClient,
+            this.buildSpectatorPayload('spectating_started', room)
+          );
+        }
+      }
       this.broadcastLobbyStats();
       return;
     }
@@ -1305,7 +1491,8 @@ export class ChessGameServerManager {
       if (
         nowMs - room.updatedAtMs > staleThresholdMs &&
         !room.whiteSlot?.connected &&
-        !room.blackSlot?.connected
+        !room.blackSlot?.connected &&
+        room.spectators.size === 0
       ) {
         this.deleteRoom(roomId);
       }
@@ -1314,6 +1501,26 @@ export class ChessGameServerManager {
     if (statsDirty) {
       this.broadcastLobbyStats();
     }
+  }
+
+  private buildSpectatorPayload(
+    type: 'spectating_started' | 'spectate_updated',
+    room: GameRoomRecord
+  ) {
+    return {
+      type,
+      roomId: room.id,
+      game: room.game,
+      drawOfferBy: room.drawOfferBy,
+      rematchBy: room.rematchBy,
+      ...(room.tournamentContext
+        ? {tournamentContext: room.tournamentContext}
+        : {}),
+      whiteConnected: Boolean(room.whiteSlot?.connected),
+      blackConnected: Boolean(room.blackSlot?.connected),
+      spectatorCount: room.spectators.size,
+      serverNow: Date.now(),
+    };
   }
 
   private notifyRoomJoined(
@@ -1338,6 +1545,7 @@ export class ChessGameServerManager {
         myColor === 'w'
           ? Boolean(room.blackSlot?.connected)
           : Boolean(room.whiteSlot?.connected),
+      spectatorCount: room.spectators.size,
       serverNow: Date.now(),
     });
   }
@@ -1363,18 +1571,32 @@ export class ChessGameServerManager {
           ? {tournamentContext: room.tournamentContext}
           : {}),
         opponentConnected: Boolean(opponentSlot?.connected),
+        spectatorCount: room.spectators.size,
         serverNow: now,
       });
     };
 
     sendForSlot(room.whiteSlot, 'w', room.blackSlot);
     sendForSlot(room.blackSlot, 'b', room.whiteSlot);
+
+    if (room.spectators.size > 0) {
+      const spectatorPayload = this.buildSpectatorPayload('spectate_updated', room);
+      for (const specSocketId of Array.from(room.spectators)) {
+        const specClient = this.clients.get(specSocketId);
+        if (!specClient) {
+          room.spectators.delete(specSocketId);
+          continue;
+        }
+        this.sendToClient(specClient, spectatorPayload);
+      }
+    }
   }
 
   private broadcastLobbyStats(): void {
     const payload = {
       type: 'lobby_stats',
       stats: this.getStats(),
+      activeGamesList: this.getActiveGamesSnapshot(),
       serverNow: Date.now(),
     };
     for (const client of this.clients.values()) {

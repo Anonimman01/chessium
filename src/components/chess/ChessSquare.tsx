@@ -18,6 +18,8 @@ export interface ChessSquareProps {
   isDragOver: boolean;
   isConfirmOrigin?: boolean;
   isConfirmTarget?: boolean;
+  isPremoveOrigin?: boolean;
+  isPremoveTarget?: boolean;
   annotationColor?: string | null;
   isInteractivePiece: boolean;
   showCoordinates: boolean;
@@ -112,6 +114,8 @@ export const ChessSquare: React.FC<ChessSquareProps> = ({
   isDragOver,
   isConfirmOrigin = false,
   isConfirmTarget = false,
+  isPremoveOrigin = false,
+  isPremoveTarget = false,
   annotationColor = null,
   isInteractivePiece,
   showCoordinates,
@@ -140,7 +144,9 @@ export const ChessSquare: React.FC<ChessSquareProps> = ({
       : ', возможный ход'
     : isConfirmTarget
       ? ', ожидает подтверждения хода'
-      : '';
+      : isPremoveOrigin || isPremoveTarget
+        ? ', предход'
+        : '';
 
   return (
     <button
@@ -153,6 +159,7 @@ export const ChessSquare: React.FC<ChessSquareProps> = ({
       data-last-move={isLastMove ? 'true' : 'false'}
       data-check={isCheck ? 'true' : 'false'}
       data-confirm-target={isConfirmTarget ? 'true' : 'false'}
+      data-premove={isPremoveOrigin ? 'from' : isPremoveTarget ? 'to' : 'false'}
       data-annotated={annotationColor ? 'true' : 'false'}
       aria-label={`Клетка ${meta.square}${pieceDescription}${targetDescription}`}
       onPointerDown={(e) => onPointerDown(e, meta.square)}
@@ -166,10 +173,22 @@ export const ChessSquare: React.FC<ChessSquareProps> = ({
       }`}
     >
       {/* Last move highlight */}
-      {isLastMove && !isSelected && !isConfirmTarget && (
+      {isLastMove && !isSelected && !isConfirmTarget && !isPremoveOrigin && !isPremoveTarget && (
         <span
           aria-hidden="true"
           className="absolute inset-0 bg-[#f0cd4a]/42 pointer-events-none"
+        />
+      )}
+
+      {/* Queued premove highlight */}
+      {(isPremoveOrigin || isPremoveTarget) && (
+        <span
+          aria-hidden="true"
+          className={`absolute inset-0 pointer-events-none ${
+            isPremoveTarget
+              ? 'bg-[#4d9ae6]/44 ring-2 ring-inset ring-[#6fb3f5]/90'
+              : 'bg-[#4d9ae6]/32 ring-2 ring-inset ring-[#6fb3f5]/70'
+          }`}
         />
       )}
 
@@ -185,7 +204,7 @@ export const ChessSquare: React.FC<ChessSquareProps> = ({
       )}
 
       {/* Selected, drag-origin, or pending confirmation origin highlight */}
-      {(isSelected || isConfirmOrigin) && !isConfirmTarget && (
+      {(isSelected || isConfirmOrigin) && !isConfirmTarget && !isPremoveOrigin && !isPremoveTarget && (
         <span
           aria-hidden="true"
           className="absolute inset-0 bg-[#f4d85b]/48 ring-2 ring-inset ring-[#fff1a8]/85 pointer-events-none"

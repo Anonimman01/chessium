@@ -2,6 +2,7 @@ import React, {useEffect, useMemo, useState} from 'react';
 import {
   Check,
   Crown,
+  Eye,
   Loader2,
   Plus,
   Search,
@@ -111,12 +112,14 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
             id: isValidUuid(c.id) ? c.id : liveMatch.id,
             avatarUrl: liveMatch.avatarUrl || c.avatarUrl,
             isOnline: true,
+            isInGame: liveMatch.activity === 'in_game',
             lastSeenLabel:
               liveMatch.activity === 'in_game' ? 'В партии' : 'Сейчас в сети',
           }
         : {
             ...c,
             isOnline: false,
+            isInGame: false,
           };
       resultMap.set(next.id.toLowerCase(), next);
     }
@@ -132,6 +135,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
           name: p.name,
           avatarUrl: p.avatarUrl,
           isOnline: true,
+          isInGame: p.activity === 'in_game',
           lastSeenLabel:
             p.activity === 'in_game' ? 'В партии · онлайн' : 'В сети на сайте',
           isCrown: p.isCrown,
@@ -259,6 +263,12 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
       );
     } else {
       navigate('/play');
+    }
+  };
+
+  const handleWatchFriend = (player: FriendContact) => {
+    if (isValidUuid(player.id)) {
+      navigate(`/play?watchUser=${encodeURIComponent(player.id)}`);
     }
   };
 
@@ -513,6 +523,16 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                   <div className="flex items-center gap-2 shrink-0">
                     {player.relation === 'friend' && (
                       <>
+                        {player.isInGame && isValidUuid(player.id) && (
+                          <Button
+                            variant="subtle"
+                            size="sm"
+                            onClick={() => handleWatchFriend(player)}
+                            leftIcon={<Eye className="w-3.5 h-3.5" strokeWidth={1.85} />}
+                          >
+                            Смотреть
+                          </Button>
+                        )}
                         {isValidUuid(player.id) && (
                           <Button
                             variant="primary"
@@ -602,15 +622,28 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                     </span>
                   </Link>
                   {isValidUuid(friend.id) && (
-                    <button
-                      type="button"
-                      onClick={() => handleChallengeFriend(friend)}
-                      title={`Вызвать ${friend.name} на партию`}
-                      aria-label={`Вызвать ${friend.name} на партию`}
-                      className="w-8 h-8 rounded-control flex items-center justify-center text-text-secondary hover:text-accent-text hover:bg-accent-surface transition-colors cursor-pointer shrink-0 focus-ring touch-target"
-                    >
-                      <Swords className="w-4 h-4" strokeWidth={1.8} aria-hidden="true" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {friend.isInGame && (
+                        <button
+                          type="button"
+                          onClick={() => handleWatchFriend(friend)}
+                          title={`Смотреть партию ${friend.name}`}
+                          aria-label={`Смотреть партию ${friend.name}`}
+                          className="w-8 h-8 rounded-control flex items-center justify-center text-accent-text hover:bg-accent-surface transition-colors cursor-pointer shrink-0 focus-ring touch-target"
+                        >
+                          <Eye className="w-4 h-4" strokeWidth={1.8} aria-hidden="true" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleChallengeFriend(friend)}
+                        title={`Вызвать ${friend.name} на партию`}
+                        aria-label={`Вызвать ${friend.name} на партию`}
+                        className="w-8 h-8 rounded-control flex items-center justify-center text-text-secondary hover:text-accent-text hover:bg-accent-surface transition-colors cursor-pointer shrink-0 focus-ring touch-target"
+                      >
+                        <Swords className="w-4 h-4" strokeWidth={1.8} aria-hidden="true" />
+                      </button>
+                    </div>
                   )}
                 </div>
               ))}

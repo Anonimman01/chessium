@@ -12,6 +12,7 @@ import {
   Clock,
   Copy,
   Crown,
+  Eye,
   Globe,
   Link2,
   Loader2,
@@ -87,6 +88,7 @@ import {useAuth} from '../contexts/AuthContext';
 import {
   PreferredColor,
   RoomTimeControlRequest,
+  SpectateTarget,
   TournamentMatchLaunchConfig,
   useAdminAccess,
   useBotChessGame,
@@ -117,7 +119,34 @@ export const PlayPage: React.FC = () => {
   const urlOpponent = searchParams.get('opponent');
   const urlTournamentId = searchParams.get('tournament');
   const urlTournamentMatchId = searchParams.get('match');
-  const isTournamentUrlMode = Boolean(urlTournamentId && urlTournamentMatchId);
+  const urlSpectateRoom = searchParams.get('spectate');
+  const urlWatchUser = searchParams.get('watchUser');
+  const urlSpectateTournament = searchParams.get('spectateTournament');
+
+  const spectateTarget = useMemo<SpectateTarget | null>(() => {
+    if (urlSpectateRoom && urlSpectateRoom.trim()) {
+      return {roomId: urlSpectateRoom.trim().toUpperCase()};
+    }
+    if (urlWatchUser && urlWatchUser.trim()) {
+      return {targetUserId: urlWatchUser.trim()};
+    }
+    if (
+      urlSpectateTournament &&
+      urlSpectateTournament.trim() &&
+      urlTournamentMatchId &&
+      urlTournamentMatchId.trim()
+    ) {
+      return {
+        tournamentId: urlSpectateTournament.trim(),
+        matchId: urlTournamentMatchId.trim(),
+      };
+    }
+    return null;
+  }, [urlSpectateRoom, urlWatchUser, urlSpectateTournament, urlTournamentMatchId]);
+
+  const isTournamentUrlMode = Boolean(
+    urlTournamentId && urlTournamentMatchId && !spectateTarget
+  );
   const authRedirectPath = `${location.pathname}${location.search}`;
 
   const initialPreset = useMemo(() => {
@@ -140,7 +169,11 @@ export const PlayPage: React.FC = () => {
   const isAuthenticated = authStatus === 'authenticated';
 
   const [playOpponentMode, setPlayOpponentMode] = useState<'online' | 'bot'>(() =>
-    !urlRoomCode && !isTournamentUrlMode && !urlChallengeTo && urlOpponent === 'bot'
+    !urlRoomCode &&
+    !isTournamentUrlMode &&
+    !urlChallengeTo &&
+    !spectateTarget &&
+    urlOpponent === 'bot'
       ? 'bot'
       : 'online'
   );
@@ -353,13 +386,15 @@ export const PlayPage: React.FC = () => {
     playOpponentMode === 'online' ||
     Boolean(urlRoomCode) ||
     isTournamentUrlMode ||
-    Boolean(urlChallengeTo);
+    Boolean(urlChallengeTo) ||
+    Boolean(spectateTarget);
   const online = useOnlineChessGame(
     urlRoomCode,
     selectedRatingPool,
     shouldConnectOnline,
     tournamentLaunch,
-    isTournamentUrlMode || Boolean(urlChallengeTo)
+    isTournamentUrlMode || Boolean(urlChallengeTo) || Boolean(spectateTarget),
+    spectateTarget
   );
   const bot = useBotChessGame();
 
@@ -383,6 +418,10 @@ export const PlayPage: React.FC = () => {
   }, [initialPreset]);
 
   useEffect(() => {
+    if (spectateTarget) {
+      setPlayOpponentMode('online');
+      return;
+    }
     if (
       !urlRoomCode &&
       !isTournamentUrlMode &&
@@ -392,7 +431,14 @@ export const PlayPage: React.FC = () => {
     ) {
       setPlayOpponentMode('bot');
     }
-  }, [urlRoomCode, isTournamentUrlMode, urlChallengeTo, urlOpponent, online.matchPhase]);
+  }, [
+    spectateTarget,
+    urlRoomCode,
+    isTournamentUrlMode,
+    urlChallengeTo,
+    urlOpponent,
+    online.matchPhase,
+  ]);
 
   const isBotMatchActive =
     bot.matchPhase === 'playing' || bot.matchPhase === 'finished';
@@ -701,6 +747,7 @@ export const PlayPage: React.FC = () => {
 
   const submitTournamentMatchResult = useCallback(
     async (forceRetry = false) => {
+      if (online.isSpectating) return;
       const ctx = online.tournamentContext;
       const finishedGame = online.game;
       if (
@@ -814,6 +861,7 @@ export const PlayPage: React.FC = () => {
 
   useEffect(() => {
     if (
+      !online.isSpectating &&
       online.matchPhase === 'finished' &&
       online.tournamentContext &&
       online.game &&
@@ -825,6 +873,7 @@ export const PlayPage: React.FC = () => {
       setTournamentRecordError(null);
     }
   }, [
+    online.isSpectating,
     online.matchPhase,
     online.tournamentContext,
     online.game,
@@ -858,7 +907,7 @@ export const PlayPage: React.FC = () => {
     navigate(`/analysis?source=last&auto=1&side=${playerSide}`);
   };
 
-  const handleLeaveToLobby = () => {
+  const handleLeaveToLobby = useCallback(() => {
     setResultModalOpen(false);
     setConfirmResign(false);
     if (activeSessionKind === 'bot') {
@@ -866,10 +915,21 @@ export const PlayPage: React.FC = () => {
     } else {
       online.leaveRoom();
     }
-  };
+    if (
+      searchParams.has('spectate') ||
+      searchParams.has('watchUser') ||
+      searchParams.has('spectateTournament') ||
+      searchParams.has('match') ||
+      searchParams.has('room') ||
+      searchParams.has('challengeTo')
+    ) {
+      setSearchParams({}, {replace: true});
+    }
+  }, [activeSessionKind, bot, online, searchParams, setSearchParams]);
 
   const handleReturnToTournament = useCallback(() => {
-    const targetId = online.tournamentContext?.tournamentId ?? urlTournamentId;
+    const targetId =
+      online.tournamentContext?.tournamentId ?? urlTournamentId ?? urlSpectateTournament;
     setResultModalOpen(false);
     setConfirmResign(false);
     online.leaveRoom();
@@ -878,7 +938,7 @@ export const PlayPage: React.FC = () => {
     } else {
       navigate('/tournaments');
     }
-  }, [online, urlTournamentId, navigate]);
+  }, [online, urlTournamentId, urlSpectateTournament, navigate]);
 
   const isInRoom =
     activeSessionKind === 'bot'
@@ -906,23 +966,32 @@ export const PlayPage: React.FC = () => {
     [activeGame]
   );
 
-  const isBoardInteractive =
+  const isLivePlayable =
     activeSessionKind === 'bot'
-      ? Boolean(
-          bot.game &&
-            bot.matchPhase === 'playing' &&
-            !bot.isViewingHistory &&
-            !bot.isBotThinking &&
-            bot.game.turn === bot.humanColor
-        )
+      ? Boolean(bot.game && bot.matchPhase === 'playing' && !bot.isViewingHistory)
       : Boolean(
           isAuthenticated &&
+            !online.isSpectating &&
             online.game &&
             online.matchPhase === 'playing' &&
             !online.isViewingHistory &&
-            online.myColor &&
-            online.game.turn === online.myColor
+            online.myColor
         );
+
+  const isBoardInteractive =
+    activeSessionKind === 'bot'
+      ? Boolean(isLivePlayable && !bot.isBotThinking && bot.game?.turn === bot.humanColor)
+      : Boolean(isLivePlayable && online.game?.turn === online.myColor);
+
+  const allowPremove =
+    activeSessionKind === 'bot'
+      ? Boolean(isLivePlayable && bot.game && bot.game.turn !== bot.humanColor)
+      : Boolean(isLivePlayable && online.game && online.game.turn !== online.myColor);
+
+  const activeQueuedPremove =
+    activeSessionKind === 'bot' ? bot.queuedPremove : online.queuedPremove;
+  const activeSetQueuedPremove =
+    activeSessionKind === 'bot' ? bot.setQueuedPremove : online.setQueuedPremove;
 
   const connectionBadge = useMemo(() => {
     if (activeSessionKind === 'bot') {
@@ -930,6 +999,17 @@ export const PlayPage: React.FC = () => {
         variant: 'info' as const,
         label: `Stockfish · ${selectedBotDifficulty.rating}`,
       };
+    }
+    if (online.isSpectating) {
+      return {
+        variant: 'info' as const,
+        label: `Зрителей: ${online.spectatorCount}`,
+      };
+    }
+    if (spectateTarget && !isAuthenticated) {
+      return online.connectionStatus === 'connected'
+        ? {variant: 'info' as const, label: 'Трансляция'}
+        : {variant: 'warning' as const, label: 'Подключение...'};
     }
     if (authStatus !== 'authenticated') {
       return {
@@ -952,6 +1032,10 @@ export const PlayPage: React.FC = () => {
     }
   }, [
     activeSessionKind,
+    online.isSpectating,
+    online.spectatorCount,
+    spectateTarget,
+    isAuthenticated,
     authStatus,
     selectedBotDifficulty.rating,
     online.connectionStatus,
@@ -997,7 +1081,7 @@ export const PlayPage: React.FC = () => {
     activeSessionKind === 'bot'
       ? Boolean(bot.game && isBotMatchActive)
       : Boolean(
-          isAuthenticated &&
+          (isAuthenticated || online.isSpectating) &&
             online.game &&
             (online.matchPhase === 'playing' || online.matchPhase === 'finished')
         );
@@ -1014,13 +1098,15 @@ export const PlayPage: React.FC = () => {
   const canRequestMatchRematch =
     activeSessionKind === 'bot'
       ? true
-      : activeTournamentCtx
-        ? Boolean(
-            activeTournamentCtx.format === 'single_elimination' &&
-              activeGame?.winner === 'draw' &&
-              online.opponentConnected
-          )
-        : online.opponentConnected;
+      : online.isSpectating
+        ? false
+        : activeTournamentCtx
+          ? Boolean(
+              activeTournamentCtx.format === 'single_elimination' &&
+                activeGame?.winner === 'draw' &&
+                online.opponentConnected
+            )
+          : online.opponentConnected;
 
   const activeRatingOutcome =
     activeSessionKind === 'bot'
@@ -1029,7 +1115,9 @@ export const PlayPage: React.FC = () => {
           reason: 'not_configured',
           message: 'Тренировочная партия против бота — рейтинг не изменяется',
         } as const)
-      : online.ratingOutcome;
+      : online.isSpectating
+        ? ({status: 'idle'} as const)
+        : online.ratingOutcome;
 
   return (
     <div className="w-full space-y-2.5 sm:space-y-3 pb-4 lg:pb-0">
@@ -1048,7 +1136,9 @@ export const PlayPage: React.FC = () => {
             {showPlayingScreen &&
               activeSessionKind === 'online' &&
               (online.connectionStatus !== 'connected' ||
-                (online.matchPhase === 'playing' && !online.opponentConnected)) && (
+                (!online.isSpectating &&
+                  online.matchPhase === 'playing' &&
+                  !online.opponentConnected)) && (
                 <div
                   role="status"
                   className="lg:hidden px-3 py-1.5 rounded-subcard bg-warning/10 border border-warning/35 flex items-center gap-2 text-[12px] font-medium text-gold"
@@ -1123,9 +1213,13 @@ export const PlayPage: React.FC = () => {
                 isConnected={
                   activeSessionKind === 'bot'
                     ? true
-                    : topColor === myColor
-                      ? online.connectionStatus === 'connected'
-                      : online.opponentConnected
+                    : online.isSpectating
+                      ? topColor === 'w'
+                        ? online.whiteConnected
+                        : online.blackConnected
+                      : topColor === myColor
+                        ? online.connectionStatus === 'connected'
+                        : online.opponentConnected
                 }
                 timeControlLabel={activeTimeControlBadge}
                 capturedPieces={
@@ -1169,8 +1263,11 @@ export const PlayPage: React.FC = () => {
                 fen={activeDisplayedFen}
                 orientation={boardOrientation}
                 mode="play"
-                disabled={!isBoardInteractive}
+                disabled={!isBoardInteractive && !allowPremove}
                 allowedColor={myColor}
+                allowPremove={allowPremove}
+                queuedPremove={activeQueuedPremove}
+                onPremoveChange={activeSetQueuedPremove}
                 lastMove={activeDisplayedLastMove}
                 boardTheme={settings.boardTheme}
                 showLegalMoves={settings.showLegalMoves}
@@ -1180,10 +1277,28 @@ export const PlayPage: React.FC = () => {
                 ariaLabel={
                   activeSessionKind === 'bot'
                     ? 'Шахматная доска партии против бота'
-                    : 'Шахматная доска онлайн-партии'
+                    : online.isSpectating
+                      ? 'Шахматная доска прямой трансляции'
+                      : 'Шахматная доска онлайн-партии'
                 }
               />
             </div>
+
+            {activeQueuedPremove && allowPremove && (
+              <div className="px-3 py-1.5 rounded-subcard bg-[#4d9ae6]/12 border border-[#4d9ae6]/40 flex items-center justify-between gap-2 text-[12px] text-[#9acbff]">
+                <span className="truncate font-medium">
+                  Предход готов: {activeQueuedPremove.from.toUpperCase()} →{' '}
+                  {activeQueuedPremove.to.toUpperCase()}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => activeSetQueuedPremove(null)}
+                  className="text-[11.5px] font-semibold text-[#cfe6ff] hover:underline shrink-0 cursor-pointer"
+                >
+                  Отменить
+                </button>
+              </div>
+            )}
 
             {/* Bottom Player Bar */}
             {activeGame ? (
@@ -1209,9 +1324,13 @@ export const PlayPage: React.FC = () => {
                 isConnected={
                   activeSessionKind === 'bot'
                     ? true
-                    : bottomColor === myColor
-                      ? online.connectionStatus === 'connected'
-                      : online.opponentConnected
+                    : online.isSpectating
+                      ? bottomColor === 'w'
+                        ? online.whiteConnected
+                        : online.blackConnected
+                      : bottomColor === myColor
+                        ? online.connectionStatus === 'connected'
+                        : online.opponentConnected
                 }
                 capturedPieces={
                   materialBalance
@@ -1302,6 +1421,29 @@ export const PlayPage: React.FC = () => {
                         <Microscope className="w-[17px] h-[17px]" strokeWidth={1.85} />
                       </button>
                     )
+                  ) : online.isSpectating ? (
+                    online.matchPhase === 'playing' ? (
+                      <button
+                        type="button"
+                        onClick={online.flipBoard}
+                        title="Перевернуть доску"
+                        aria-label="Перевернуть доску"
+                        className="h-[38px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-secondary hover:text-text-primary flex items-center justify-center transition-colors cursor-pointer focus-ring"
+                      >
+                        <FlipBoardIcon className="w-[18px] h-[18px]" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleAnalyzeGame}
+                        disabled={activeGame.moves.length === 0}
+                        title="Разобрать партию"
+                        aria-label="Разобрать партию"
+                        className="h-[38px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-accent-text disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer focus-ring"
+                      >
+                        <Microscope className="w-[17px] h-[17px]" strokeWidth={1.85} />
+                      </button>
+                    )
                   ) : online.matchPhase === 'playing' ? (
                     <button
                       type="button"
@@ -1343,8 +1485,30 @@ export const PlayPage: React.FC = () => {
                     <Settings className="w-[17px] h-[17px]" strokeWidth={1.85} />
                   </button>
 
-                  {(activeSessionKind === 'bot' ? bot.matchPhase : online.matchPhase) ===
-                  'playing' ? (
+                  {online.isSpectating ? (
+                    <button
+                      type="button"
+                      onClick={
+                        activeTournamentCtx || urlSpectateTournament
+                          ? handleReturnToTournament
+                          : handleLeaveToLobby
+                      }
+                      title={
+                        activeTournamentCtx || urlSpectateTournament
+                          ? 'Вернуться в турнир'
+                          : 'Выйти из трансляции'
+                      }
+                      aria-label={
+                        activeTournamentCtx || urlSpectateTournament
+                          ? 'Вернуться в турнир'
+                          : 'Выйти из трансляции'
+                      }
+                      className="h-[38px] rounded-control bg-elevated hover:bg-[#222630] border border-border-subtle text-text-secondary hover:text-text-primary flex items-center justify-center transition-colors cursor-pointer focus-ring"
+                    >
+                      <ArrowLeft className="w-[17px] h-[17px]" strokeWidth={1.9} />
+                    </button>
+                  ) : (activeSessionKind === 'bot' ? bot.matchPhase : online.matchPhase) ===
+                    'playing' ? (
                     <button
                       type="button"
                       aria-expanded={confirmResign}
@@ -1464,7 +1628,7 @@ export const PlayPage: React.FC = () => {
                               ? 'Принять реванш'
                               : 'Реванш'}
                       </Button>
-                    ) : activeTournamentCtx ? (
+                    ) : activeTournamentCtx || urlSpectateTournament ? (
                       <Button
                         variant="secondary"
                         size="sm"
@@ -1485,8 +1649,9 @@ export const PlayPage: React.FC = () => {
                   </div>
                 )}
 
-                {(activeSessionKind === 'bot' ? bot.matchPhase : online.matchPhase) ===
-                  'playing' &&
+                {!online.isSpectating &&
+                  (activeSessionKind === 'bot' ? bot.matchPhase : online.matchPhase) ===
+                    'playing' &&
                   confirmResign && (
                     <div className="flex items-center justify-between gap-2 rounded-[10px] bg-elevated border border-danger/45 px-3 py-2">
                       <span className="text-[12.5px] font-medium text-[#f4a4a4]">
@@ -1585,6 +1750,12 @@ export const PlayPage: React.FC = () => {
                   strokeWidth={1.75}
                   aria-hidden="true"
                 />
+              ) : online.isSpectating || spectateTarget ? (
+                <Eye
+                  className="w-4 h-4 text-accent-text shrink-0"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
               ) : (
                 <Globe
                   className="w-4 h-4 text-accent-text shrink-0"
@@ -1595,10 +1766,14 @@ export const PlayPage: React.FC = () => {
               <h2 className="text-[15px] font-semibold text-text-primary truncate">
                 {activeGame &&
                 (activeSessionKind === 'bot' || online.matchPhase !== 'waiting_friend')
-                  ? `Партия · ${activeGame.timeControl.displayTime}`
+                  ? online.isSpectating
+                    ? `Трансляция · ${activeGame.timeControl.displayTime}`
+                    : `Партия · ${activeGame.timeControl.displayTime}`
                   : activeSessionKind === 'bot'
                     ? 'Игра против бота'
-                    : 'Онлайн-игра'}
+                    : spectateTarget
+                      ? 'Прямая трансляция'
+                      : 'Онлайн-игра'}
               </h2>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -1651,7 +1826,8 @@ export const PlayPage: React.FC = () => {
           {/* Opponent Mode Switcher in Lobby */}
           {online.matchPhase === 'lobby' &&
             bot.matchPhase === 'lobby' &&
-            !isTournamentUrlMode && (
+            !isTournamentUrlMode &&
+            !spectateTarget && (
             <div className="px-3.5 pt-3 shrink-0">
               <div
                 role="tablist"
@@ -1708,9 +1884,72 @@ export const PlayPage: React.FC = () => {
             </div>
           )}
 
+          {/* PHASE: LOBBY (SPECTATOR CONNECTING) */}
+          {activeSessionKind === 'online' &&
+            online.matchPhase === 'lobby' &&
+            Boolean(spectateTarget) && (
+              <div className="flex-1 p-5 flex flex-col justify-between gap-4">
+                <div className="flex-1 flex flex-col items-center justify-center text-center space-y-3 py-6">
+                  {online.connectionStatus === 'disconnected' ? (
+                    <>
+                      <WifiOff className="w-7 h-7 text-[#f08b8b]" strokeWidth={1.75} />
+                      <p className="text-[13px] text-text-secondary max-w-[28ch]">
+                        Не удалось подключиться к серверу трансляций.
+                      </p>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={online.reconnect}
+                        leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                      >
+                        Повторить подключение
+                      </Button>
+                    </>
+                  ) : online.errorMessage ? (
+                    <>
+                      <AlertCircle className="w-7 h-7 text-[#f08b8b]" strokeWidth={1.75} />
+                      <p className="text-[13px] text-text-secondary max-w-[30ch]">
+                        {online.errorMessage}
+                      </p>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={online.refreshActiveGames}
+                        leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                      >
+                        Обновить список
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Loader2 className="w-6 h-6 text-accent-text animate-spin" />
+                      <p className="text-[13px] text-text-secondary">
+                        Подключение к прямой трансляции партии...
+                      </p>
+                    </>
+                  )}
+                </div>
+
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  fullWidth
+                  onClick={
+                    urlSpectateTournament
+                      ? handleReturnToTournament
+                      : handleLeaveToLobby
+                  }
+                  leftIcon={<ArrowLeft className="w-4 h-4" />}
+                >
+                  {urlSpectateTournament ? 'Вернуться в турнир' : 'Вернуться в лобби'}
+                </Button>
+              </div>
+            )}
+
           {/* PHASE: LOBBY (ONLINE - LOADING AUTH) */}
           {activeSessionKind === 'online' &&
             online.matchPhase === 'lobby' &&
+            !spectateTarget &&
             authStatus === 'loading' && (
             <div className="flex-1 p-5 flex flex-col items-center justify-center text-center space-y-3">
               <Loader2 className="w-6 h-6 text-accent-text animate-spin" />
@@ -1866,6 +2105,7 @@ export const PlayPage: React.FC = () => {
           {activeSessionKind === 'online' &&
             online.matchPhase === 'lobby' &&
             !isTournamentUrlMode &&
+            !spectateTarget &&
             authStatus !== 'loading' &&
             !isAuthenticated && (
               <>
@@ -1975,6 +2215,7 @@ export const PlayPage: React.FC = () => {
           {((activeSessionKind === 'online' &&
             online.matchPhase === 'lobby' &&
             !isTournamentUrlMode &&
+            !spectateTarget &&
             isAuthenticated) ||
             (activeSessionKind === 'bot' && bot.matchPhase === 'lobby')) && (
             <>
@@ -2311,6 +2552,55 @@ export const PlayPage: React.FC = () => {
                         </Button>
                       </div>
                     </form>
+
+                    {/* Live Games Spectator List */}
+                    {online.activeGamesList.length > 0 && (
+                      <div className="pt-2 border-t border-border-divider space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-[12px] font-medium text-text-secondary">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Eye className="w-3.5 h-3.5 text-accent-text shrink-0" strokeWidth={1.75} />
+                            <span>Живые партии ({online.activeGamesList.length})</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={online.refreshActiveGames}
+                            className="text-[11px] text-accent-text hover:underline cursor-pointer"
+                          >
+                            Обновить
+                          </button>
+                        </div>
+                        <div className="space-y-1.5 max-h-[168px] overflow-y-auto pr-0.5">
+                          {online.activeGamesList.slice(0, 8).map((live) => (
+                            <div
+                              key={live.roomId}
+                              className="rounded-subcard bg-sidebar border border-border-subtle px-2.5 py-2 flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[12px] font-medium text-text-primary truncate">
+                                  {live.white.username}{' '}
+                                  <span className="text-text-muted">vs</span>{' '}
+                                  {live.black.username}
+                                </div>
+                                <div className="text-[11px] text-text-muted tabular-nums truncate">
+                                  {live.timeControl.displayTime} · {live.movesCount} ход.
+                                  {live.spectatorCount > 0 ? ` · ${live.spectatorCount} зрит.` : ''}
+                                </div>
+                              </div>
+                              <Button
+                                type="button"
+                                variant="subtle"
+                                size="sm"
+                                onClick={() => online.spectateGame({roomId: live.roomId})}
+                                leftIcon={<Eye className="w-3.5 h-3.5" />}
+                                className="shrink-0"
+                              >
+                                Смотреть
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </>
                 )}
 
@@ -2504,9 +2794,16 @@ export const PlayPage: React.FC = () => {
                 )}
 
                 <div className="px-4 py-2.5 border-b border-border-divider bg-sidebar/40 flex items-center justify-between gap-2 text-[12px] shrink-0">
-                  <span className="font-medium text-text-secondary">
-                    {myColor === 'w' ? 'Вы играете белыми' : 'Вы играете чёрными'}
-                  </span>
+                  {online.isSpectating ? (
+                    <span className="inline-flex items-center gap-1.5 font-medium text-accent-text">
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
+                      Режим зрителя (только просмотр)
+                    </span>
+                  ) : (
+                    <span className="font-medium text-text-secondary">
+                      {myColor === 'w' ? 'Вы играете белыми' : 'Вы играете чёрными'}
+                    </span>
+                  )}
                   {activeSessionKind === 'bot' ? (
                     bot.isBotThinking && bot.matchPhase === 'playing' ? (
                       <span className="inline-flex items-center gap-1.5 text-accent-text font-medium">
@@ -2518,6 +2815,10 @@ export const PlayPage: React.FC = () => {
                         {bot.difficulty.label} · {bot.difficulty.rating}
                       </span>
                     )
+                  ) : online.isSpectating ? (
+                    <span className="text-text-muted font-mono tabular-nums">
+                      #{online.roomId} · {online.spectatorCount} зрит.
+                    </span>
                   ) : online.matchPhase === 'playing' && !online.opponentConnected ? (
                     <span className="inline-flex items-center gap-1 text-gold font-medium">
                       <WifiOff className="w-3.5 h-3.5" />
@@ -2554,6 +2855,7 @@ export const PlayPage: React.FC = () => {
 
                 {/* Draw Offer Banner (Online) */}
                 {activeSessionKind === 'online' &&
+                  !online.isSpectating &&
                   online.matchPhase === 'playing' &&
                   opponentRequestedDraw && (
                     <div className="mx-3 mb-2 p-3 rounded-subcard bg-accent-surface border border-border-accent flex items-center justify-between gap-2 shrink-0">
@@ -2572,6 +2874,7 @@ export const PlayPage: React.FC = () => {
                   )}
 
                 {activeSessionKind === 'online' &&
+                  !online.isSpectating &&
                   online.matchPhase === 'playing' &&
                   myDrawOfferSent && (
                     <div className="mx-3 mb-2 px-3 py-2 rounded-subcard bg-elevated border border-border-subtle text-[12px] text-text-secondary text-center shrink-0">
@@ -2628,7 +2931,7 @@ export const PlayPage: React.FC = () => {
                       </div>
                     )}
 
-                    {activeTournamentCtx && (
+                    {activeTournamentCtx && !online.isSpectating && (
                       <>
                         {tournamentRecordStatus === 'saving' && (
                           <div className="rounded-subcard bg-sidebar border border-border-subtle px-3 py-2 flex items-center gap-2 text-[12px] text-text-secondary">
@@ -2666,6 +2969,7 @@ export const PlayPage: React.FC = () => {
                     )}
 
                     {activeSessionKind === 'online' &&
+                      !online.isSpectating &&
                       opponentRematchSent &&
                       !myRematchSent && (
                         <div className="text-[12px] font-medium text-accent-text text-center">
@@ -2676,7 +2980,28 @@ export const PlayPage: React.FC = () => {
                       )}
 
                     <div className="hidden lg:grid grid-cols-2 gap-2">
-                      {activeSessionKind === 'bot' ? (
+                      {online.isSpectating ? (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={
+                            activeTournamentCtx || urlSpectateTournament
+                              ? handleReturnToTournament
+                              : handleLeaveToLobby
+                          }
+                          leftIcon={
+                            activeTournamentCtx || urlSpectateTournament ? (
+                              <Trophy className="w-3.5 h-3.5" />
+                            ) : (
+                              <ArrowLeft className="w-3.5 h-3.5" />
+                            )
+                          }
+                        >
+                          {activeTournamentCtx || urlSpectateTournament
+                            ? 'В турнир'
+                            : 'В лобби'}
+                        </Button>
+                      ) : activeSessionKind === 'bot' ? (
                         <Button
                           variant="primary"
                           size="sm"
@@ -2705,7 +3030,7 @@ export const PlayPage: React.FC = () => {
                                 ? 'Принять реванш'
                                 : 'Реванш'}
                         </Button>
-                      ) : (
+                      ) : activeTournamentCtx ? (
                         <Button
                           variant="primary"
                           size="sm"
@@ -2713,6 +3038,14 @@ export const PlayPage: React.FC = () => {
                           leftIcon={<Trophy className="w-3.5 h-3.5" />}
                         >
                           В турнир
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={handleLeaveToLobby}
+                        >
+                          В лобби
                         </Button>
                       )}
                       <Button
@@ -2726,7 +3059,7 @@ export const PlayPage: React.FC = () => {
                       </Button>
                     </div>
 
-                    {activeTournamentCtx ? (
+                    {activeTournamentCtx || urlSpectateTournament ? (
                       <Button
                         variant="subtle"
                         size="sm"
@@ -2746,6 +3079,34 @@ export const PlayPage: React.FC = () => {
                         Вернуться в лобби
                       </Button>
                     )}
+                  </div>
+                ) : online.isSpectating ? (
+                  /* Spectator Active Footer Controls (Desktop only) */
+                  <div className="hidden lg:block p-3 border-t border-border-divider bg-sidebar/60 space-y-2 shrink-0">
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={online.flipBoard}
+                        leftIcon={<FlipBoardIcon className="w-4 h-4" />}
+                      >
+                        Перевернуть
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={
+                          activeTournamentCtx || urlSpectateTournament
+                            ? handleReturnToTournament
+                            : handleLeaveToLobby
+                        }
+                        leftIcon={<ArrowLeft className="w-4 h-4" />}
+                      >
+                        {activeTournamentCtx || urlSpectateTournament
+                          ? 'В турнир'
+                          : 'Выйти'}
+                      </Button>
+                    </div>
                   </div>
                 ) : (
                   /* Active Match Footer Controls (Desktop only — mobile uses the 5-button dock below the board) */
@@ -2831,7 +3192,7 @@ export const PlayPage: React.FC = () => {
             game={activeGame}
             ratingOutcome={activeRatingOutcome}
             tournamentInfo={
-              activeTournamentCtx
+              activeTournamentCtx && !online.isSpectating
                 ? {
                     tournamentName: activeTournamentCtx.tournamentName,
                     roundName: activeTournamentCtx.roundName,

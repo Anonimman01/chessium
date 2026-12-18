@@ -34,6 +34,7 @@ export interface TournamentDetailsProps {
   onStart: () => void;
   onCancel: () => void;
   onPlayMatch?: (matchId: string) => void;
+  onWatchMatch?: (matchId: string) => void;
   onRecordMatchResult?: (
     matchId: string,
     result: Exclude<TournamentMatchResult, 'bye'>
@@ -65,6 +66,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
   onStart,
   onCancel,
   onPlayMatch,
+  onWatchMatch,
   onRecordMatchResult,
 }) => {
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -367,6 +369,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
             currentUserId={currentUserId}
             isAdmin={isAdmin}
             onPlayMatch={onPlayMatch}
+            onWatchMatch={onWatchMatch}
             onRecordMatchResult={onRecordMatchResult}
           />
         </div>

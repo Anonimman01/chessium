@@ -49,14 +49,14 @@ app.get('/api/admin/online-users', async (req, res) => {
   });
 });
 
-const GAME_SERVER_BUILD = '2026-12-16';
+const GAME_SERVER_BUILD = '2026-12-18';
 
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'chessium-game-server',
     build: GAME_SERVER_BUILD,
-    capabilities: ['tournament_match'],
+    capabilities: ['tournament_match', 'spectate_room'],
     ...manager.getStats(),
   });
 });
@@ -67,7 +67,7 @@ app.get('/', (_req, res) => {
     service: 'chessium-game-server',
     build: GAME_SERVER_BUILD,
     wsPath: '/ws',
-    capabilities: ['tournament_match'],
+    capabilities: ['tournament_match', 'spectate_room'],
     ...manager.getStats(),
   });
 });

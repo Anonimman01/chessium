@@ -321,7 +321,7 @@ test('getConnectedUsersSnapshot excludes guests and reflects immediate ping, que
   const guestSocketId = manager.registerConnection(guest.fakeWs);
   const guestConnected = guest.sent.find((m) => m.type === 'connected');
   assert.ok(guestConnected);
-  assert.deepEqual(guestConnected.capabilities, ['tournament_match']);
+  assert.deepEqual(guestConnected.capabilities, ['tournament_match', 'spectate_room']);
   manager.handleMessage(guestSocketId, JSON.stringify({type: 'ping'}));
 
   const lobbyUser = createMockSocket();
@@ -367,6 +367,172 @@ test('getConnectedUsersSnapshot excludes guests and reflects immediate ping, que
   assert.equal(bob?.activity, 'waiting_room');
   assert.equal(bob?.timeControl, '10+0');
 });
+
+test('ChessGameServerManager allows read-only spectating by roomId, userId, and tournament match while blocking spectator mutations', () => {
+  const manager = new ChessGameServerManager();
+  const white = createMockSocket();
+  const black = createMockSocket();
+  const spectatorByRoom = createMockSocket();
+  const spectatorByUser = createMockSocket();
+  const tournamentSpectator = createMockSocket();
+
+  const wId = manager.registerConnection(white.fakeWs);
+  const bId = manager.registerConnection(black.fakeWs);
+  const specRoomSocketId = manager.registerConnection(spectatorByRoom.fakeWs);
+  const specUserSocketId = manager.registerConnection(spectatorByUser.fakeWs);
+  const tSpecSocketId = manager.registerConnection(tournamentSpectator.fakeWs);
+
+  manager.handleMessage(
+    wId,
+    JSON.stringify({
+      type: 'create_room',
+      preferredColor: 'w',
+      timeControl: {presetId: 'blitz-3-0'},
+      identity: {id: 'p-white', username: 'WhiteMaster', rating: 1700},
+    })
+  );
+  const created = white.sent.find((m) => m.type === 'room_created');
+  assert.ok(created);
+  const roomId = created.roomId as string;
+
+  // Waiting room cannot be spectated yet
+  manager.handleMessage(
+    specRoomSocketId,
+    JSON.stringify({type: 'spectate_room', roomId})
+  );
+  assert.equal(
+    spectatorByRoom.sent.some((m) => m.type === 'error'),
+    true
+  );
+
+  // Second player joins -> match starts and appears in getActiveGamesSnapshot
+  manager.handleMessage(
+    bId,
+    JSON.stringify({
+      type: 'join_room',
+      roomId,
+      identity: {id: 'p-black', username: 'BlackMaster', rating: 1680},
+    })
+  );
+
+  const liveList = manager.getActiveGamesSnapshot();
+  assert.equal(liveList.length, 1);
+  assert.equal(liveList[0].roomId, roomId);
+  assert.equal(liveList[0].white.username, 'WhiteMaster');
+  assert.equal(liveList[0].black.username, 'BlackMaster');
+
+  // Guest spectates by roomId, authenticated spectator spectates by targetUserId
+  manager.handleMessage(
+    specRoomSocketId,
+    JSON.stringify({type: 'spectate_room', roomId})
+  );
+  manager.handleMessage(
+    specUserSocketId,
+    JSON.stringify({
+      type: 'spectate_room',
+      targetUserId: 'p-black',
+      identity: {id: 'viewer-1', username: 'Viewer', rating: 1300},
+    })
+  );
+
+  const startedSpec1 = spectatorByRoom.sent.find(
+    (m) => m.type === 'spectating_started'
+  );
+  const startedSpec2 = spectatorByUser.sent.find(
+    (m) => m.type === 'spectating_started'
+  );
+  assert.ok(startedSpec1);
+  assert.ok(startedSpec2);
+  assert.equal(startedSpec2.roomId, roomId);
+  assert.equal(startedSpec2.spectatorCount, 2);
+
+  // Player cannot spectate own game
+  manager.handleMessage(wId, JSON.stringify({type: 'spectate_room', roomId}));
+  assert.equal(white.sent.some((m) => m.type === 'error'), true);
+
+  // Spectators cannot make moves or resign
+  manager.handleMessage(
+    specUserSocketId,
+    JSON.stringify({type: 'make_move', move: {from: 'e2', to: 'e4'}})
+  );
+  manager.handleMessage(specUserSocketId, JSON.stringify({type: 'resign'}));
+  assert.equal(
+    spectatorByUser.sent.some((m) => m.type === 'error'),
+    true
+  );
+
+  // White plays 1. e4 -> both spectators receive spectate_updated
+  manager.handleMessage(
+    wId,
+    JSON.stringify({type: 'make_move', move: {from: 'e2', to: 'e4'}})
+  );
+  const specMoveUpdate = [...spectatorByRoom.sent]
+    .reverse()
+    .find((m) => m.type === 'spectate_updated');
+  assert.ok(specMoveUpdate);
+  const specGame = specMoveUpdate.game as {moves: Array<{san: string}>};
+  assert.equal(specGame.moves.length, 1);
+  assert.equal(specGame.moves[0].san, 'e4');
+  assert.equal(specMoveUpdate.spectatorCount, 2);
+
+  // Spectator leaves -> count drops to 1
+  manager.handleMessage(specRoomSocketId, JSON.stringify({type: 'leave_spectate'}));
+  assert.equal(
+    spectatorByRoom.sent.some((m) => m.type === 'room_left'),
+    true
+  );
+  const afterLeave = [...spectatorByUser.sent]
+    .reverse()
+    .find((m) => m.type === 'spectate_updated');
+  assert.equal(afterLeave?.spectatorCount, 1);
+
+  // Tournament match spectate by tournamentId + matchId
+  const tWhite = createMockSocket();
+  const tBlack = createMockSocket();
+  const tWId = manager.registerConnection(tWhite.fakeWs);
+  const tBId = manager.registerConnection(tBlack.fakeWs);
+
+  const tPayload = {
+    type: 'join_tournament_match',
+    tournamentId: 'trn-live',
+    tournamentName: 'Кубок',
+    format: 'round_robin',
+    matchId: 'm-1',
+    roundName: 'Тур 1',
+    expectedWhiteId: 'tw-1',
+    expectedBlackId: 'tb-1',
+    expectedWhiteName: 'TW',
+    expectedBlackName: 'TB',
+    timeControl: {id: '3+0', initialSeconds: 180, incrementSeconds: 0},
+  };
+
+  manager.handleMessage(
+    tWId,
+    JSON.stringify({...tPayload, identity: {id: 'tw-1', username: 'TW', rating: 1500}})
+  );
+  manager.handleMessage(
+    tBId,
+    JSON.stringify({...tPayload, identity: {id: 'tb-1', username: 'TB', rating: 1500}})
+  );
+
+  manager.handleMessage(
+    tSpecSocketId,
+    JSON.stringify({
+      type: 'spectate_room',
+      tournamentId: 'trn-live',
+      matchId: 'm-1',
+    })
+  );
+  const tStarted = tournamentSpectator.sent.find(
+    (m) => m.type === 'spectating_started'
+  );
+  assert.ok(tStarted);
+  assert.equal(
+    (tStarted.tournamentContext as {matchId: string})?.matchId,
+    'm-1'
+  );
+});
+
 
 
 

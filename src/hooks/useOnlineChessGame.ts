@@ -11,6 +11,7 @@ import {
   buildRecentPlayedGameRecord,
   computeLiveClock,
   createEmptyRatingStore,
+  getLegalMoveTargets,
   isTerminalStatus,
   loadRatingStore,
   loadSettings,
@@ -61,6 +62,33 @@ export interface OnlineLobbyStats {
   activeGames: number;
   queuedPlayers: number;
 }
+
+export interface LiveSpectatorGameItem {
+  roomId: string;
+  mode: ChessGameState['mode'];
+  timeControl: TimeControlConfig;
+  white: {
+    id: string;
+    username: string;
+    rating: number | null;
+    avatarUrl?: string;
+  };
+  black: {
+    id: string;
+    username: string;
+    rating: number | null;
+    avatarUrl?: string;
+  };
+  movesCount: number;
+  spectatorCount: number;
+  tournamentContext?: OnlineTournamentContext;
+  startedAtMs: number;
+}
+
+export type SpectateTarget =
+  | {roomId: string}
+  | {targetUserId: string}
+  | {tournamentId: string; matchId: string};
 
 export interface RoomTimeControlRequest {
   presetId?: string;
@@ -231,12 +259,54 @@ function parseTournamentContext(raw: unknown): OnlineTournamentContext | null {
   };
 }
 
+function parseActiveGamesList(raw: unknown): LiveSpectatorGameItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: LiveSpectatorGameItem[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const roomId = typeof obj.roomId === 'string' ? obj.roomId.trim() : '';
+    const white = obj.white as Record<string, unknown> | undefined;
+    const black = obj.black as Record<string, unknown> | undefined;
+    const tc = obj.timeControl as TimeControlConfig | undefined;
+    if (!roomId || !white || !black || !tc || typeof tc.displayTime !== 'string') {
+      continue;
+    }
+    items.push({
+      roomId,
+      mode:
+        obj.mode === 'tournament' || obj.mode === 'rated' || obj.mode === 'casual'
+          ? obj.mode
+          : 'casual',
+      timeControl: tc,
+      white: {
+        id: typeof white.id === 'string' ? white.id : '',
+        username: typeof white.username === 'string' ? white.username : 'Белые',
+        rating: typeof white.rating === 'number' ? white.rating : null,
+        avatarUrl: typeof white.avatarUrl === 'string' ? white.avatarUrl : undefined,
+      },
+      black: {
+        id: typeof black.id === 'string' ? black.id : '',
+        username: typeof black.username === 'string' ? black.username : 'Чёрные',
+        rating: typeof black.rating === 'number' ? black.rating : null,
+        avatarUrl: typeof black.avatarUrl === 'string' ? black.avatarUrl : undefined,
+      },
+      movesCount: typeof obj.movesCount === 'number' ? obj.movesCount : 0,
+      spectatorCount: typeof obj.spectatorCount === 'number' ? obj.spectatorCount : 0,
+      tournamentContext: parseTournamentContext(obj.tournamentContext) ?? undefined,
+      startedAtMs: typeof obj.startedAtMs === 'number' ? obj.startedAtMs : Date.now(),
+    });
+  }
+  return items;
+}
+
 export function useOnlineChessGame(
   initialRoomCode: string | null,
   preferredPool: RatingPool = 'blitz',
   shouldConnect = true,
   tournamentLaunch: TournamentMatchLaunchConfig | null = null,
-  suppressStoredRoomRejoin = false
+  suppressStoredRoomRejoin = false,
+  spectateTarget: SpectateTarget | null = null
 ) {
   const {authStatus, user, isConfigured} = useAuth();
   const profile = usePlayerProfile();
@@ -260,9 +330,14 @@ export function useOnlineChessGame(
     activeGames: 0,
     queuedPlayers: 0,
   });
+  const [activeGamesList, setActiveGamesList] = useState<LiveSpectatorGameItem[]>([]);
   const [matchPhase, setMatchPhase] = useState<OnlineMatchPhase>('lobby');
   const [roomId, setRoomId] = useState<string | null>(null);
   const [myColor, setMyColor] = useState<PieceColor | null>(null);
+  const [isSpectating, setIsSpectating] = useState(false);
+  const [spectatorCount, setSpectatorCount] = useState(0);
+  const [whiteConnected, setWhiteConnected] = useState(false);
+  const [blackConnected, setBlackConnected] = useState(false);
   const [opponentConnected, setOpponentConnected] = useState(false);
   const [drawOfferBy, setDrawOfferBy] = useState<PieceColor | null>(null);
   const [rematchBy, setRematchBy] = useState<{w: boolean; b: boolean}>({
@@ -278,6 +353,7 @@ export function useOnlineChessGame(
   });
   const [orientation, setOrientation] = useState<BoardOrientation>('w');
   const [viewPly, setViewPlyState] = useState<number | null>(null);
+  const [queuedPremove, setQueuedPremoveState] = useState<ChessMovePayload | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [tournamentJoinStatus, setTournamentJoinStatus] =
     useState<TournamentJoinStatus>('idle');
@@ -300,12 +376,16 @@ export function useOnlineChessGame(
 
   const gameRef = useRef<ChessGameState | null>(null);
   const roomIdRef = useRef<string | null>(null);
+  const myColorRef = useRef<PieceColor | null>(null);
+  const isSpectatingRef = useRef(false);
+  const queuedPremoveRef = useRef<ChessMovePayload | null>(null);
   const tournamentContextRef = useRef<OnlineTournamentContext | null>(null);
   const soundEnabledRef = useRef(soundEnabled);
   const recordedGameKeysRef = useRef<Set<string>>(new Set());
   const recordedReplayKeysRef = useRef<Set<string>>(new Set());
   const mountedRef = useRef(true);
   const lastAutoJoinKeyRef = useRef<string | null>(null);
+  const lastSpectateKeyRef = useRef<string | null>(null);
   const lastRegisteredSocketUserRef = useRef<string | null>(null);
 
   const isAuthenticated = authStatus === 'authenticated' && Boolean(user);
@@ -321,8 +401,34 @@ export function useOnlineChessGame(
 
   gameRef.current = game;
   roomIdRef.current = roomId;
+  myColorRef.current = myColor;
+  isSpectatingRef.current = isSpectating;
   tournamentContextRef.current = tournamentContext;
   soundEnabledRef.current = soundEnabled;
+
+  const setQueuedPremove = useCallback((next: ChessMovePayload | null) => {
+    if (next) {
+      const current = gameRef.current;
+      if (
+        isSpectatingRef.current ||
+        !current ||
+        current.status !== 'in_progress' ||
+        !myColorRef.current ||
+        current.turn === myColorRef.current
+      ) {
+        queuedPremoveRef.current = null;
+        setQueuedPremoveState(null);
+        return;
+      }
+    }
+    queuedPremoveRef.current = next;
+    setQueuedPremoveState(next);
+  }, []);
+
+  const clearQueuedPremove = useCallback(() => {
+    queuedPremoveRef.current = null;
+    setQueuedPremoveState(null);
+  }, []);
 
   // Load and sync authenticated user's cloud rating store
   useEffect(() => {
@@ -430,7 +536,10 @@ export function useOnlineChessGame(
     const isPassiveControl =
       payloadType === 'ping' ||
       payloadType === 'leave_queue' ||
-      payloadType === 'leave_room';
+      payloadType === 'leave_room' ||
+      payloadType === 'spectate_room' ||
+      payloadType === 'leave_spectate' ||
+      payloadType === 'get_active_games';
 
     if (!isPassiveControl && !isAuthenticatedRef.current) {
       return false;
@@ -485,12 +594,46 @@ export function useOnlineChessGame(
       ) {
         playChessSound('end', soundEnabledRef.current);
       }
+
+      if (isTerminalStatus(nextGame.status)) {
+        clearQueuedPremove();
+        return;
+      }
+
+      if (
+        !isSpectatingRef.current &&
+        nextGame.status === 'in_progress' &&
+        myColorRef.current &&
+        nextGame.turn === myColorRef.current &&
+        queuedPremoveRef.current
+      ) {
+        const pendingPremove = queuedPremoveRef.current;
+        queuedPremoveRef.current = null;
+        setQueuedPremoveState(null);
+
+        const legalMatch = getLegalMoveTargets(nextGame.fen, pendingPremove.from).find(
+          (t) => t.to === pendingPremove.to
+        );
+        if (legalMatch) {
+          const moveToSend: ChessMovePayload = legalMatch.isPromotion
+            ? {
+                from: pendingPremove.from,
+                to: pendingPremove.to,
+                promotion: pendingPremove.promotion ?? 'q',
+              }
+            : {from: pendingPremove.from, to: pendingPremove.to};
+          sendPayload({type: 'make_move', move: moveToSend});
+        }
+      }
     },
-    []
+    [clearQueuedPremove, sendPayload]
   );
 
   const wsEnabled =
-    shouldConnect && (authStatus === 'authenticated' || matchPhase !== 'lobby');
+    shouldConnect &&
+    (authStatus === 'authenticated' ||
+      matchPhase !== 'lobby' ||
+      Boolean(spectateTarget));
 
   // WebSocket connection + bounded auto-reconnect lifecycle
   useEffect(() => {
@@ -605,6 +748,10 @@ export function useOnlineChessGame(
           });
         }
 
+        if (Array.isArray(msg.activeGamesList)) {
+          setActiveGamesList(parseActiveGamesList(msg.activeGamesList));
+        }
+
         switch (msg.type) {
           case 'connected':
             serverCapabilitiesRef.current = Array.isArray(msg.capabilities)
@@ -612,6 +759,7 @@ export function useOnlineChessGame(
               : [];
             break;
           case 'lobby_stats':
+          case 'active_games_list':
           case 'pong':
             break;
 
@@ -633,13 +781,20 @@ export function useOnlineChessGame(
             if (nextRoomId && token) {
               saveStoredRoomSession({roomId: nextRoomId, playerToken: token});
             }
+            isSpectatingRef.current = false;
+            setIsSpectating(false);
+            myColorRef.current = color;
             setRoomId(nextRoomId || null);
             setMyColor(color);
             setOrientation(color);
             setOpponentConnected(Boolean(msg.opponentConnected));
+            setSpectatorCount(
+              typeof msg.spectatorCount === 'number' ? msg.spectatorCount : 0
+            );
             setDrawOfferBy(null);
             setRematchBy({w: false, b: false});
             setTournamentContext(parseTournamentContext(msg.tournamentContext));
+            clearQueuedPremove();
             setErrorMessage(null);
             setMatchPhase('waiting_friend');
             if (nextGame) {
@@ -657,10 +812,16 @@ export function useOnlineChessGame(
             if (nextRoomId && token) {
               saveStoredRoomSession({roomId: nextRoomId, playerToken: token});
             }
+            isSpectatingRef.current = false;
+            setIsSpectating(false);
+            myColorRef.current = color;
             setRoomId(nextRoomId || null);
             setMyColor(color);
             setOrientation(color);
             setOpponentConnected(Boolean(msg.opponentConnected));
+            setSpectatorCount(
+              typeof msg.spectatorCount === 'number' ? msg.spectatorCount : 0
+            );
             setDrawOfferBy(
               msg.drawOfferBy === 'w' || msg.drawOfferBy === 'b'
                 ? msg.drawOfferBy
@@ -670,6 +831,7 @@ export function useOnlineChessGame(
               (msg.rematchBy as {w: boolean; b: boolean}) ?? {w: false, b: false}
             );
             setTournamentContext(parseTournamentContext(msg.tournamentContext));
+            clearQueuedPremove();
             setErrorMessage(null);
             if (nextGame) {
               setMatchPhase(
@@ -685,8 +847,14 @@ export function useOnlineChessGame(
           case 'game_updated': {
             const nextGame = msg.game as ChessGameState | undefined;
             const color = msg.myColor === 'b' ? 'b' : 'w';
+            isSpectatingRef.current = false;
+            setIsSpectating(false);
+            myColorRef.current = color;
             setMyColor(color);
             setOpponentConnected(Boolean(msg.opponentConnected));
+            if (typeof msg.spectatorCount === 'number') {
+              setSpectatorCount(msg.spectatorCount);
+            }
             setDrawOfferBy(
               msg.drawOfferBy === 'w' || msg.drawOfferBy === 'b'
                 ? msg.drawOfferBy
@@ -711,9 +879,62 @@ export function useOnlineChessGame(
             break;
           }
 
+          case 'spectating_started':
+          case 'spectate_updated': {
+            const isStart = msg.type === 'spectating_started';
+            const nextRoomId = String(msg.roomId ?? '');
+            const nextGame = msg.game as ChessGameState | undefined;
+            isSpectatingRef.current = true;
+            setIsSpectating(true);
+            myColorRef.current = null;
+            setMyColor(null);
+            clearQueuedPremove();
+            if (nextRoomId) {
+              setRoomId(nextRoomId);
+            }
+            if (isStart) {
+              setOrientation('w');
+              setErrorMessage(null);
+            }
+            setWhiteConnected(Boolean(msg.whiteConnected));
+            setBlackConnected(Boolean(msg.blackConnected));
+            setSpectatorCount(
+              typeof msg.spectatorCount === 'number' ? msg.spectatorCount : 1
+            );
+            setDrawOfferBy(
+              msg.drawOfferBy === 'w' || msg.drawOfferBy === 'b'
+                ? msg.drawOfferBy
+                : null
+            );
+            setRematchBy(
+              (msg.rematchBy as {w: boolean; b: boolean}) ?? {w: false, b: false}
+            );
+            if (msg.tournamentContext !== undefined) {
+              setTournamentContext(parseTournamentContext(msg.tournamentContext));
+            } else if (isStart) {
+              setTournamentContext(null);
+            }
+            if (nextGame) {
+              setMatchPhase(
+                isTerminalStatus(nextGame.status) ? 'finished' : 'playing'
+              );
+              applyServerGameState(nextGame, isStart ? null : gameRef.current, isStart);
+            }
+            break;
+          }
+
           case 'room_left':
           case 'room_expired':
-            saveStoredRoomSession(null);
+            if (!isSpectatingRef.current) {
+              saveStoredRoomSession(null);
+            }
+            isSpectatingRef.current = false;
+            setIsSpectating(false);
+            setSpectatorCount(0);
+            setWhiteConnected(false);
+            setBlackConnected(false);
+            myColorRef.current = null;
+            clearQueuedPremove();
             gameRef.current = null;
             setGame(null);
             setRoomId(null);
@@ -808,12 +1029,50 @@ export function useOnlineChessGame(
     }
   }, [authStatus, user, connectionStatus, sendPayload]);
 
-  // Reset any active session when user is not authenticated; auto-join/rejoin only for authenticated users
+  // Auto-join spectator target whenever URL requests ?spectate= / ?watchUser= / ?spectateTournament=
+  useEffect(() => {
+    if (!spectateTarget) {
+      lastSpectateKeyRef.current = null;
+      return;
+    }
+    if (connectionStatus !== 'connected') return;
+
+    const spectateKey =
+      'roomId' in spectateTarget
+        ? `room:${spectateTarget.roomId.trim().toUpperCase()}`
+        : 'targetUserId' in spectateTarget
+          ? `user:${spectateTarget.targetUserId}`
+          : `tournament:${spectateTarget.tournamentId}:${spectateTarget.matchId}`;
+
+    if (lastSpectateKeyRef.current === spectateKey) return;
+    if (
+      'roomId' in spectateTarget &&
+      isSpectatingRef.current &&
+      roomIdRef.current === spectateTarget.roomId.trim().toUpperCase()
+    ) {
+      lastSpectateKeyRef.current = spectateKey;
+      return;
+    }
+
+    const sent = sendPayload({
+      type: 'spectate_room',
+      ...spectateTarget,
+    });
+    if (sent) {
+      lastSpectateKeyRef.current = spectateKey;
+    }
+  }, [spectateTarget, connectionStatus, sendPayload]);
+
+  // Reset any active player session when user is not authenticated; auto-join/rejoin only for authenticated users
   useEffect(() => {
     if (authStatus === 'unauthenticated' || authStatus === 'error') {
       lastAutoJoinKeyRef.current = null;
       lastRegisteredSocketUserRef.current = null;
+      if (isSpectatingRef.current || spectateTarget) {
+        return;
+      }
       saveStoredRoomSession(null);
+      clearQueuedPremove();
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         sendPayload({type: 'leave_queue'});
         if (roomIdRef.current) {
@@ -825,6 +1084,7 @@ export function useOnlineChessGame(
         setGame(null);
         setRoomId(null);
         setMyColor(null);
+        myColorRef.current = null;
         setDrawOfferBy(null);
         setRematchBy({w: false, b: false});
         setTournamentContext(null);
@@ -835,13 +1095,19 @@ export function useOnlineChessGame(
       return;
     }
 
-    if (authStatus !== 'authenticated' || !user || connectionStatus !== 'connected') {
+    if (
+      spectateTarget ||
+      authStatus !== 'authenticated' ||
+      !user ||
+      connectionStatus !== 'connected'
+    ) {
       return;
     }
 
     if (tournamentLaunch) {
       const alreadyInTargetTournamentRoom =
         Boolean(gameRef.current) &&
+        !isSpectatingRef.current &&
         tournamentContextRef.current?.tournamentId === tournamentLaunch.tournamentId &&
         tournamentContextRef.current?.matchId === tournamentLaunch.matchId;
       if (alreadyInTargetTournamentRoom) {
@@ -917,6 +1183,8 @@ export function useOnlineChessGame(
     initialRoomCode,
     tournamentLaunch,
     suppressStoredRoomRejoin,
+    spectateTarget,
+    clearQueuedPremove,
     sendPayload,
   ]);
 
@@ -1113,10 +1381,36 @@ export function useOnlineChessGame(
     [sendPayload]
   );
 
+  const spectateGame = useCallback(
+    (target: SpectateTarget) => {
+      setErrorMessage(null);
+      if (!sendPayload({type: 'spectate_room', ...target})) {
+        setErrorMessage('Нет подключения к игровому серверу.');
+      }
+    },
+    [sendPayload]
+  );
+
+  const refreshActiveGames = useCallback(() => {
+    sendPayload({type: 'get_active_games'});
+  }, [sendPayload]);
+
   const leaveRoom = useCallback(() => {
     lastAutoJoinKeyRef.current = null;
-    saveStoredRoomSession(null);
-    sendPayload({type: 'leave_room'});
+    lastSpectateKeyRef.current = null;
+    if (isSpectatingRef.current) {
+      sendPayload({type: 'leave_spectate'});
+    } else {
+      saveStoredRoomSession(null);
+      sendPayload({type: 'leave_room'});
+    }
+    isSpectatingRef.current = false;
+    setIsSpectating(false);
+    setSpectatorCount(0);
+    setWhiteConnected(false);
+    setBlackConnected(false);
+    myColorRef.current = null;
+    clearQueuedPremove();
     gameRef.current = null;
     setGame(null);
     setRoomId(null);
@@ -1127,20 +1421,22 @@ export function useOnlineChessGame(
     setOpponentConnected(false);
     setViewPlyState(null);
     setMatchPhase('lobby');
-  }, [sendPayload]);
+  }, [clearQueuedPremove, sendPayload]);
 
   const makeMove = useCallback(
     (move: ChessMovePayload) => {
+      if (isSpectatingRef.current) return;
       if (!isAuthenticatedRef.current) {
         setErrorMessage(AUTH_REQUIRED_PLAY_ERROR);
         return;
       }
+      clearQueuedPremove();
       setErrorMessage(null);
       if (!sendPayload({type: 'make_move', move})) {
         setErrorMessage('Потеряна связь с сервером.');
       }
     },
-    [sendPayload]
+    [clearQueuedPremove, sendPayload]
   );
 
   const resign = useCallback(() => {
@@ -1216,6 +1512,7 @@ export function useOnlineChessGame(
   // Automatically record official online Elo when a finished game meets eligibility criteria
   useEffect(() => {
     if (
+      isSpectating ||
       matchPhase !== 'finished' ||
       !game ||
       !isTerminalStatus(game.status) ||
@@ -1344,7 +1641,7 @@ export function useOnlineChessGame(
         });
       }
     });
-  }, [matchPhase, game, myColor, authStatus, user, isConfigured]);
+  }, [isSpectating, matchPhase, game, myColor, authStatus, user, isConfigured]);
 
   const isGameOver = game ? isTerminalStatus(game.status) : false;
 
@@ -1356,10 +1653,15 @@ export function useOnlineChessGame(
   return {
     connectionStatus,
     lobbyStats,
+    activeGamesList,
     matchPhase,
     roomId,
     inviteUrl,
     myColor,
+    isSpectating,
+    spectatorCount,
+    whiteConnected,
+    blackConnected,
     opponentConnected,
     drawOfferBy,
     rematchBy,
@@ -1373,6 +1675,8 @@ export function useOnlineChessGame(
     isViewingHistory,
     displayedFen,
     displayedLastMove,
+    queuedPremove,
+    setQueuedPremove,
     isGameOver,
     ratingOutcome,
     errorMessage,
@@ -1385,6 +1689,8 @@ export function useOnlineChessGame(
     cancelSearch,
     createInviteRoom,
     joinInviteRoom,
+    spectateGame,
+    refreshActiveGames,
     leaveRoom,
     makeMove,
     resign,

@@ -1,5 +1,5 @@
 import React from 'react';
-import {ArrowRight, Crown, Swords, Users} from 'lucide-react';
+import {ArrowRight, Crown, Eye, Swords, Users} from 'lucide-react';
 import {OnlinePlayer} from '../utils/dashboardLogic';
 import {Avatar, Card} from './ui';
 
@@ -10,6 +10,7 @@ interface OnlinePlayersCardProps {
   onAllPlayersClick: () => void;
   onSelectPlayer: (player: OnlinePlayer) => void;
   onChallengePlayer?: (player: OnlinePlayer) => void;
+  onWatchPlayer?: (player: OnlinePlayer) => void;
 }
 
 export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
@@ -19,6 +20,7 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
   onAllPlayersClick,
   onSelectPlayer,
   onChallengePlayer,
+  onWatchPlayer,
 }) => {
   return (
     <Card
@@ -95,6 +97,17 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
                     )}
                   </div>
                 </button>
+                {player.activity === 'in_game' && onWatchPlayer && (
+                  <button
+                    type="button"
+                    onClick={() => onWatchPlayer(player)}
+                    title={`Смотреть партию ${player.name}`}
+                    aria-label={`Смотреть партию ${player.name}`}
+                    className="w-8 h-8 rounded-control flex items-center justify-center text-accent-text hover:bg-accent-surface transition-colors cursor-pointer shrink-0 focus-ring touch-target"
+                  >
+                    <Eye className="w-3.5 h-3.5" strokeWidth={1.85} aria-hidden="true" />
+                  </button>
+                )}
                 {onChallengePlayer && (
                   <button
                     type="button"

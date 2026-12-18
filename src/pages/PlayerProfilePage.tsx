@@ -2,6 +2,7 @@ import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   ArrowLeft,
   Check,
+  Eye,
   Search,
   Swords,
   UserPlus,
@@ -623,6 +624,23 @@ export const PlayerProfilePage: React.FC = () => {
             primaryRating={primaryRating}
             customActions={
               <>
+                {onlinePlayers.some(
+                  (p) =>
+                    p.id.toLowerCase() === playerData.playerId.toLowerCase() &&
+                    p.activity === 'in_game'
+                ) &&
+                  isValidUuid(playerData.playerId) && (
+                    <Button
+                      variant="subtle"
+                      size="sm"
+                      onClick={() =>
+                        navigate(`/play?watchUser=${encodeURIComponent(playerData.playerId)}`)
+                      }
+                      leftIcon={<Eye className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                    >
+                      Смотреть партию
+                    </Button>
+                  )}
                 <Button
                   variant={isFriend ? 'secondary' : 'subtle'}
                   size="sm"

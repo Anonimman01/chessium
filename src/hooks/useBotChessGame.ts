@@ -12,6 +12,7 @@ import {
   applyLocalMove,
   computeLiveClock,
   createInitialGameState,
+  getLegalMoveTargets,
   isTerminalStatus,
   loadSettings,
   parseFenPosition,
@@ -91,6 +92,7 @@ export function useBotChessGame() {
   const [viewPly, setViewPlyState] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [liveClock, setLiveClock] = useState({whiteMs: 0, blackMs: 0});
+  const [queuedPremove, setQueuedPremoveState] = useState<ChessMovePayload | null>(null);
 
   const gameRef = useRef<ChessGameState | null>(null);
   const humanColorRef = useRef<PieceColor>('w');
@@ -98,10 +100,38 @@ export function useBotChessGame() {
   const lastStartOptionsRef = useRef<StartBotMatchOptions | null>(null);
   const intervalRef = useRef<number | null>(null);
   const botAbortRef = useRef<AbortController | null>(null);
+  const queuedPremoveRef = useRef<ChessMovePayload | null>(null);
+  const premoveTimerRef = useRef<number | null>(null);
 
   gameRef.current = game;
   humanColorRef.current = humanColor;
   difficultyRef.current = difficulty;
+
+  const setQueuedPremove = useCallback((next: ChessMovePayload | null) => {
+    if (next) {
+      const current = gameRef.current;
+      if (
+        !current ||
+        current.status !== 'in_progress' ||
+        current.turn === humanColorRef.current
+      ) {
+        queuedPremoveRef.current = null;
+        setQueuedPremoveState(null);
+        return;
+      }
+    }
+    queuedPremoveRef.current = next;
+    setQueuedPremoveState(next);
+  }, []);
+
+  const clearQueuedPremove = useCallback(() => {
+    if (premoveTimerRef.current !== null) {
+      window.clearTimeout(premoveTimerRef.current);
+      premoveTimerRef.current = null;
+    }
+    queuedPremoveRef.current = null;
+    setQueuedPremoveState(null);
+  }, []);
 
   const cancelBotTurn = useCallback(() => {
     botAbortRef.current?.abort();
@@ -114,6 +144,9 @@ export function useBotChessGame() {
       botAbortRef.current?.abort();
       if (intervalRef.current !== null) {
         window.clearInterval(intervalRef.current);
+      }
+      if (premoveTimerRef.current !== null) {
+        window.clearTimeout(premoveTimerRef.current);
       }
     };
   }, []);
@@ -136,6 +169,7 @@ export function useBotChessGame() {
   const startBotMatch = useCallback(
     (options: StartBotMatchOptions) => {
       cancelBotTurn();
+      clearQueuedPremove();
       const diff = getBotDifficultyConfig(options.difficultyId);
       const resolvedColor: PieceColor =
         options.preferredColor === 'random'
@@ -225,6 +259,7 @@ export function useBotChessGame() {
           intervalRef.current = null;
         }
         cancelBotTurn();
+        clearQueuedPremove();
         const ended = resolveTimeoutState(current, live.expiredColor);
         gameRef.current = ended;
         setGame(ended);
@@ -326,40 +361,89 @@ export function useBotChessGame() {
 
       const res = applyLocalMove(latest, candidate, Date.now());
       setIsBotThinking(false);
-      if (!res.ok) {
+      let appliedResult = res;
+      if (!appliedResult.ok) {
         const fallback = pickFallbackLegalMove(fenToSearch);
         if (!fallback) return;
         const retryRes = applyLocalMove(latest, fallback, Date.now());
         if (!retryRes.ok) return;
-        gameRef.current = retryRes.state;
-        setGame(retryRes.state);
-        setLiveClock({
-          whiteMs: retryRes.state.clock.whiteMs,
-          blackMs: retryRes.state.clock.blackMs,
-        });
-        setViewPlyState(null);
-        if (isTerminalStatus(retryRes.state.status)) {
-          setMatchPhase('finished');
-        }
-        playSoundForState(
-          retryRes.state,
-          retryRes.move.isCheck,
-          Boolean(retryRes.move.captured)
-        );
-        return;
+        appliedResult = retryRes;
       }
 
-      gameRef.current = res.state;
-      setGame(res.state);
+      const nextState = appliedResult.state;
+      gameRef.current = nextState;
+      setGame(nextState);
       setLiveClock({
-        whiteMs: res.state.clock.whiteMs,
-        blackMs: res.state.clock.blackMs,
+        whiteMs: nextState.clock.whiteMs,
+        blackMs: nextState.clock.blackMs,
       });
       setViewPlyState(null);
-      if (isTerminalStatus(res.state.status)) {
+      if (isTerminalStatus(nextState.status)) {
+        clearQueuedPremove();
         setMatchPhase('finished');
       }
-      playSoundForState(res.state, res.move.isCheck, Boolean(res.move.captured));
+      playSoundForState(
+        nextState,
+        appliedResult.move.isCheck,
+        Boolean(appliedResult.move.captured)
+      );
+
+      if (
+        nextState.status === 'in_progress' &&
+        nextState.turn === humanColorRef.current &&
+        queuedPremoveRef.current
+      ) {
+        const pendingPremove = queuedPremoveRef.current;
+        queuedPremoveRef.current = null;
+        setQueuedPremoveState(null);
+
+        const legalMatch = getLegalMoveTargets(nextState.fen, pendingPremove.from).find(
+          (t) => t.to === pendingPremove.to
+        );
+        if (legalMatch) {
+          const resolvedMove: ChessMovePayload = legalMatch.isPromotion
+            ? {
+                from: pendingPremove.from,
+                to: pendingPremove.to,
+                promotion: pendingPremove.promotion ?? 'q',
+              }
+            : {from: pendingPremove.from, to: pendingPremove.to};
+
+          if (premoveTimerRef.current !== null) {
+            window.clearTimeout(premoveTimerRef.current);
+          }
+          premoveTimerRef.current = window.setTimeout(() => {
+            premoveTimerRef.current = null;
+            const current = gameRef.current;
+            if (
+              !current ||
+              current !== nextState ||
+              current.status !== 'in_progress' ||
+              current.turn !== humanColorRef.current
+            ) {
+              return;
+            }
+            const premoveRes = applyLocalMove(current, resolvedMove, Date.now());
+            if (!premoveRes.ok) return;
+            gameRef.current = premoveRes.state;
+            setGame(premoveRes.state);
+            setLiveClock({
+              whiteMs: premoveRes.state.clock.whiteMs,
+              blackMs: premoveRes.state.clock.blackMs,
+            });
+            setViewPlyState(null);
+            setErrorMessage(null);
+            if (isTerminalStatus(premoveRes.state.status)) {
+              setMatchPhase('finished');
+            }
+            playSoundForState(
+              premoveRes.state,
+              premoveRes.move.isCheck,
+              Boolean(premoveRes.move.captured)
+            );
+          }, 45);
+        }
+      }
     };
 
     void runBotMove();
@@ -370,7 +454,16 @@ export function useBotChessGame() {
         botAbortRef.current = null;
       }
     };
-  }, [game?.id, game?.fen, game?.turn, game?.status, humanColor, matchPhase, playSoundForState]);
+  }, [
+    game?.id,
+    game?.fen,
+    game?.turn,
+    game?.status,
+    humanColor,
+    matchPhase,
+    playSoundForState,
+    clearQueuedPremove,
+  ]);
 
   const makeMove = useCallback(
     (move: ChessMovePayload) => {
@@ -378,6 +471,7 @@ export function useBotChessGame() {
       if (!current || current.status !== 'in_progress') return;
       if (current.turn !== humanColorRef.current) return;
 
+      clearQueuedPremove();
       const res = applyLocalMove(current, move, Date.now());
       if (!res.ok) {
         setErrorMessage(res.error);
@@ -398,7 +492,7 @@ export function useBotChessGame() {
       }
       playSoundForState(res.state, res.move.isCheck, Boolean(res.move.captured));
     },
-    [playSoundForState]
+    [playSoundForState, clearQueuedPremove]
   );
 
   const undoLastMove = useCallback(() => {
@@ -415,6 +509,7 @@ export function useBotChessGame() {
     if (targetMoveCount === current.moves.length) return;
 
     cancelBotTurn();
+    clearQueuedPremove();
 
     const keptMoves = current.moves.slice(0, targetMoveCount);
     const nextFen =
@@ -440,19 +535,20 @@ export function useBotChessGame() {
     setGame(updated);
     setViewPlyState(null);
     setErrorMessage(null);
-  }, [cancelBotTurn, isBotThinking]);
+  }, [cancelBotTurn, clearQueuedPremove, isBotThinking]);
 
   const resign = useCallback(() => {
     const current = gameRef.current;
     if (!current || isTerminalStatus(current.status)) return;
     cancelBotTurn();
+    clearQueuedPremove();
     const resigned = resignLocalMatch(current, humanColorRef.current, Date.now());
     gameRef.current = resigned;
     setGame(resigned);
     setViewPlyState(null);
     setMatchPhase('finished');
     playChessSound('end', soundEnabled);
-  }, [cancelBotTurn, soundEnabled]);
+  }, [cancelBotTurn, clearQueuedPremove, soundEnabled]);
 
   const rematch = useCallback(() => {
     const prev = lastStartOptionsRef.current;
@@ -466,12 +562,13 @@ export function useBotChessGame() {
 
   const leaveToLobby = useCallback(() => {
     cancelBotTurn();
+    clearQueuedPremove();
     gameRef.current = null;
     setGame(null);
     setViewPlyState(null);
     setErrorMessage(null);
     setMatchPhase('lobby');
-  }, [cancelBotTurn]);
+  }, [cancelBotTurn, clearQueuedPremove]);
 
   const flipBoard = useCallback(() => {
     setOrientation((prev) => (prev === 'w' ? 'b' : 'w'));
@@ -530,6 +627,8 @@ export function useBotChessGame() {
     orientation,
     difficulty,
     isBotThinking,
+    queuedPremove,
+    setQueuedPremove,
     liveClock,
     viewPly,
     activePly,

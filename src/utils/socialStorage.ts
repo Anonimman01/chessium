@@ -11,6 +11,7 @@ export interface FriendContact {
   name: string;
   avatarUrl?: string;
   isOnline: boolean;
+  isInGame?: boolean;
   lastSeenLabel: string;
   rating?: number;
   isCrown?: boolean;
