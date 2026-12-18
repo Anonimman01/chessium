@@ -57,6 +57,7 @@ import {
   subscribeNotificationFeed,
 } from './utils/notificationCenter';
 import {showBackgroundChessNotification} from './utils/pushNotifications';
+import {applyRouteSeo} from './utils/routeSeo';
 
 export default function App() {
   const navigate = useNavigate();
@@ -253,8 +254,9 @@ export default function App() {
     };
   }, []);
 
-  // Scroll to top and close mobile/tablet navigation overlays on route changes (including Back/Forward)
+  // Sync route SEO metadata, scroll to top, and close mobile/tablet navigation overlays on route changes
   useEffect(() => {
+    applyRouteSeo(pathname);
     setMobileMoreOpen(false);
     setTabletSidebarExpanded(false);
     if (typeof window !== 'undefined') {

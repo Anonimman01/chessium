@@ -89,10 +89,10 @@ export const HERO_SLIDES: HeroSlide[] = [
   {
     id: 0,
     titleTop: 'Играйте в шахматы',
-    titleBrand: 'Chessium',
+    titleBrand: 'Chessium UZ',
     titleSuffix: '',
-    subtitle: 'Онлайн-матчи с рейтингом и историей ходов появятся после подключения игрового сервера.',
-    primaryLabel: 'К разделу игры',
+    subtitle: 'Онлайн-матчи с рейтингом, друзьями, турнирами и мгновенным разбором партий.',
+    primaryLabel: 'Играть онлайн',
     primaryTarget: 'play',
     secondaryLabel: 'Задачи',
     secondaryTarget: 'puzzles',

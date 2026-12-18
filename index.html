@@ -4,19 +4,94 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="google-site-verification" content="YbZRBocl2aoTTMNGpnhd2V71BUxEzwtcLi_LCYyhtfQ" />
-    <title>Chessium — Играйте. Учитесь. Развивайтесь.</title>
-    <meta name="description" content="Онлайн-платформа для игры в шахматы, тактических задач, турниров и анализа партий." />
-    <meta property="og:title" content="Chessium — Играйте. Учитесь. Развивайтесь." />
-    <meta property="og:description" content="Онлайн-платформа для игры в шахматы, тактических задач, турниров и анализа партий." />
+
+    <title>Chessium UZ — Шахматы онлайн: игра, задачи и турниры</title>
+    <meta
+      name="description"
+      content="Chessium UZ — бесплатная шахматная платформа Узбекистана. Играйте в шахматы онлайн с друзьями и ботами, решайте задачи, участвуйте в турнирах и разбирайте партии."
+    />
+    <meta
+      name="keywords"
+      content="chessium uz, chessium, шахматы онлайн, шахматы Узбекистан, shaxmat online, играть в шахматы, шахматные задачи, анализ партий Stockfish, турниры по шахматам"
+    />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <link rel="canonical" href="https://chessium-uz.vercel.app/" />
+
+    <!-- OpenGraph -->
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Chessium UZ" />
+    <meta property="og:locale" content="ru_RU" />
+    <meta property="og:locale:alternate" content="uz_UZ" />
+    <meta property="og:url" content="https://chessium-uz.vercel.app/" />
+    <meta property="og:title" content="Chessium UZ — Шахматы онлайн: игра, задачи и турниры" />
+    <meta
+      property="og:description"
+      content="Chessium UZ — бесплатная шахматная платформа Узбекистана. Играйте в шахматы онлайн с друзьями и ботами, решайте задачи, участвуйте в турнирах и разбирайте партии."
+    />
+    <meta property="og:image" content="https://chessium-uz.vercel.app/assets/chessium/hero-chess.png" />
+    <meta property="og:image:alt" content="Chessium UZ — онлайн-шахматы, турниры и анализ партий" />
+
+    <!-- Twitter / X Cards -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Chessium UZ — Шахматы онлайн: игра, задачи и турниры" />
+    <meta
+      name="twitter:description"
+      content="Chessium UZ — бесплатная шахматная платформа Узбекистана. Играйте в шахматы онлайн с друзьями и ботами, решайте задачи, участвуйте в турнирах и разбирайте партии."
+    />
+    <meta name="twitter:image" content="https://chessium-uz.vercel.app/assets/chessium/hero-chess.png" />
+
+    <!-- PWA & Icons -->
     <meta name="theme-color" content="#0c0d10" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Chessium" />
+    <meta name="apple-mobile-web-app-title" content="Chessium UZ" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+
+    <!-- Schema.org Structured Data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://chessium-uz.vercel.app/#website",
+            "url": "https://chessium-uz.vercel.app/",
+            "name": "Chessium UZ",
+            "alternateName": ["Chessium", "chessium uz", "Chessium Uzbekistan", "Shaxmat online UZ"],
+            "description": "Онлайн-платформа для игры в шахматы, тактических задач, турниров и анализа партий в Узбекистане.",
+            "inLanguage": ["ru", "uz"]
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://chessium-uz.vercel.app/#organization",
+            "name": "Chessium UZ",
+            "url": "https://chessium-uz.vercel.app/",
+            "logo": "https://chessium-uz.vercel.app/pwa-512x512.png"
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://chessium-uz.vercel.app/#webapp",
+            "name": "Chessium UZ",
+            "alternateName": "Chessium",
+            "url": "https://chessium-uz.vercel.app/",
+            "applicationCategory": "GameApplication",
+            "applicationSubCategory": "Chess",
+            "operatingSystem": "All",
+            "browserRequirements": "Requires JavaScript",
+            "description": "Бесплатная шахматная платформа Узбекистана: онлайн-партии, игра с ботами Stockfish, тактические задачи, турниры, обучение и компьютерный анализ партий.",
+            "screenshot": "https://chessium-uz.vercel.app/assets/chessium/hero-chess.png",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          }
+        ]
+      }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -26,6 +101,23 @@
   </head>
   <body class="bg-[#0c0d10] text-[#f1f3f5] antialiased selection:bg-accent/30 selection:text-white">
     <div id="root"></div>
+    <noscript>
+      <main style="max-width:720px;margin:40px auto;padding:24px;font-family:Inter,sans-serif;color:#f1f3f5;">
+        <h1>Chessium UZ — Шахматы онлайн в Узбекистане</h1>
+        <p>
+          Chessium UZ — бесплатная онлайн-платформа для игры в шахматы, решения тактических задач,
+          участия в турнирах и компьютерного анализа партий.
+        </p>
+        <ul>
+          <li><a href="/play">Играть в шахматы онлайн</a></li>
+          <li><a href="/puzzles">Шахматные задачи и тактика</a></li>
+          <li><a href="/tournaments">Шахматные турниры</a></li>
+          <li><a href="/analysis">Анализ партий с движком Stockfish</a></li>
+          <li><a href="/learn">Обучение шахматам и дебютам</a></li>
+          <li><a href="/rating">Рейтинг игроков Chessium UZ</a></li>
+        </ul>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
