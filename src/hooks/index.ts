@@ -40,8 +40,7 @@ export {useBotChessGame} from './useBotChessGame';
 export type {BotMatchPhase, StartBotMatchOptions} from './useBotChessGame';
 export {
   usePresenceHeartbeat,
+  useOnlinePlayers,
   subscribeRealtimeOnlinePresence,
 } from './usePresenceHeartbeat';
-
-
 

@@ -22,6 +22,49 @@ export interface PushPreferencesPayload {
   notifyUpdates: boolean;
 }
 
+function readConfiguredGameServerUrl(): string {
+  try {
+    const metaEnv = (import.meta as unknown as {env?: Record<string, unknown>}).env;
+    const raw = metaEnv?.VITE_GAME_SERVER_URL;
+    return typeof raw === 'string' ? raw.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+export function resolvePushApiBaseOrigin(
+  configuredUrl = readConfiguredGameServerUrl()
+): string {
+  const raw = configuredUrl.trim();
+  if (!raw) return '';
+
+  let normalized = raw;
+  if (normalized.startsWith('wss://')) {
+    normalized = `https://${normalized.slice('wss://'.length)}`;
+  } else if (normalized.startsWith('ws://')) {
+    normalized = `http://${normalized.slice('ws://'.length)}`;
+  } else if (!normalized.startsWith('https://') && !normalized.startsWith('http://')) {
+    const isLocal =
+      normalized.startsWith('localhost') || normalized.startsWith('127.0.0.1');
+    normalized = `${isLocal ? 'http://' : 'https://'}${normalized}`;
+  }
+
+  try {
+    return new URL(normalized).origin;
+  } catch {
+    return '';
+  }
+}
+
+export function resolvePushApiUrl(
+  path: string,
+  configuredUrl?: string
+): string {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  const origin = resolvePushApiBaseOrigin(configuredUrl);
+  return origin ? `${origin}${cleanPath}` : cleanPath;
+}
+
 export function extractPushPreferences(
   prefs: Pick<
     ChessiumUiPreferences,
@@ -122,7 +165,7 @@ async function getReadyServiceWorker(timeoutMs = 7000): Promise<ServiceWorkerReg
 }
 
 async function fetchVapidPublicKey(): Promise<string> {
-  const response = await fetch('/api/push/vapid-public-key');
+  const response = await fetch(resolvePushApiUrl('/api/push/vapid-public-key'));
   const data = (await response.json()) as {publicKey?: string; error?: string};
   if (!response.ok || !data.publicKey) {
     throw new Error(data.error ?? 'Сервер push-уведомлений временно недоступен.');
@@ -142,7 +185,7 @@ async function postSubscriptionToServer(
     headers.Authorization = `Bearer ${accessToken}`;
   }
 
-  const res = await fetch('/api/push/subscribe', {
+  const res = await fetch(resolvePushApiUrl('/api/push/subscribe'), {
     method: 'POST',
     headers,
     body: JSON.stringify({
@@ -277,7 +320,7 @@ export async function disableWebPush(): Promise<void> {
     const reg = await navigator.serviceWorker.getRegistration();
     const sub = reg ? await reg.pushManager.getSubscription() : null;
     if (sub) {
-      await fetch('/api/push/unsubscribe', {
+      await fetch(resolvePushApiUrl('/api/push/unsubscribe'), {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({endpoint: sub.endpoint}),
@@ -299,7 +342,7 @@ export async function syncPushPreferencesWithServer(
     const sub = reg ? await reg.pushManager.getSubscription() : null;
     if (!sub) return;
 
-    const res = await fetch('/api/push/preferences', {
+    const res = await fetch(resolvePushApiUrl('/api/push/preferences'), {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
@@ -333,7 +376,8 @@ export async function sendTestWebPush(
     };
   }
 
-  let res = await fetch('/api/push/test', {
+  const testUrl = resolvePushApiUrl('/api/push/test');
+  let res = await fetch(testUrl, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({endpoint: sub.endpoint}),
@@ -343,7 +387,7 @@ export async function sendTestWebPush(
   if (res.status === 404) {
     try {
       await postSubscriptionToServer(sub, preferences, accessToken);
-      res = await fetch('/api/push/test', {
+      res = await fetch(testUrl, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({endpoint: sub.endpoint}),
@@ -380,6 +424,33 @@ export async function sendTestWebPush(
   };
 }
 
+export async function sendGameChallengePushNotification(params: {
+  targetUserId: string;
+  roomId: string;
+  challengerName: string;
+  timeLabel?: string;
+  accessToken: string | null | undefined;
+}): Promise<void> {
+  if (!params.accessToken || !params.targetUserId || !params.roomId) return;
+  try {
+    await fetch(resolvePushApiUrl('/api/push/challenge-notify'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${params.accessToken}`,
+      },
+      body: JSON.stringify({
+        targetUserId: params.targetUserId,
+        roomId: params.roomId,
+        challengerName: params.challengerName,
+        timeLabel: params.timeLabel ?? 'Онлайн-партия',
+      }),
+    });
+  } catch {
+    // non-blocking push dispatch
+  }
+}
+
 export async function triggerDevTeamBroadcastPush(params: {
   title?: string;
   body: string;
@@ -388,7 +459,7 @@ export async function triggerDevTeamBroadcastPush(params: {
 }): Promise<void> {
   if (!params.accessToken || !params.body.trim()) return;
   try {
-    await fetch('/api/push/broadcast-update', {
+    await fetch(resolvePushApiUrl('/api/push/broadcast-update'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

@@ -47,7 +47,7 @@ export const DEFAULT_UI_PREFERENCES: ChessiumUiPreferences = {
   showCoordinates: true,
   notifyGames: true,
   notifyPuzzles: true,
-  notifyTournaments: false,
+  notifyTournaments: true,
   notifyUpdates: true,
 };
 

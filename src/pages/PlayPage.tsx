@@ -62,12 +62,14 @@ import {
   saveLastAnalysisSession,
   saveTournaments,
 } from '../chess';
-import {resolveRatingPoolFromTimeControl} from '../lib/supabase/ratingService';
+import {isValidUuid, resolveRatingPoolFromTimeControl} from '../lib/supabase/ratingService';
 import {
   fetchSharedTournamentById,
   recordSharedTournamentMatchResult,
 } from '../lib/supabase/adminService';
+import {sendRealtimeGameChallenge} from '../lib/supabase/challengeService';
 import {supabase} from '../lib/supabase/client';
+import {sendGameChallengePushNotification} from '../utils/pushNotifications';
 import {ChessBoard} from '../components/chess';
 import {
   DrawHandshakeIcon,
@@ -110,6 +112,8 @@ export const PlayPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCategory = searchParams.get('mode') as TimeControlCategory | null;
   const urlRoomCode = searchParams.get('room');
+  const urlChallengeTo = searchParams.get('challengeTo');
+  const urlChallengeName = searchParams.get('challengeName');
   const urlOpponent = searchParams.get('opponent');
   const urlTournamentId = searchParams.get('tournament');
   const urlTournamentMatchId = searchParams.get('match');
@@ -130,13 +134,15 @@ export const PlayPage: React.FC = () => {
 
   const {settings} = useChessiumSettings();
   const {uiPrefs} = useUiPreferences();
-  const {authStatus, user, isConfigured} = useAuth();
+  const {authStatus, user, session, isConfigured} = useAuth();
   const {isAdmin} = useAdminAccess();
   const profile = usePlayerProfile();
   const isAuthenticated = authStatus === 'authenticated';
 
   const [playOpponentMode, setPlayOpponentMode] = useState<'online' | 'bot'>(() =>
-    !urlRoomCode && !isTournamentUrlMode && urlOpponent === 'bot' ? 'bot' : 'online'
+    !urlRoomCode && !isTournamentUrlMode && !urlChallengeTo && urlOpponent === 'bot'
+      ? 'bot'
+      : 'online'
   );
   const [botDifficultyId, setBotDifficultyId] = useState<BotDifficultyId>('club');
   const [previewOrientation, setPreviewOrientation] = useState<'w' | 'b'>('w');
@@ -152,6 +158,9 @@ export const PlayPage: React.FC = () => {
   const [confirmResign, setConfirmResign] = useState(false);
   const [mobileBoardMenuOpen, setMobileBoardMenuOpen] = useState(false);
   const [resultModalOpen, setResultModalOpen] = useState(false);
+  const [activeChallengeTargetName, setActiveChallengeTargetName] = useState<string | null>(
+    null
+  );
 
   const [loadedTournament, setLoadedTournament] = useState<Tournament | null>(null);
   const [tournamentLoadState, setTournamentLoadState] = useState<
@@ -341,19 +350,28 @@ export const PlayPage: React.FC = () => {
   ]);
 
   const shouldConnectOnline =
-    playOpponentMode === 'online' || Boolean(urlRoomCode) || isTournamentUrlMode;
+    playOpponentMode === 'online' ||
+    Boolean(urlRoomCode) ||
+    isTournamentUrlMode ||
+    Boolean(urlChallengeTo);
   const online = useOnlineChessGame(
     urlRoomCode,
     selectedRatingPool,
     shouldConnectOnline,
     tournamentLaunch,
-    isTournamentUrlMode
+    isTournamentUrlMode || Boolean(urlChallengeTo)
   );
   const bot = useBotChessGame();
 
   const dropdownRef = useRef<HTMLDivElement>(null);
   const lastFinishedKeyRef = useRef<string | null>(null);
   const recordedTournamentKeysRef = useRef<Set<string>>(new Set());
+  const pendingChallengeRef = useRef<{
+    targetUserId: string;
+    targetName: string;
+    sentForRoomId: string | null;
+  } | null>(null);
+  const autoChallengeCreatedRef = useRef<string | null>(null);
 
   useEffect(() => {
     clearSavedLocalGame();
@@ -368,12 +386,13 @@ export const PlayPage: React.FC = () => {
     if (
       !urlRoomCode &&
       !isTournamentUrlMode &&
+      !urlChallengeTo &&
       urlOpponent === 'bot' &&
       online.matchPhase === 'lobby'
     ) {
       setPlayOpponentMode('bot');
     }
-  }, [urlRoomCode, isTournamentUrlMode, urlOpponent, online.matchPhase]);
+  }, [urlRoomCode, isTournamentUrlMode, urlChallengeTo, urlOpponent, online.matchPhase]);
 
   const isBotMatchActive =
     bot.matchPhase === 'playing' || bot.matchPhase === 'finished';
@@ -418,6 +437,121 @@ export const PlayPage: React.FC = () => {
     online.matchPhase,
     online.game,
   ]);
+
+  // Auto-create challenge invite room when arriving with ?challengeTo=uuid
+  useEffect(() => {
+    if (
+      !urlChallengeTo ||
+      !isValidUuid(urlChallengeTo) ||
+      isTournamentUrlMode ||
+      urlRoomCode
+    ) {
+      return;
+    }
+
+    const cleanName = (urlChallengeName ?? '').trim() || 'Соперник';
+    if (
+      !pendingChallengeRef.current ||
+      pendingChallengeRef.current.targetUserId !== urlChallengeTo
+    ) {
+      pendingChallengeRef.current = {
+        targetUserId: urlChallengeTo,
+        targetName: cleanName,
+        sentForRoomId: null,
+      };
+    }
+    setActiveChallengeTargetName(cleanName);
+    setPlayOpponentMode('online');
+
+    if (
+      !isAuthenticated ||
+      !user ||
+      urlChallengeTo === user.id ||
+      online.connectionStatus !== 'connected' ||
+      online.matchPhase !== 'lobby' ||
+      autoChallengeCreatedRef.current === urlChallengeTo
+    ) {
+      return;
+    }
+
+    autoChallengeCreatedRef.current = urlChallengeTo;
+    online.createInviteRoom({
+      timeControl: {presetId: initialPreset.id},
+      preferredColor,
+    });
+  }, [
+    urlChallengeTo,
+    urlChallengeName,
+    isTournamentUrlMode,
+    urlRoomCode,
+    isAuthenticated,
+    user,
+    online,
+    initialPreset.id,
+    preferredColor,
+  ]);
+
+  // Send real-time challenge + Web Push alert once invite room code is issued
+  useEffect(() => {
+    const pending = pendingChallengeRef.current;
+    if (
+      online.matchPhase !== 'waiting_friend' ||
+      !online.roomId ||
+      !pending ||
+      pending.sentForRoomId === online.roomId ||
+      !isAuthenticated ||
+      !user
+    ) {
+      return;
+    }
+
+    pending.sentForRoomId = online.roomId;
+    const challengerName =
+      profile?.displayName ||
+      profile?.username ||
+      user.email?.split('@')[0] ||
+      'Игрок Chessium';
+    const timeLabel = online.game?.timeControl.displayTime ?? initialPreset.displayTime;
+
+    if (isConfigured && supabase) {
+      void sendRealtimeGameChallenge(supabase, {
+        targetUserId: pending.targetUserId,
+        roomId: online.roomId,
+        challengerId: user.id,
+        challengerName,
+        challengerAvatarUrl: profile?.avatarUrl,
+        timeLabel,
+      });
+    }
+
+    void sendGameChallengePushNotification({
+      targetUserId: pending.targetUserId,
+      roomId: online.roomId,
+      challengerName,
+      timeLabel,
+      accessToken: session?.access_token,
+    });
+  }, [
+    online.matchPhase,
+    online.roomId,
+    online.game?.timeControl.displayTime,
+    isAuthenticated,
+    user,
+    profile?.displayName,
+    profile?.username,
+    profile?.avatarUrl,
+    initialPreset.displayTime,
+    isConfigured,
+    session?.access_token,
+  ]);
+
+  useEffect(() => {
+    if (online.matchPhase !== 'waiting_friend' && !urlChallengeTo) {
+      pendingChallengeRef.current = null;
+      autoChallengeCreatedRef.current = null;
+      setActiveChallengeTargetName(null);
+    }
+  }, [online.matchPhase, urlChallengeTo]);
 
   // Keep ?room=CODE in sync while waiting in invite room, clear only for authenticated lobby return
   useEffect(() => {
@@ -716,8 +850,12 @@ export const PlayPage: React.FC = () => {
         : 'Онлайн-игра (/play)';
     session.headers.Event = session.metadata.event;
     saveLastAnalysisSession(session, scopeKey);
+    const playerSide =
+      activeSessionKind === 'bot'
+        ? bot.humanColor
+        : online.myColor ?? online.orientation;
     setResultModalOpen(false);
-    navigate('/analysis?source=last');
+    navigate(`/analysis?source=last&auto=1&side=${playerSide}`);
   };
 
   const handleLeaveToLobby = () => {
@@ -2300,6 +2438,12 @@ export const PlayPage: React.FC = () => {
                         {activeGame?.timeControl.displayTime ?? activeTimeDisplay}
                       </div>
                     </div>
+
+                    {activeChallengeTargetName && (
+                      <div className="rounded-subcard bg-accent-surface/80 border border-border-accent px-3.5 py-2.5 text-[12.5px] text-accent-text text-center leading-relaxed">
+                        Вызов отправлен игроку <span className="font-semibold">{activeChallengeTargetName}</span>. Партия начнётся сразу после подтверждения.
+                      </div>
+                    )}
 
                     {online.inviteUrl && (
                       <div className="space-y-2">

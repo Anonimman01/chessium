@@ -42,6 +42,7 @@ import {
 } from '../components/profile';
 import {Button, Card, EmptyState, Input} from '../components/ui';
 import {useAuth} from '../contexts/AuthContext';
+import {useOnlinePlayers} from '../hooks';
 import {supabase} from '../lib/supabase/client';
 import {fetchPublicPlayerProfile} from '../lib/supabase/profileService';
 import {isValidUuid, loadCloudRatingCache} from '../lib/supabase/ratingService';
@@ -233,6 +234,7 @@ export const PlayerProfilePage: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const {authStatus, user, profile: ownProfileRow, isConfigured} = useAuth();
+  const onlinePlayers = useOnlinePlayers(user?.id);
 
   const decodedIdentifier = useMemo(() => {
     if (!identifier) return '';
@@ -610,7 +612,12 @@ export const PlayerProfilePage: React.FC = () => {
           <ProfileHeader
             profile={playerData.profile}
             isOwnProfile={false}
-            isOnline={playerData.isOnline}
+            isOnline={
+              playerData.isOnline ||
+              onlinePlayers.some(
+                (p) => p.id.toLowerCase() === playerData.playerId.toLowerCase()
+              )
+            }
             badgeLabel={playerData.badgeLabel}
             lastSeenAt={playerData.lastSeenAt}
             primaryRating={primaryRating}
@@ -633,7 +640,17 @@ export const PlayerProfilePage: React.FC = () => {
                 <Button
                   variant="primary"
                   size="sm"
-                  onClick={() => navigate('/play')}
+                  onClick={() => {
+                    if (isValidUuid(playerData.playerId)) {
+                      const targetName =
+                        playerData.profile.displayName || playerData.profile.username;
+                      navigate(
+                        `/play?challengeTo=${encodeURIComponent(playerData.playerId)}&challengeName=${encodeURIComponent(targetName)}`
+                      );
+                    } else {
+                      navigate('/play');
+                    }
+                  }}
                   leftIcon={<Swords className="w-3.5 h-3.5" strokeWidth={1.75} />}
                 >
                   Вызвать на партию

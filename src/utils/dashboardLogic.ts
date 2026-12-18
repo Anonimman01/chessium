@@ -35,9 +35,11 @@ export interface TimeControlOption {
 export interface OnlinePlayer {
   id: string;
   name: string;
+  username?: string;
   avatarUrl: string;
   isCrown?: boolean;
   isOnline: boolean;
+  activity?: 'online' | 'in_game';
 }
 
 export interface RecentGame {

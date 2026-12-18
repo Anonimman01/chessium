@@ -1,10 +1,12 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Route, Routes, useLocation, useNavigate} from 'react-router-dom';
+import {TOURNAMENTS_UPDATED_EVENT, Tournament} from './chess';
 import {MobileBottomNav} from './components/MobileBottomNav';
 import {MobileMoreMenu} from './components/MobileMoreMenu';
 import {Sidebar} from './components/Sidebar';
 import {TopBar} from './components/TopBar';
 import {PageContainer} from './components/layout';
+import {NotificationToastHost} from './components/notifications/NotificationToastHost';
 import {OfflineIndicator} from './components/pwa';
 import {AdminCrmPage} from './pages/AdminCrmPage';
 import {AnalysisPage} from './pages/AnalysisPage';
@@ -29,25 +31,49 @@ import {
   ResetPasswordPage,
 } from './pages/auth';
 import {useAuth} from './contexts/AuthContext';
-import {usePresenceHeartbeat} from './hooks';
 import {
-  ONLINE_PLAYERS,
+  useOnlinePlayers,
+  usePlayerProfile,
+  usePresenceHeartbeat,
+  useUiPreferences,
+} from './hooks';
+import {fetchSharedTournaments} from './lib/supabase/adminService';
+import {
+  sendRealtimeChallengeDeclined,
+  subscribeUserAlerts,
+} from './lib/supabase/challengeService';
+import {supabase} from './lib/supabase/client';
+import {
   TimeControlId,
   filterOnlinePlayers,
 } from './utils/dashboardLogic';
+import {
+  ChessiumNotificationItem,
+  detectTournamentNotificationEvents,
+  loadSeenTournamentEventKeys,
+  markAllNotificationsRead,
+  pushNotificationItem,
+  saveSeenTournamentEventKeys,
+  subscribeNotificationFeed,
+} from './utils/notificationCenter';
+import {showBackgroundChessNotification} from './utils/pushNotifications';
 
 export default function App() {
   const navigate = useNavigate();
   const {pathname} = useLocation();
-  const {authStatus, signOut} = useAuth();
+  const {authStatus, user, isConfigured, signOut} = useAuth();
+  const ownProfile = usePlayerProfile();
+  const {uiPrefs} = useUiPreferences();
   usePresenceHeartbeat();
+  const liveOnlinePlayers = useOnlinePlayers(user?.id);
   const [searchQuery, setSearchQuery] = useState('');
-  const [hasUnreadNotifications, setHasUnreadNotifications] = useState(() => {
+  const [unreadFeedCount, setUnreadFeedCount] = useState(0);
+  const [seenFallbackNotice, setSeenFallbackNotice] = useState(() => {
     if (typeof window === 'undefined') return false;
     try {
-      return window.localStorage.getItem('chessium.notifications_seen.v1') !== '1';
+      return window.localStorage.getItem('chessium.notifications_seen.v1') === '1';
     } catch {
-      return true;
+      return false;
     }
   });
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
@@ -60,11 +86,142 @@ export default function App() {
 
   const shellRef = useRef<HTMLDivElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const prevTournamentsMapRef = useRef<Map<string, Tournament>>(new Map());
+  const uiPrefsRef = useRef(uiPrefs);
+  uiPrefsRef.current = uiPrefs;
 
   const filteredOnlinePlayers = useMemo(
-    () => filterOnlinePlayers(ONLINE_PLAYERS, searchQuery),
-    [searchQuery]
+    () => filterOnlinePlayers(liveOnlinePlayers, searchQuery),
+    [liveOnlinePlayers, searchQuery]
   );
+
+  useEffect(() => {
+    return subscribeNotificationFeed((items) => {
+      setUnreadFeedCount(items.filter((item) => !item.read).length);
+    });
+  }, []);
+
+  // Subscribe to real-time incoming game challenges & declines
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || !user || !isConfigured || !supabase) {
+      return;
+    }
+
+    return subscribeUserAlerts(supabase, user.id, {
+      onGameChallenge: (challenge) => {
+        if (!uiPrefsRef.current.notifyGames) return;
+        const item = pushNotificationItem(
+          {
+            id: challenge.id,
+            kind: 'challenge',
+            title: `Вызов на партию от ${challenge.challengerName}`,
+            body: `Контроль: ${challenge.timeLabel}. Комната #${challenge.roomId}`,
+            createdAt: challenge.createdAt,
+            actionUrl: `/play?room=${encodeURIComponent(challenge.roomId)}`,
+            actionLabel: 'Принять вызов',
+            challenge,
+          },
+          {showToast: true, autoDismissMs: 25_000}
+        );
+
+        if (typeof document !== 'undefined' && document.hidden) {
+          void showBackgroundChessNotification({
+            title: item.title,
+            body: item.body,
+            url: item.actionUrl,
+            tag: `chessium-challenge-${challenge.roomId}`,
+          });
+        }
+      },
+      onChallengeDeclined: ({roomId, declinerName}) => {
+        if (!uiPrefsRef.current.notifyGames) return;
+        pushNotificationItem(
+          {
+            id: `chg-declined-${roomId}-${Date.now()}`,
+            kind: 'system',
+            title: 'Вызов отклонён',
+            body: `${declinerName} сейчас не может принять вызов в комнату #${roomId}.`,
+            createdAt: new Date().toISOString(),
+          },
+          {showToast: true, autoDismissMs: 6500}
+        );
+      },
+    });
+  }, [authStatus, user, isConfigured]);
+
+  // Watch shared tournaments for new pairings and final tournament results
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || !user || !isConfigured || !supabase) {
+      prevTournamentsMapRef.current = new Map();
+      return;
+    }
+
+    const client = supabase;
+    const userId = user.id;
+    let disposed = false;
+
+    const checkTournaments = async () => {
+      if (disposed) return;
+      const res = await fetchSharedTournaments(client);
+      if (disposed || !res.ok) return;
+
+      const seenKeys = loadSeenTournamentEventKeys(userId);
+      const detected = detectTournamentNotificationEvents({
+        prevById: prevTournamentsMapRef.current,
+        nextTournaments: res.data,
+        currentUserId: userId,
+        seenKeys,
+      });
+
+      const nextMap = new Map<string, Tournament>();
+      for (const item of res.data) {
+        nextMap.set(item.id, item);
+      }
+      prevTournamentsMapRef.current = nextMap;
+
+      if (detected.length > 0) {
+        for (const evt of detected) {
+          seenKeys.add(evt.eventKey);
+        }
+        saveSeenTournamentEventKeys(userId, seenKeys);
+
+        if (uiPrefsRef.current.notifyTournaments) {
+          for (const evt of detected) {
+            pushNotificationItem(evt.notification, {
+              showToast: true,
+              autoDismissMs: 12_000,
+            });
+            if (typeof document !== 'undefined' && document.hidden) {
+              void showBackgroundChessNotification({
+                title: evt.notification.title,
+                body: evt.notification.body,
+                url: evt.notification.actionUrl,
+                tag: evt.notification.id,
+              });
+            }
+          }
+        }
+      }
+    };
+
+    void checkTournaments();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void checkTournaments();
+      }
+    }, 15_000);
+
+    const handleTournamentEvent = () => {
+      void checkTournaments();
+    };
+    window.addEventListener(TOURNAMENTS_UPDATED_EVENT, handleTournamentEvent);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener(TOURNAMENTS_UPDATED_EVENT, handleTournamentEvent);
+    };
+  }, [authStatus, user, isConfigured]);
 
   // Sync desktop breakpoint and collapse tablet expansion when crossing lg
   useEffect(() => {
@@ -142,7 +299,22 @@ export default function App() {
     };
   }, [navigate]);
 
+  const handleDeclineChallenge = (item: ChessiumNotificationItem) => {
+    if (!item.challenge || !isConfigured || !supabase) return;
+    const declinerName =
+      ownProfile?.displayName ||
+      ownProfile?.username ||
+      user?.email?.split('@')[0] ||
+      'Соперник';
+    void sendRealtimeChallengeDeclined(supabase, {
+      challengerId: item.challenge.challengerId,
+      roomId: item.challenge.roomId,
+      declinerName,
+    });
+  };
+
   const sidebarCompact = !isDesktopWidth && !tabletSidebarExpanded;
+  const hasUnreadNotifications = unreadFeedCount > 0 || !seenFallbackNotice;
 
   return (
     <div className="min-h-screen bg-canvas text-text-primary flex overflow-x-hidden">
@@ -188,7 +360,8 @@ export default function App() {
             onSearchChange={setSearchQuery}
             hasUnreadNotifications={hasUnreadNotifications}
             onMarkNotificationsRead={() => {
-              setHasUnreadNotifications(false);
+              markAllNotificationsRead();
+              setSeenFallbackNotice(true);
               try {
                 window.localStorage.setItem('chessium.notifications_seen.v1', '1');
               } catch {
@@ -277,7 +450,17 @@ export default function App() {
         returnFocusRef={moreButtonRef}
       />
 
+      <NotificationToastHost
+        onNavigate={(url) => {
+          if (url.startsWith('/') && !url.startsWith('//')) {
+            navigate(url);
+          }
+        }}
+        onDeclineChallenge={handleDeclineChallenge}
+      />
+
       <OfflineIndicator />
     </div>
   );
 }
+

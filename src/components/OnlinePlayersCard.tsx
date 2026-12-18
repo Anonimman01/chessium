@@ -1,5 +1,5 @@
 import React from 'react';
-import {ArrowRight, Crown, Users} from 'lucide-react';
+import {ArrowRight, Crown, Swords, Users} from 'lucide-react';
 import {OnlinePlayer} from '../utils/dashboardLogic';
 import {Avatar, Card} from './ui';
 
@@ -9,6 +9,7 @@ interface OnlinePlayersCardProps {
   onClearSearch: () => void;
   onAllPlayersClick: () => void;
   onSelectPlayer: (player: OnlinePlayer) => void;
+  onChallengePlayer?: (player: OnlinePlayer) => void;
 }
 
 export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
@@ -17,6 +18,7 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
   onClearSearch,
   onAllPlayersClick,
   onSelectPlayer,
+  onChallengePlayer,
 }) => {
   return (
     <Card
@@ -34,6 +36,11 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
               В сети
             </h2>
           </div>
+          {players.length > 0 && (
+            <span className="text-[11.5px] font-medium text-accent-text tabular-nums shrink-0">
+              {players.length}
+            </span>
+          )}
         </div>
 
         {/* Players List */}
@@ -42,7 +49,7 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
             <p className="text-[12.5px] text-text-muted">
               {searchQuery.trim()
                 ? `Игроки по запросу «${searchQuery}» не найдены`
-                : 'Сейчас нет игроков в сети'}
+                : 'Сейчас нет других игроков в сети'}
             </p>
             {searchQuery.trim() && (
               <button
@@ -55,22 +62,51 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
             )}
           </div>
         ) : (
-          <div className="space-y-1.5">
-            {players.map((player) => (
-              <button
+          <div className="space-y-1">
+            {players.slice(0, 6).map((player) => (
+              <div
                 key={player.id}
-                type="button"
-                onClick={() => onSelectPlayer(player)}
-                className="w-full flex items-center gap-2.5 py-1 rounded-control hover:bg-elevated px-1.5 -mx-1.5 transition-colors cursor-pointer text-left focus-ring"
+                className="flex items-center justify-between gap-1.5 rounded-control hover:bg-elevated/70 px-1.5 -mx-1.5 transition-colors"
               >
-                <Avatar src={player.avatarUrl} name={player.name} size="sm" decorative />
-                <span className="text-[13px] font-medium text-text-primary truncate">
-                  {player.name}
-                </span>
-                {player.isCrown && (
-                  <Crown className="w-3.5 h-3.5 text-gold shrink-0 ml-auto" strokeWidth={1.75} aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => onSelectPlayer(player)}
+                  className="flex-1 min-w-0 flex items-center gap-2.5 py-1.5 cursor-pointer text-left focus-ring rounded-control"
+                >
+                  <Avatar
+                    src={player.avatarUrl}
+                    name={player.name}
+                    size="sm"
+                    isOnline={player.isOnline}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span className="text-[13px] font-medium text-text-primary truncate">
+                        {player.name}
+                      </span>
+                      {player.isCrown && (
+                        <Crown className="w-3.5 h-3.5 text-gold shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                      )}
+                    </div>
+                    {player.activity === 'in_game' && (
+                      <div className="text-[10.5px] text-accent-text leading-tight">
+                        В партии
+                      </div>
+                    )}
+                  </div>
+                </button>
+                {onChallengePlayer && (
+                  <button
+                    type="button"
+                    onClick={() => onChallengePlayer(player)}
+                    title={`Вызвать ${player.name} на партию`}
+                    aria-label={`Вызвать ${player.name} на партию`}
+                    className="w-8 h-8 rounded-control flex items-center justify-center text-text-secondary hover:text-accent-text hover:bg-accent-surface transition-colors cursor-pointer shrink-0 focus-ring touch-target"
+                  >
+                    <Swords className="w-3.5 h-3.5" strokeWidth={1.85} aria-hidden="true" />
+                  </button>
                 )}
-              </button>
+              </div>
             ))}
           </div>
         )}
@@ -90,3 +126,4 @@ export const OnlinePlayersCard: React.FC<OnlinePlayersCardProps> = ({
     </Card>
   );
 };
+

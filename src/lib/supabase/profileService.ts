@@ -294,4 +294,76 @@ export async function touchCloudUserPresence(
   }
 }
 
+export interface CloudPlayerSearchHit {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  lastSeenAt: string | null;
+}
+
+function escapeIlikePattern(raw: string): string {
+  return raw.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+export async function searchPublicProfiles(
+  client: SupabaseClient<Database>,
+  query: string,
+  limit = 12
+): Promise<{ok: true; players: CloudPlayerSearchHit[]} | {ok: false; error: string}> {
+  const clean = query.trim().replace(/^@+/, '');
+  if (clean.length < 2) {
+    return {ok: true, players: []};
+  }
+
+  const pattern = `%${escapeIlikePattern(clean)}%`;
+  const boundedLimit = Math.max(1, Math.min(25, Math.floor(limit)));
+
+  try {
+    const [byUsername, byDisplayName] = await withProfileTimeout(
+      Promise.all([
+        client
+          .from('profiles')
+          .select('id, username, display_name, avatar_url, last_seen_at')
+          .ilike('username', pattern)
+          .order('last_seen_at', {ascending: false, nullsFirst: false})
+          .limit(boundedLimit),
+        client
+          .from('profiles')
+          .select('id, username, display_name, avatar_url, last_seen_at')
+          .ilike('display_name', pattern)
+          .order('last_seen_at', {ascending: false, nullsFirst: false})
+          .limit(boundedLimit),
+      ])
+    );
+
+    if (byUsername.error && byDisplayName.error) {
+      return {ok: false, error: translateAuthError(byUsername.error)};
+    }
+
+    const merged = new Map<string, CloudPlayerSearchHit>();
+    const rows = [
+      ...(Array.isArray(byUsername.data) ? byUsername.data : []),
+      ...(Array.isArray(byDisplayName.data) ? byDisplayName.data : []),
+    ];
+
+    for (const row of rows) {
+      if (!row?.id || merged.has(row.id)) continue;
+      merged.set(row.id, {
+        id: row.id,
+        username: row.username,
+        displayName: row.display_name || row.username,
+        avatarUrl: row.avatar_url || '/assets/chessium/avatar-player.png',
+        lastSeenAt: row.last_seen_at ?? null,
+      });
+      if (merged.size >= boundedLimit) break;
+    }
+
+    return {ok: true, players: Array.from(merged.values())};
+  } catch (err) {
+    return {ok: false, error: translateAuthError(err)};
+  }
+}
+
+
 

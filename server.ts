@@ -24,24 +24,13 @@ async function startServer(): Promise<void> {
       mapGeminiError,
     },
     {attachChessGameWebSocketServer},
-    {
-      broadcastPushNotification,
-      getPushServiceStatus,
-      normalizePreferences,
-      removePushSubscription,
-      resolveOptionalSupabaseUserId,
-      sanitizeInternalUrl,
-      sendPushToEndpoint,
-      updatePushSubscriptionPreferences,
-      upsertPushSubscription,
-      validateAndNormalizeSubscription,
-      validatePushEndpoint,
-      verifySupabaseAdminFromToken,
-    },
+    {verifySupabaseAdminFromToken},
+    {mountPushRoutes},
   ] = await Promise.all([
     import('./server/crmAiService'),
     import('./server/gameRoomManager'),
     import('./server/pushService'),
+    import('./server/pushRoutes'),
   ]);
 
   const app = express();
@@ -197,115 +186,7 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.get('/api/push/vapid-public-key', (_req, res) => {
-    const status = getPushServiceStatus();
-    res.json({
-      publicKey: status.publicKey,
-      ephemeralKeys: status.ephemeralKeys,
-      activeSubscriptions: status.activeSubscriptions,
-    });
-  });
-
-  app.post('/api/push/subscribe', async (req, res) => {
-    const subCheck = validateAndNormalizeSubscription(req.body?.subscription);
-    if (!subCheck.ok) {
-      res.status(400).json({error: subCheck.error});
-      return;
-    }
-
-    const userId = await resolveOptionalSupabaseUserId(req.headers.authorization);
-    const preferences = normalizePreferences(req.body?.preferences);
-    const saved = upsertPushSubscription({
-      subscription: subCheck.subscription,
-      preferences,
-      userId,
-    });
-
-    res.json({
-      ok: true,
-      endpoint: saved.endpoint,
-      preferences: saved.preferences,
-    });
-  });
-
-  app.post('/api/push/unsubscribe', (req, res) => {
-    const endpointCheck = validatePushEndpoint(req.body?.endpoint);
-    if (!endpointCheck.ok) {
-      res.status(400).json({error: endpointCheck.error});
-      return;
-    }
-    const removed = removePushSubscription(endpointCheck.endpoint);
-    res.json({ok: true, removed});
-  });
-
-  app.post('/api/push/preferences', (req, res) => {
-    const endpointCheck = validatePushEndpoint(req.body?.endpoint);
-    if (!endpointCheck.ok) {
-      res.status(400).json({error: endpointCheck.error});
-      return;
-    }
-    const preferences = normalizePreferences(req.body?.preferences);
-    const updated = updatePushSubscriptionPreferences(endpointCheck.endpoint, preferences);
-    if (!updated) {
-      res.status(404).json({error: 'Подписка не найдена. Переподключите пуш-уведомления.'});
-      return;
-    }
-    res.json({ok: true, preferences});
-  });
-
-  app.post('/api/push/test', async (req, res) => {
-    const endpointCheck = validatePushEndpoint(req.body?.endpoint);
-    if (!endpointCheck.ok) {
-      res.status(400).json({error: endpointCheck.error});
-      return;
-    }
-    const summary = await sendPushToEndpoint(endpointCheck.endpoint, {
-      title: 'Chessium — уведомления работают',
-      body: 'Тестовое push-уведомление доставлено. Вы будете получать новости и важные события.',
-      url: '/settings',
-      tag: 'chessium-test-push',
-      category: 'test',
-    });
-
-    if (summary.delivered === 0) {
-      res.status(summary.attempted === 0 ? 404 : 502).json({
-        ok: false,
-        error: summary.lastError ?? 'Не удалось доставить тестовое push-уведомление.',
-        summary,
-      });
-      return;
-    }
-
-    res.json({ok: true, summary});
-  });
-
-  app.post('/api/push/broadcast-update', async (req, res) => {
-    const authCheck = await verifySupabaseAdminFromToken(req.headers.authorization);
-    if (!authCheck.ok) {
-      res.status(authCheck.statusCode).json({error: authCheck.error});
-      return;
-    }
-
-    const rawTitle = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
-    const rawBody = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
-    if (!rawBody) {
-      res.status(400).json({error: 'Текст уведомления не может быть пустым.'});
-      return;
-    }
-
-    const summary = await broadcastPushNotification(
-      {
-        title: rawTitle || 'DevTeam — обновление Chessium',
-        body: rawBody,
-        url: sanitizeInternalUrl(req.body?.url ?? '/messages'),
-        tag: 'chessium-devteam-update',
-        category: 'updates',
-      },
-      (sub) => sub.preferences.notifyUpdates
-    );
-
-    res.json({ok: true, summary});
-  });
+  mountPushRoutes(app);
 
   app.all('/api/*', (_req, res) => {
     res.status(404).json({error: 'API route not found.'});

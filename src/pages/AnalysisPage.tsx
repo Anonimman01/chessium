@@ -275,7 +275,7 @@ export const AnalysisPage: React.FC = () => {
     return 'guest';
   }, [authStatus, user]);
 
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const searchKey = searchParams.toString();
 
   const [initialResolved] = useState<ResolvedAnalysisEntry>(() =>
@@ -389,7 +389,9 @@ export const AnalysisPage: React.FC = () => {
     return () => window.removeEventListener('online', handleOnline);
   }, [authStatus, isAuthenticated, user, searchKey]);
 
-  const [orientation, setOrientation] = useState<BoardOrientation>('w');
+  const [orientation, setOrientation] = useState<BoardOrientation>(() =>
+    searchParams.get('side') === 'b' ? 'b' : 'w'
+  );
   const [showEvalBar, setShowEvalBar] = useState(true);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
@@ -477,6 +479,7 @@ export const AnalysisPage: React.FC = () => {
   } | null>(null);
   const wasAnalyzingRef = useRef(false);
   const canceledAnalysisRef = useRef(false);
+  const autoTriggerHandledRef = useRef<string | null>(null);
 
   const handleStartGameAnalysis = useCallback(() => {
     if (session.moves.length === 0) return;
@@ -491,6 +494,46 @@ export const AnalysisPage: React.FC = () => {
     canceledAnalysisRef.current = true;
     cancelGameAnalysis();
   }, [cancelGameAnalysis]);
+
+  // 1-click post-game analysis: auto-run full review once when arriving with ?auto=1
+  useEffect(() => {
+    const params = new URLSearchParams(searchKey);
+    const sideParam = params.get('side');
+    if (sideParam === 'w' || sideParam === 'b') {
+      setOrientation(sideParam);
+    }
+
+    if (
+      params.get('auto') !== '1' ||
+      panelView !== 'workspace' ||
+      session.moves.length === 0 ||
+      gameAnalysisProgress.running
+    ) {
+      return;
+    }
+
+    const triggerKey = `${gameIdentityKey}|${params.get('source') ?? ''}`;
+    if (autoTriggerHandledRef.current === triggerKey) return;
+    autoTriggerHandledRef.current = triggerKey;
+
+    setIsAutoPlaying(false);
+    setShowComparisonView(false);
+    setRetryChallenge(null);
+    canceledAnalysisRef.current = false;
+    void runFullGameAnalysis(session.initialFen, session.moves);
+
+    params.delete('auto');
+    setSearchParams(params, {replace: true});
+  }, [
+    searchKey,
+    panelView,
+    session.initialFen,
+    session.moves,
+    gameIdentityKey,
+    gameAnalysisProgress.running,
+    runFullGameAnalysis,
+    setSearchParams,
+  ]);
 
   useEffect(() => {
     const prevRunning = wasAnalyzingRef.current;

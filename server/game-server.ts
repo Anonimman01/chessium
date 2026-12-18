@@ -2,18 +2,22 @@ import 'dotenv/config';
 import http from 'node:http';
 import express from 'express';
 import {attachChessGameWebSocketServer} from './gameRoomManager';
+import {mountPushRoutes, resolveAllowedCorsOrigin} from './pushRoutes';
 import {verifySupabaseAdminFromToken} from './pushService';
 
 const PORT = Number(process.env.GAME_SERVER_PORT ?? process.env.PORT ?? 4000);
-const ALLOWED_ORIGIN = process.env.GAME_SERVER_CORS_ORIGIN || '*';
 
 const app = express();
-app.use(express.json());
+app.use(express.json({limit: '1mb'}));
 
 app.use((req, res, next) => {
-  res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  const allowedOrigin = resolveAllowedCorsOrigin(req.headers.origin);
+  if (allowedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  }
   if (req.method === 'OPTIONS') {
     res.status(204).end();
     return;
@@ -23,6 +27,8 @@ app.use((req, res, next) => {
 
 const httpServer = http.createServer(app);
 const {manager} = attachChessGameWebSocketServer(httpServer, '/ws');
+
+mountPushRoutes(app);
 
 app.get('/api/admin/online-users', async (req, res) => {
   const authCheck = await verifySupabaseAdminFromToken(req.headers.authorization);

@@ -74,7 +74,21 @@ export const HomePage: React.FC<HomePageProps> = ({
           searchQuery={searchQuery}
           onClearSearch={onClearSearch}
           onAllPlayersClick={() => navigate('/friends')}
-          onSelectPlayer={() => navigate('/friends')}
+          onSelectPlayer={(player) =>
+            navigate(`/player/${encodeURIComponent(player.id)}`, {
+              state: {
+                opponentId: player.id,
+                opponentName: player.name,
+                username: player.username,
+                avatarUrl: player.avatarUrl,
+              },
+            })
+          }
+          onChallengePlayer={(player) =>
+            navigate(
+              `/play?challengeTo=${encodeURIComponent(player.id)}&challengeName=${encodeURIComponent(player.name)}&mode=${encodeURIComponent(selectedMode)}`
+            )
+          }
         />
         <TournamentCard onOpenTournaments={() => navigate('/tournaments')} />
       </div>

@@ -173,7 +173,7 @@ export function normalizePreferences(raw: unknown): PushNotificationPreferences 
   return {
     notifyGames: typeof obj.notifyGames === 'boolean' ? obj.notifyGames : true,
     notifyPuzzles: typeof obj.notifyPuzzles === 'boolean' ? obj.notifyPuzzles : true,
-    notifyTournaments: typeof obj.notifyTournaments === 'boolean' ? obj.notifyTournaments : false,
+    notifyTournaments: typeof obj.notifyTournaments === 'boolean' ? obj.notifyTournaments : true,
     notifyUpdates: typeof obj.notifyUpdates === 'boolean' ? obj.notifyUpdates : true,
   };
 }
@@ -403,6 +403,22 @@ export async function broadcastPushNotification(
     failed,
     lastError,
   };
+}
+
+export async function sendPushToUser(
+  userId: string,
+  payload: PushPayload,
+  preferenceKey?: keyof PushNotificationPreferences
+): Promise<PushSendSummary> {
+  const cleanUserId = userId.trim();
+  if (!cleanUserId) {
+    return {attempted: 0, delivered: 0, removedExpired: 0, failed: 0};
+  }
+  return broadcastPushNotification(payload, (sub) => {
+    if (sub.userId !== cleanUserId) return false;
+    if (preferenceKey && !sub.preferences[preferenceKey]) return false;
+    return true;
+  });
 }
 
 export async function verifySupabaseAdminFromToken(

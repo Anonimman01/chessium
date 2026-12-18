@@ -18,6 +18,12 @@ import {
 import {Link, useLocation} from 'react-router-dom';
 import {useAuth} from '../contexts/AuthContext';
 import {usePlayerProfile, usePushNotifications} from '../hooks';
+import {
+  ChessiumNotificationItem,
+  markNotificationRead,
+  removeNotificationItem,
+  subscribeNotificationFeed,
+} from '../utils/notificationCenter';
 import {ChessiumLogoIcon} from './Icons';
 import {resolveTopBarRouteMeta} from './layout';
 import {PWAInstallButton} from './pwa';
@@ -45,10 +51,15 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [feedItems, setFeedItems] = useState<ChessiumNotificationItem[]>([]);
   const profile = usePlayerProfile();
   const {authStatus, user, signOut} = useAuth();
   const push = usePushNotifications();
   const isAuthenticated = authStatus === 'authenticated';
+
+  useEffect(() => {
+    return subscribeNotificationFeed(setFeedItems);
+  }, []);
 
   const menuContainerRef = useRef<HTMLDivElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -375,6 +386,54 @@ export const TopBar: React.FC<TopBarProps> = ({
                 )}
               </div>
 
+              {feedItems.length > 0 && (
+                <div className="max-h-[210px] overflow-y-auto space-y-1.5 pr-0.5">
+                  {feedItems.slice(0, 6).map((item) => (
+                    <div
+                      key={item.id}
+                      className={`rounded-subcard border p-2.5 space-y-1.5 transition-colors ${
+                        item.read
+                          ? 'bg-sidebar/60 border-border-subtle'
+                          : 'bg-accent-surface/50 border-border-accent'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-semibold text-text-primary leading-snug">
+                            {item.title}
+                          </div>
+                          <p className="mt-0.5 text-[11.5px] text-text-secondary leading-snug">
+                            {item.body}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeNotificationItem(item.id)}
+                          aria-label="Удалить уведомление"
+                          className="w-6 h-6 rounded-sm flex items-center justify-center text-text-muted hover:text-text-primary cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                      {item.actionUrl && (
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markNotificationRead(item.id);
+                              handleNavigate(item.actionUrl!);
+                            }}
+                            className="text-[11.5px] font-semibold text-accent-text hover:underline cursor-pointer"
+                          >
+                            {item.actionLabel ?? 'Открыть'} →
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <div className="rounded-subcard bg-elevated border border-border-subtle p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-text-primary">
@@ -393,12 +452,12 @@ export const TopBar: React.FC<TopBarProps> = ({
                 </div>
                 <p className="text-[12px] text-text-muted leading-relaxed">
                   {push.status === 'enabled'
-                    ? 'Вы будете получать push-уведомления о новостях DevTeam, партиях и событиях.'
+                    ? 'Вы будете получать push-уведомления о вызовах на партию, турнирах и новостях DevTeam.'
                     : push.status === 'denied'
                       ? 'Доступ к уведомлениям запрещён. Разрешите показ в настройках браузера.'
                       : push.status === 'ios-install-required'
                         ? 'Добавьте Chessium на экран «Домой» в Safari, чтобы включить push-уведомления на iOS.'
-                        : 'Включите push-уведомления, чтобы получать важные события и обновления на устройство.'}
+                        : 'Включите push-уведомления, чтобы получать вызовы на партию и итоги турниров на устройство.'}
                 </p>
 
                 {push.status === 'disabled' && (

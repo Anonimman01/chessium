@@ -1,4 +1,4 @@
-import {useEffect, useRef} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {useLocation} from 'react-router-dom';
 import {useAuth} from '../contexts/AuthContext';
 import {supabase} from '../lib/supabase/client';
@@ -6,6 +6,7 @@ import {
   ONLINE_PRESENCE_CHANNEL,
   touchCloudUserPresence,
 } from '../lib/supabase/profileService';
+import type {OnlinePlayer} from '../utils/dashboardLogic';
 import type {LiveWsUserPresence} from '../utils/presenceHelpers';
 import {usePlayerProfile} from './usePlayerProfile';
 
@@ -231,4 +232,24 @@ export function usePresenceHeartbeat(): void {
     if (!channel || !subscribedRef.current || !latestPayloadRef.current) return;
     void channel.track(latestPayloadRef.current);
   }, [pathname, username, displayName, avatarUrl]);
+}
+
+export function useOnlinePlayers(excludeUserId?: string | null): OnlinePlayer[] {
+  const [rawPresence, setRawPresence] = useState<LiveWsUserPresence[]>(() => latestRealtimeSnapshot);
+
+  useEffect(() => {
+    return subscribeRealtimeOnlinePresence(setRawPresence);
+  }, []);
+
+  return useMemo(() => {
+    return rawPresence
+      .filter((entry) => !excludeUserId || entry.userId !== excludeUserId)
+      .map<OnlinePlayer>((entry) => ({
+        id: entry.userId,
+        name: entry.username,
+        avatarUrl: entry.avatarUrl || '/assets/chessium/avatar-player.png',
+        isOnline: true,
+        activity: entry.activity === 'in_game' ? 'in_game' : 'online',
+      }));
+  }, [rawPresence, excludeUserId]);
 }
